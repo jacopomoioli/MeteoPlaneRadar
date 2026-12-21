@@ -21,9 +21,11 @@ static constexpr Port PORTS[ISS_PORT_COUNT] = {
   {"Rassvet nadir",   {207, 153}, { 0, 1}, {231, 183}},
   {"Prichal nadir",   {166, 160}, { 0, 1}, {146, 177}},
 };
-static constexpr uint16_t STATION = 0x4DB7;
-static constexpr uint16_t CARD = 0x18E7, EMPTY_CARD = 0x10A3;
-static constexpr uint16_t VEHICLE = 0x6FFF, OPEN_PORT = 0xA535;
+// Palette mirrors the airplane radar screen: gray station structure, white
+// docked vehicle, cyan open port on a dark card.
+static constexpr uint16_t STATION = C_GRAY;
+static constexpr uint16_t CARD = C_DKGRAY, EMPTY_CARD = C_BLACK;
+static constexpr uint16_t VEHICLE = C_WHITE, OPEN_PORT = C_CYAN;
 static constexpr int SCHEMATIC_UP = 7;
 static constexpr int CARD_W = 172, CARD_TEXT_W = CARD_W - 25;
 

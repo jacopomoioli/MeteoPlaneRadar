@@ -5,10 +5,11 @@ A little round screen for seeing what's flying overhead, running on a Waveshare 
 - see nearby aircraft from adsb.fi or your own tar1090 receiver
 - tap a plane to see what it is, where it's going and a photo when available
 - check the time, the forecast and which way the rain is moving
+- track the position of the ISS and its visiting spacecrafts
 - mirror the display in your browser and save a PNG
 
-|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|
-|-|-|-|
+|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)
+|-|-|-|-|
 
 ## Screens
 
@@ -46,9 +47,9 @@ The default feed is **adsb.fi**. To use your own receiver, open **Aircraft → A
 
 Select **ISS** from the browser’s **Control** tab or cycle to it by holding the right side of the display. The screen is enabled by default and can be turned off under **Screens**.
 
-The station diagram shows the current visiting spacecraft at eight commonly used docking and berthing ports. Each lettered port has a card that shows its name and whether it is open or has a visiting vehicle. Docking data refreshes every 30 minutes while the screen is active. [Launch Library 2](https://ll.thespacedevs.com/docs) · [NASA ISS assembly elements](https://www.nasa.gov/international-space-station/international-space-station-assembly-elements/)
+The station diagram shows the current visiting spacecraft at eight commonly used docking and berthing ports. Each lettered port has a card that shows its name and whether it is open or has a visiting vehicle. Docking data refreshes every 30 minutes while the screen is active.
 
-The bottom map updates the station’s predicted position and altitude every two minutes. It uses NASA Johnson Space Center’s orbital prediction and switches to the Where the ISS at? backup feed if NASA’s data is unavailable. The map has built-in land polygons and shows the previous and upcoming ground track. [NASA Spot the Station](https://www.nasa.gov/spot-the-station/) · [Backup position API](https://wheretheiss.at/w/developer) · [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)
+The bottom map updates the station’s predicted position and altitude every two minutes. It uses NASA Johnson Space Center’s orbital prediction and switches to the Where the ISS at? backup feed if NASA’s data is unavailable. The map has built-in land polygons and shows the previous and upcoming ground track.
 
 ## Controls
 
@@ -66,6 +67,20 @@ The browser's **Control** tab also switches screens and radar range.
 
 Open **Preview** and click **Start preview** to mirror the screen. Choose 120 × 120, 240 × 240 or 480 × 480 and set how often it refreshes. **Save PNG** grabs a fresh frame at the selected resolution.
 
+## What this fork changes
+
+This fork started from the original project and reworked it into a leaner version, adding features I care about and completely removing the one I find useless:
+
+- Removed the electricity price dial, Czech power generation mix, currency rates, crypto prices, 3D-print monitor screens and the Home Assistant data endpoint
+- Removed the Czech and Slovak interface languages, making the fork english-only
+- Added an ISS tracker screen with visiting spacecraft, docking ports and the predicted ground track
+- Added support for your own tar1090 receiver as an aircraft source, alongside adsb.fi
+- Added airline names and logos on the radar, and aircraft photos in the flight details
+- Added map layers for lake outlines and airports with ICAO or IATA codes
+- Added toggles for the altitude legend and an aircraft icon size multiplier
+- Added a live screen preview and PNG capture in the web UI
+- Added a Dockerized build and flashing workflow
+
 ## Credits and licence
 
 Forked from Petr / chiptron.cz's MeteoPlaneRadar. [Original project](https://github.com/petus/MeteoPlaneRadar) – [Support Petr](https://buymeacoffee.com/chiptroncz)
@@ -75,6 +90,7 @@ Forked from Petr / chiptron.cz's MeteoPlaneRadar. [Original project](https://git
 - Pájeníčko.cz contributed support for the 2.8C and the weather radar legend toggle. [Pájeníčko.cz](https://pajenicko.cz)
 - Aircraft silhouettes are adapted from tar1090, with C-130 artwork by Peter Lowden. Aircraft photos come from Airport-Data. [tar1090 silhouettes](https://github.com/wiedehopf/tar1090/blob/5d59b1ba2c5e30eb23f1161940367b7767f10ad5/html/markers.js) – [Airport-Data](https://airport-data.com/api/doc/)
 - Aircraft positions come from adsb.fi or your receiver. Routes come from adsb.lol with adsbdb as a fallback. Airline names come from Virtual Radar Server standing data, with badges sourced from Wikimedia Commons. [adsb.fi](https://adsb.fi) – [adsb.lol](https://adsb.lol) – [adsbdb](https://www.adsbdb.com) – [VRS airline data](https://github.com/vradarserver/standing-data/tree/main/airlines/schema-01) – [Badge sources](MeteoPlaneRadar/AirlineData.h)
+- ISS data comes from NASA with Launch Library 2 for visits and docking ports, and a backup position feed from Where the ISS at?. The world map uses Natural Earth land polygons. [NASA Spot the Station](https://www.nasa.gov/spot-the-station/) – [Launch Library 2](https://ll.thespacedevs.com/docs) – [Backup position API](https://wheretheiss.at/w/developer)
 - Map data comes from Natural Earth, GeoNames and OurAirports. [Natural Earth](https://www.naturalearthdata.com/) – [GeoNames](https://www.geonames.org/) – [OurAirports](https://ourairports.com/data/)
 - Weather and forecast data come from Open-Meteo, with precipitation radar from CHMI and RainViewer. Approximate location by IP comes from ip-api.com. [Open-Meteo](https://open-meteo.com/) – [CHMI](https://opendata.chmi.cz/) – [RainViewer](https://www.rainviewer.com/) – [ip-api.com](http://ip-api.com/)
 

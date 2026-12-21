@@ -18,9 +18,11 @@ bool ScreenISS_Tick() {
   return true;
 }
 
-static constexpr uint16_t FRAME = 0x5ACD, LAND = 0x32AA;
-static constexpr uint16_t PAST_TRACK = 0x34B1, NEXT_TRACK = 0x3659;
-static constexpr uint16_t BADGE = 0x10A6;
+// Palette mirrors the airplane radar screen: dark gray map, gray past /
+// white future track, cyan-framed badge on black.
+static constexpr uint16_t LAND = C_DKGRAY;
+static constexpr uint16_t PAST_TRACK = C_GRAY;
+static constexpr uint16_t NEXT_TRACK = C_WHITE;
 static constexpr int ALTITUDE_Y = 422, ALTITUDE_W = 118, ALTITUDE_H = 27;
 static constexpr int ALTITUDE_X = (LCD_WIDTH - ALTITUDE_W) / 2;
 static constexpr int MARKER_RADIUS = 9;
@@ -33,8 +35,8 @@ static void drawAltitude(const ISSPosition& position, int markerX, int markerY) 
 
   char text[24];
   snprintf(text, sizeof(text), "%.0f km", position.altitudeKm);
-  gfx->fillRoundRect(ALTITUDE_X, ALTITUDE_Y, ALTITUDE_W, ALTITUDE_H, 8, BADGE);
-  gfx->drawRoundRect(ALTITUDE_X, ALTITUDE_Y, ALTITUDE_W, ALTITUDE_H, 8, FRAME);
+  gfx->fillRoundRect(ALTITUDE_X, ALTITUDE_Y, ALTITUDE_W, ALTITUDE_H, 8, C_DKGRAY);
+  gfx->drawRoundRect(ALTITUDE_X, ALTITUDE_Y, ALTITUDE_W, ALTITUDE_H, 8, C_CYAN);
   UI_TextCentered(text, ALTITUDE_Y + 6, C_WHITE, 2);
 }
 
@@ -97,7 +99,7 @@ void ScreenISS_Draw() {
     drawTrack(sampledUtc, backup);
     int x, y;
     project(current.latitude, current.longitude, x, y);
-    gfx->fillCircle(x, y, MARKER_RADIUS, 0x1370);
+    gfx->fillCircle(x, y, MARKER_RADIUS, C_DKGRAY);
     gfx->fillCircle(x, y, 6, NEXT_TRACK);
     gfx->fillCircle(x, y, 4, C_WHITE);
 
