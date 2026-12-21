@@ -19,13 +19,14 @@
 //   tag - short name for the serial log ("PREDPOVED", "RAINVIEWER", ...)
 // Returns false on no link, not enough heap, a non-200 status or an empty body;
 // the reason is printed once, so a caller can just retry later.
-bool Net_GetString(const char* url, String& out, const char* tag);
+bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS = false);
 
 // GET the URL into a caller-supplied buffer - for binary payloads (PNG tiles)
 // where a String would double the memory needed.
-// On success *outLen holds the number of bytes written.
+// On success *outLen holds the number of bytes written. Set verifyTLS to use
+// the ESP32 CA bundle and a dedicated connection. A zero budget uses the default.
 bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
-                   const char* tag);
+                   const char* tag, bool verifyTLS = false, uint32_t bodyBudgetMs = 0);
 
 // HEAD only, purely to read the "Date" header and keep the clock seeded. Used
 // when the clock screen is the only one enabled and nothing else fetches.

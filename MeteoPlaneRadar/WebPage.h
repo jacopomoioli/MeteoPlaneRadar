@@ -228,6 +228,7 @@ td:first-child{color:var(--mut);width:50%}
     <div class="grid">
       <label class="chk"><input type="checkbox" id="sClock"><span data-copy="scrClock">Clock</span></label>
       <label class="chk"><input type="checkbox" id="sPlanes"><span data-copy="scrPlanes">Aircraft</span></label>
+      <label class="chk"><input type="checkbox" id="sIss"><span data-copy="scrIss">ISS</span></label>
       <label class="chk"><input type="checkbox" id="sMeteo"><span data-copy="scrMeteo">Weather radar</span></label>
       <label class="chk"><input type="checkbox" id="sForecast"><span data-copy="scrForecast">Forecast</span></label>
     </div>
@@ -503,6 +504,7 @@ td:first-child{color:var(--mut);width:50%}
       <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> ·
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
+      <a href="https://www.nasa.gov/spot-the-station/" target="_blank" rel="noopener">NASA Spot the Station</a> ·
       <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
       <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
@@ -534,7 +536,7 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   remoteHint:"The range only applies to the Aircraft and Weather screens. Using this pauses the automatic cycling.",
   location:"Location",findCity:"Find a town",search:"Search",found:"Found",lat:"Latitude",lon:"Longitude",
   screens:"Screens",
-  scrClock:"Clock",scrPlanes:"Aircraft",scrMeteo:"Weather radar",scrForecast:"Forecast",board:"Board",
+  scrClock:"Clock",scrPlanes:"Aircraft",scrMeteo:"Weather radar",scrForecast:"Forecast",scrIss:"ISS",board:"Board",
   scrHint:"Disabled screens are skipped and their tab on this page is hidden. The Aircraft and Weather radar tabs stay visible while the aircraft nearby alert or storm-only radar is enabled. The Settings screen on the display is always reachable.",
   autoRotate:"Auto cycling (seconds, 0 = off)",
   dotsHide:"Screen dots at the top",dotsAlways:"always shown",dots3:"hide after 3 s",dots5:"hide after 5 s",dots10:"hide after 10 s",
@@ -816,9 +818,9 @@ function rgb565ToHex(v){const r=(v>>11&31)*255/31|0,g=(v>>5&63)*255/63|0,b=(v&31
 function hexToRgb565(h){const r=parseInt(h.substr(1,2),16),g=parseInt(h.substr(3,2),16),b=parseInt(h.substr(5,2),16);
  return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 
-const SCR=["scrClock","scrPlanes","scrMeteo","scrForecast","settings"];
+const SCR=[[0,"scrClock"],[1,"scrPlanes"],[5,"scrIss"],[2,"scrMeteo"],[3,"scrForecast"],[4,"settings"]];
 function drawScrBtns(cur,enabled){
- $("scrBtns").innerHTML=SCR.map((k,i)=>{
+ $("scrBtns").innerHTML=SCR.map(([i,k])=>{
   const on=enabled?enabled[i]:true;
   const cls=(i==cur)?"":"sec";
   const dis=on?"":" disabled style='opacity:.4'";
@@ -888,7 +890,7 @@ async function restartNow(){try{await fetch("/api/reboot",{method:"POST"});}catc
 function saveLoc(){const la=parseFloat($("lat").value),lo=parseFloat($("lon").value);
  if(isNaN(la)||isNaN(lo))return;autoSaveObj("loc",{lat:la,lon:lo});}
 ["lat","lon"].forEach(id=>$(id).addEventListener("change",saveLoc));
-const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast"};
+const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast",iss:"sIss"};
 function saveScreens(){const o={};for(const k in SCR_IDS)o[k]=$(SCR_IDS[k]).checked;autoSaveObj("screens",{screens:o});}
 Object.values(SCR_IDS).forEach(id=>$(id).addEventListener("change",saveScreens));
 
@@ -1014,6 +1016,7 @@ async function load(){
  $("lat").value=CFG.lat.toFixed(4);$("lon").value=CFG.lon.toFixed(4);
  $("sClock").checked=CFG.screens.clock;$("sPlanes").checked=CFG.screens.planes;
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
+ $("sIss").checked=CFG.screens.iss;
  $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);$("radarSrc").value=CFG.radarSrc;
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
  $("planeLegend").checked=CFG.planeLegend!==false;
@@ -1074,6 +1077,7 @@ async function status(){
   ["Heap",s.heap+" B"],["PSRAM",s.psram+" B"],["Restart",s.resetReason],
   ["ADS-B",s.adsb],["Radar",s.radar],[COPY.scrForecast,s.forecast],
   [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
+  ["ISS position",s.issPosition],["ISS docking",s.issDocking],
   [COPY.timezone,s.timezone],
   ["Firmware","v"+s.version],[COPY.board,s.board]];
  $("statusTab").innerHTML=rows.map(r=>"<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>").join("");}catch(e){}

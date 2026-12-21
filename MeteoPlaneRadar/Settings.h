@@ -88,7 +88,7 @@ bool    Settings_MetricUnits();
 void    Settings_SetMetricUnits(bool metric);
 
 // --- Screens ----------------------------------------------------------------
-// idx is SCREEN_CLOCK_I .. SCREEN_FORECAST_I. Settings is always enabled.
+// idx is a SCREEN_*_I constant. Settings is always enabled.
 bool    Settings_ScreenEnabled(uint8_t idx);
 void    Settings_SetScreenEnabled(uint8_t idx, bool on);
 // Automatic screen cycling, in SECONDS. 0 = off.

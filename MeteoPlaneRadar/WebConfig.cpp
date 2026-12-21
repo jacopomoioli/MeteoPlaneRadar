@@ -7,6 +7,7 @@
 #include "WebConfig.h"
 #include "WebPage.h"
 #include "ScreenPlanes.h"
+#include "ISSData.h"
 #include "ScreenWeather.h"
 #include "Settings.h"
 #include "Status.h"
@@ -112,7 +113,7 @@ static bool validPlaneSourceConfig(JsonObjectConst cfg) {
 // The screens by the names the page and the JSON use.
 static const struct { const char* key; uint8_t idx; } SCR_KEYS[] = {
   { "clock",    SCREEN_CLOCK_I },  { "planes", SCREEN_PLANES_I }, { "meteo", SCREEN_METEO_I },
-  { "forecast", SCREEN_FORECAST_I },
+  { "forecast", SCREEN_FORECAST_I }, { "iss", SCREEN_ISS_I },
 };
 
 // Does anything held back differ from what the device runs with? Ticking a
@@ -445,6 +446,15 @@ static void handleStatus() {
   Status_Text(ST_STORM, b, sizeof(b));    doc["storm"] = b;
   Status_Text(ST_PLANEWATCH, b, sizeof(b)); doc["planeWatch"] = b;
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
+  doc["issPosition"] = ISSData_PositionStatus();
+  const ISSDock* docks = ISSData_Docks();
+  const char* dockingStatus = ISSData_DockingStatus();
+  doc["issDocking"] = *dockingStatus ? dockingStatus : "Launch Library 2";
+  if (docks) {
+    int occupied = 0;
+    for (int i = 0; i < ISS_PORT_COUNT; ++i) occupied += docks[i].vehicle != ISS_EMPTY;
+    doc["issDockedCount"] = occupied;
+  }
   sendJson(200, doc);
 }
 

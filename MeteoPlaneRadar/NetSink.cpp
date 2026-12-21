@@ -148,11 +148,12 @@ bool NetBufSink::terminate() {
 }
 
 long Net_ReadBody(HTTPClient& http, uint8_t* buf, size_t cap, const char* tag,
-                  void (*poll)(), bool foreground) {
+                  void (*poll)(), bool foreground, uint32_t budgetMs) {
   if (!buf || cap == 0) return -1;
 
   // Reserve one byte so the body can always be NUL-terminated.
-  NetBufSink sink(buf, cap - 1, poll, NET_BODY_BUDGET_MS);
+  if (!budgetMs) budgetMs = NET_BODY_BUDGET_MS;
+  NetBufSink sink(buf, cap - 1, poll, budgetMs);
   sink.conn = http.getStreamPtr();
   if (foreground) Net_SetActivity(tag);
   int ret = http.writeToStream(&sink);
@@ -160,7 +161,7 @@ long Net_ReadBody(HTTPClient& http, uint8_t* buf, size_t cap, const char* tag,
 
   if (sink.timedOut()) {
     Serial.printf("%s: transfer timed out after %lu ms\n",
-                  tag, (unsigned long)NET_BODY_BUDGET_MS);
+                  tag, (unsigned long)budgetMs);
     return -1;
   }
   if (sink.overflowed()) {

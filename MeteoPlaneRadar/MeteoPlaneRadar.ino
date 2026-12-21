@@ -15,9 +15,10 @@
 //  Screens (cycled by a long press):
 //    1) Clock       - time, date, current temperature, seconds ring
 //    2) Aircraft    - adsb.fi, tap an aircraft for details and its route
-//    3) Weather     - animated precipitation, CHMU or RainViewer
-//    4) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    5) Settings    - always reachable, and shows the web address
+//    3) ISS         - current position and orbital ground track
+//    4) Weather     - animated precipitation, CHMU or RainViewer
+//    5) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
+//    6) Settings    - always reachable, and shows the web address
 //
 //  Configuration lives in a browser. The device serves its own settings page
 //  permanently at http://meteoplaneradar.local/ once it is on the home network,
@@ -89,6 +90,7 @@
 #include "ScreenWeather.h"
 #include "ScreenClock.h"
 #include "ScreenForecast.h"
+#include "ScreenISS.h"
 #include "ScreenSettings.h"
 #include "Forecast.h"
 #include "NightMode.h"
@@ -249,16 +251,24 @@ static void checkBootReset() {
 // =============================================================================
 //  Screen manager
 //
-//  Five screens, four of which can be switched off. "Off" means genuinely
+//  Data screens can be switched off. "Off" means genuinely
 //  invisible: the long press skips over it, the automatic cycling skips it, and
 //  it has no dot at the top - so the dots always match what a long press will
 //  actually do. Settings can never be switched off, or a device with everything
 //  else disabled would have no way back to the web UI.
 // =============================================================================
 
-// Step in display order, wrapping at either end.
+// The display order is independent of the screen IDs used by settings and the web API.
+static constexpr int SCREEN_ORDER[SCREEN_N] = {
+  SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
+  SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_SETTINGS_I
+};
+
 static int orderStep(int idx, int dir) {
-  return (idx + dir + SCREEN_N) % SCREEN_N;
+  for (int p = 0; p < SCREEN_N; ++p) {
+    if (SCREEN_ORDER[p] == idx) return SCREEN_ORDER[(p + dir + SCREEN_N) % SCREEN_N];
+  }
+  return SCREEN_ORDER[0];
 }
 
 // --- Aircraft-nearby alert state (0.8.0) ---
@@ -298,7 +308,7 @@ static bool inRotation(int i) {
 // The visible screens in order, used for the dots and for stepping.
 static int visibleList(int* out) {
   int n = 0;
-  for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) out[n++] = p;
+  for (int screen : SCREEN_ORDER) if (screenVisible(screen)) out[n++] = screen;
   return n;
 }
 
@@ -368,6 +378,7 @@ static void drawActive() {
     case SCREEN_METEO_I:    ScreenWeather_Draw();  break;
     case SCREEN_FORECAST_I: ScreenForecast_Draw(); break;
     case SCREEN_SETTINGS_I: ScreenSettings_Draw(); break;
+    case SCREEN_ISS_I:      ScreenISS_Draw();      break;
   }
   drawScreenDots();
   gfx->flush();    // hand the framebuffer over; Canvas16 switches to the other
@@ -421,6 +432,7 @@ static bool activeTick() {
     case SCREEN_METEO_I:    return ScreenWeather_Tick();
     case SCREEN_FORECAST_I: return ScreenForecast_Tick();
     case SCREEN_SETTINGS_I: return ScreenSettings_Tick();
+    case SCREEN_ISS_I:      return ScreenISS_Tick();
   }
   return false;
 }
@@ -567,7 +579,7 @@ static void endAlert() {
       // The screen we came from is gone (switched off meanwhile) - take the
       // first one that is still there.
       r = SCREEN_SETTINGS_I;
-      for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) { r = p; break; }
+      for (int screen : SCREEN_ORDER) if (screenVisible(screen)) { r = screen; break; }
     }
     s_screen = r;
     s_dotsAuto = true;                   // nobody asked for it - like the cycling
@@ -711,7 +723,7 @@ void setup() {
     // The stored screen was switched off since the last run - start on the
     // first one that is actually enabled.
     s_screen = SCREEN_SETTINGS_I;
-    for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) { s_screen = p; break; }
+    for (int screen : SCREEN_ORDER) if (screenVisible(screen)) { s_screen = screen; break; }
   }
   // In access-point mode the QR screen owns the display and must stay up until a
   // network is entered. Drawing a data screen here would paint straight over it

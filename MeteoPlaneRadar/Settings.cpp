@@ -44,10 +44,13 @@ static uint8_t  s_clockLay = CLOCK_LAYOUT_BASIC;
 static bool    s_metric = false;
 
 // The data-screen bits in NVS keep their existing indices.
-static constexpr uint8_t DATA_SCREEN_MASK = (1u << SCREEN_SETTINGS_I) - 1;
+static constexpr uint8_t LEGACY_SCREEN_MASK = (1u << SCREEN_SETTINGS_I) - 1;
+static constexpr uint8_t ISS_SCREEN_BIT = 1u << SCREEN_ISS_I;
+static constexpr uint8_t DATA_SCREEN_MASK = LEGACY_SCREEN_MASK | ISS_SCREEN_BIT;
 static uint8_t  s_scrMask = DATA_SCREEN_MASK;
 // Keep the stored Settings index stable across firmware versions.
 static constexpr uint8_t SETTINGS_STORAGE_INDEX = 6;
+static constexpr uint8_t ISS_STORAGE_INDEX = 7;
 static uint16_t s_autoRot = 0;
 static uint8_t  s_dotsHide = 0;               // 0.9.1: seconds, 0 = always shown
 static uint8_t s_radarSrc = RADAR_SRC_CHMU;
@@ -159,7 +162,8 @@ void Settings_Begin() {
     s_clockLay  = prefs.getUChar("clkLay", CLOCK_LAYOUT_BASIC);
     if (s_clockLay > CLOCK_LAYOUT_HOURS) s_clockLay = CLOCK_LAYOUT_BASIC;
     s_metric = prefs.getBool("metric", false);
-    s_scrMask = prefs.getUChar("scrM", DATA_SCREEN_MASK) & DATA_SCREEN_MASK;
+    const uint8_t legacyMask = prefs.getUChar("scrM", LEGACY_SCREEN_MASK) & LEGACY_SCREEN_MASK;
+    s_scrMask = prefs.getUChar("scrM2", legacyMask | ISS_SCREEN_BIT) & DATA_SCREEN_MASK;
     if (s_scrMask == 0) s_scrMask = DATA_SCREEN_MASK;
     // Cycling interval moved from minutes to seconds - see Settings.h. The old
     // key is converted exactly once, so an updated device keeps its setting.
@@ -213,7 +217,9 @@ void Settings_Begin() {
     s_rngP   = prefs.getUChar("rngP", 1);
     s_rngM   = prefs.getUChar("rngM", 1);
     const uint8_t storedScreen = prefs.getUChar("scr", SCREEN_PLANES_I);
-    if (storedScreen == SETTINGS_STORAGE_INDEX) {
+    if (storedScreen == ISS_STORAGE_INDEX) {
+      s_scr = SCREEN_ISS_I;
+    } else if (storedScreen == SETTINGS_STORAGE_INDEX) {
       s_scr = SCREEN_SETTINGS_I;
     } else {
       s_scr = storedScreen < SCREEN_SETTINGS_I ? storedScreen : SCREEN_N;
@@ -413,9 +419,9 @@ void Settings_SetScreenEnabled(uint8_t idx, bool on) {
   // Never allow the last data screen to be turned off. With all of them gone
   // the device would boot into Settings and show nothing else - technically
   // recoverable, but it looks broken.
-  if (next == 0) return;
+  if (next == 0 || next == s_scrMask) return;
   s_scrMask = next;
-  putU8("scrM", s_scrMask);
+  putU8("scrM2", s_scrMask);
 }
 
 uint16_t Settings_AutoRotateSec() { return s_autoRot; }
@@ -705,6 +711,7 @@ void Settings_ToJson(JsonObject o) {
   scr["planes"]   = Settings_ScreenEnabled(SCREEN_PLANES_I);
   scr["meteo"]    = Settings_ScreenEnabled(SCREEN_METEO_I);
   scr["forecast"] = Settings_ScreenEnabled(SCREEN_FORECAST_I);
+  scr["iss"]      = Settings_ScreenEnabled(SCREEN_ISS_I);
 }
 
 bool Settings_FromJson(JsonObjectConst in) {
@@ -822,10 +829,17 @@ bool Settings_FromJson(JsonObjectConst in) {
       { "planes",   SCREEN_PLANES_I },
       { "meteo",    SCREEN_METEO_I },
       { "forecast", SCREEN_FORECAST_I },
+      { "iss",      SCREEN_ISS_I },
     };
-    for (auto& m : M) {
-      JsonVariantConst v = scr[m.key];
-      if (!v.isNull()) { Settings_SetScreenEnabled(m.idx, v.as<bool>()); changed = true; }
+    // Enable replacements first so a swap works when only one screen is on.
+    for (bool enabled : {true, false}) {
+      for (const auto& m : M) {
+        JsonVariantConst v = scr[m.key];
+        if (!v.isNull() && v.as<bool>() == enabled) {
+          Settings_SetScreenEnabled(m.idx, enabled);
+          changed = true;
+        }
+      }
     }
   }
   return changed;
@@ -839,7 +853,10 @@ void Settings_Tick() {
     prefs.putUChar("rngP", s_rngP);
     prefs.putUChar("rngM", s_rngM);
     if (s_scr < SCREEN_N) {
-      prefs.putUChar("scr", s_scr == SCREEN_SETTINGS_I ? SETTINGS_STORAGE_INDEX : s_scr);
+      uint8_t storedScreen = s_scr;
+      if (s_scr == SCREEN_SETTINGS_I) storedScreen = SETTINGS_STORAGE_INDEX;
+      if (s_scr == SCREEN_ISS_I) storedScreen = ISS_STORAGE_INDEX;
+      prefs.putUChar("scr", storedScreen);
     }
     prefs.putUShort("topb", s_top);
     prefs.putUChar("bl",   s_briDay);

@@ -25,6 +25,33 @@ static inline void poll() { if (s_poll) s_poll(); }
 // we happen to be fetching anyway - see Outside.h for why there is no NTP.
 static const char* DATE_HDR[] = { "Date" };
 
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+extern const uint8_t x509BundleStart[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t x509BundleEnd[] asm("_binary_x509_crt_bundle_end");
+#endif
+
+static bool setupTLS(WiFiClientSecure& client, bool verify, const char* tag) {
+  client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
+  if (!verify) {
+    client.setInsecure();
+    return true;
+  }
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+  client.setCACertBundle(x509BundleStart, x509BundleEnd - x509BundleStart);
+  return true;
+#else
+  Serial.printf("%s: TLS trust bundle unavailable\n", tag);
+  return false;
+#endif
+}
+
+static void logTlsError(WiFiClientSecure& client, const char* tag) {
+  char error[128];
+  const int code = client.lastError(error, sizeof(error));
+  if (code < 0) Serial.printf("%s: TLS %d (%s)\n", tag, code, error);
+}
+
+
 void Net_SessionBegin() {
   if (s_sess) return;
   s_sess = new WiFiClientSecure();
@@ -53,7 +80,7 @@ static bool txtReserve(size_t need) {
   return true;
 }
 
-bool Net_GetString(const char* url, String& out, const char* tag) {
+bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS) {
   out = "";
   if (WiFi.status() != WL_CONNECTED) return false;
 
@@ -62,11 +89,12 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
   // growing a second copy of this function elsewhere. The heap guard is about
   // the handshake, so it only applies when there is one.
   const bool tls = (strncmp(url, "http://", 7) != 0);
+  if (verifyTLS && !tls) return false;
   if (tls && !Net_HeapOk(tag)) return false;
 
   WiFiClient       plain;
   WiFiClientSecure secure;
-  if (tls) { secure.setInsecure(); secure.setHandshakeTimeout(NET_TLS_HANDSHAKE_S); }
+  if (tls && !setupTLS(secure, verifyTLS, tag)) return false;
   WiFiClient& client = tls ? static_cast<WiFiClient&>(secure)
                            : static_cast<WiFiClient&>(plain);
 
@@ -79,6 +107,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
 
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
+    if (verifyTLS && code < 0) logTlsError(secure, tag);
     Serial.printf("%s: HTTP %d\n", tag, code);
     // Say what was asked and what the server said about it. A bare "HTTP 404"
     // cannot tell a wrong parameter from a source that simply has no data yet.
@@ -124,7 +153,7 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
 }
 
 bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
-                   const char* tag) {
+                   const char* tag, bool verifyTLS, uint32_t bodyBudgetMs) {
   if (outLen) *outLen = 0;
   if (!buf || cap == 0) return false;
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -132,12 +161,12 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   // Inside a session the connection is already up, so the big handshake
   // allocation is not about to happen and the heap guard would only get in the
   // way. Outside one it still applies.
-  const bool sess = (s_sess != nullptr);
+  const bool sess = s_sess && !verifyTLS;
   if (!sess && !Net_HeapOk(tag)) return false;
 
   WiFiClientSecure  own;
   WiFiClientSecure& client = sess ? *s_sess : own;
-  if (!sess) { own.setInsecure(); own.setHandshakeTimeout(NET_TLS_HANDSHAKE_S); }
+  if (!sess && !setupTLS(own, verifyTLS, tag)) return false;
 
   HTTPClient http;
   http.setConnectTimeout(6000);
@@ -147,7 +176,12 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   http.collectHeaders(DATE_HDR, 1);
 
   int code = http.GET();
-  if (code != HTTP_CODE_OK) { Serial.printf("%s: HTTP %d\n", tag, code); http.end(); return false; }
+  if (code != HTTP_CODE_OK) {
+    if (verifyTLS && code < 0) logTlsError(own, tag);
+    Serial.printf("%s: HTTP %d\n", tag, code);
+    http.end();
+    return false;
+  }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
 
   int declared = http.getSize();
@@ -157,7 +191,7 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
     return false;
   }
 
-  long got = Net_ReadBody(http, buf, cap, tag, s_poll);
+  long got = Net_ReadBody(http, buf, cap, tag, s_poll, true, bodyBudgetMs);
   http.end();
   if (got <= 0) return false;
   if (outLen) *outLen = got;

@@ -15,6 +15,7 @@ A little round screen for seeing what's flying overhead, running on a Waveshare 
 | Screen | Content |
 | --- | --- |
 | Aircraft | Live positions, altitude-coloured aircraft silhouettes, airline badges and tap-to-open flight details |
+| ISS | Visiting spacecraft and docking ports, with the station’s predicted position and ground track on a world map |
 | Weather radar | Animated rain radar from CHMI or CHMI masked for Czechia, or RainViewer for wider coverage |
 | Clock | Time, date, current weather and a configurable seconds ring. Optional layouts show the Sun and Moon or the next few hours of weather |
 | Forecast | Current weather, two three-hour windows, a seven-day outlook, air quality and pollen where available |
@@ -40,6 +41,14 @@ The default feed is **adsb.fi**. To use your own receiver, open **Aircraft → A
 - Change the icon size, altitude colours and units, or hide the altitude legend to make more room on the map.
 - Tap an aircraft for altitude, speed, type, registration and route when available. Tap the photo for a larger view. Routes are looked up by callsign and can be wrong.
 - Turn on **Aircraft nearby** to bring up the radar or flight details automatically. You can also highlight a callsign or ICAO address and show emergency squawks.
+
+## ISS tracker
+
+Select **ISS** from the browser’s **Control** tab or cycle to it by holding the right side of the display. The screen is enabled by default and can be turned off under **Screens**.
+
+The station diagram shows the current visiting spacecraft at eight commonly used docking and berthing ports. Each lettered port has a card that shows its name and whether it is open or has a visiting vehicle. Docking data refreshes every 30 minutes while the screen is active. [Launch Library 2](https://ll.thespacedevs.com/docs) · [NASA ISS assembly elements](https://www.nasa.gov/international-space-station/international-space-station-assembly-elements/)
+
+The bottom map updates the station’s predicted position and altitude every two minutes. It uses NASA Johnson Space Center’s orbital prediction and switches to the Where the ISS at? backup feed if NASA’s data is unavailable. The map has built-in land polygons and shows the previous and upcoming ground track. [NASA Spot the Station](https://www.nasa.gov/spot-the-station/) · [Backup position API](https://wheretheiss.at/w/developer) · [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)
 
 ## Controls
 
