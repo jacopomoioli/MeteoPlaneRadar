@@ -354,6 +354,8 @@ td:first-child{color:var(--mut);width:50%}
     <p class="hint" data-copy="planesViewHint"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="showRoute"><span data-copy="showRoute">Show the route (from – to) in the aircraft detail</span></label></div>
     <p class="hint" data-copy="showRouteHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeLegend"><span data-copy="planeLegend">Show the altitude legend on the radar</span></label></div>
+    <p class="hint" data-copy="planeLegendHint"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineName"><span data-copy="planeAirlineName">Airline name in aircraft details</span></label></div>
   </div>
 
@@ -565,6 +567,8 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   airportCodeFormat:"Airport codes",airportCodeHint:"Airports without an IATA code display their ICAO code.",
   showRoute:"Show the route (from – to) in the aircraft detail",
   showRouteHint:"The route is looked up by callsign in public databases (adsb.lol and adsbdb; when one is down the device switches to the other) and is sometimes wrong. Airlines use the same callsign on different legs and the database does not always keep up. Switched off, the route is neither shown nor looked up.",
+  planeLegend:"Show the altitude legend on the radar",
+  planeLegendHint:"The colour bar with the band boundaries under the aircraft count. If you know the colours by heart, hide it and see more map.",
   planesViewHint:"The radar is turned so that the direction you look out of the window is at the top. The window view below uses the same direction. The - and + buttons on the Settings screen change it too. The weather radar deliberately does not turn; a rain map is read with north up. Units apply to the aircraft detail.",
   pwNone:"No password is set yet - update, import and reset are open.",pwSet:"A password is set.",
   passNote:"Note: the default is no password, which leaves update, import and reset open to anyone on the network. The password is stored in the clear because the update page uses HTTP Basic, where a digest cannot be used - so it protects against the household, not against an attacker. A forgotten password can only be cleared by holding BOOT at startup (~3 s), which also erases WiFi and every other setting.",
@@ -912,6 +916,7 @@ const AUTO = [
  ["meteoLegend","change","meteoLegend",e=>e.checked],
  ["radarSrc","change","radarSrc",e=>+e.value],
  ["showRoute","change","showRoute",e=>e.checked],
+ ["planeLegend","change","planeLegend",e=>e.checked],
  ["planeLakes","change","planeLakes",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
@@ -1011,6 +1016,7 @@ async function load(){
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
  $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);$("radarSrc").value=CFG.radarSrc;
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
+ $("planeLegend").checked=CFG.planeLegend!==false;
  $("planeLakes").checked=CFG.planeLakes!==false;
  $("planeAirports").checked=CFG.planeAirports!==false;
  $("planeCityNames").checked=CFG.planeCityNames!==false;

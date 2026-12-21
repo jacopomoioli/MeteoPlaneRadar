@@ -154,6 +154,10 @@ void     Settings_SetWindowKm(uint16_t km);
 // heart and would rather see the map underneath it.
 bool    Settings_MeteoLegend();
 void    Settings_SetMeteoLegend(bool on);
+// The colour/altitude legend on the aircraft radar screen. On by default -
+// without it the icon colours mean nothing. Off frees the band for the map.
+bool    Settings_PlaneLegend();
+void    Settings_SetPlaneLegend(bool on);
 // 0.9.1: the "from / to" lines in the aircraft detail. The route comes from a
 // public database keyed by callsign, and a callsign reused on another leg gives
 // a route that is not true - so it can be switched off. Off also means the

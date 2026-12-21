@@ -52,6 +52,7 @@ static uint16_t s_autoRot = 0;
 static uint8_t  s_dotsHide = 0;               // 0.9.1: seconds, 0 = always shown
 static uint8_t s_radarSrc = RADAR_SRC_CHMU;
 static bool    s_mtLegend = true;
+static bool    s_plLegend = true;           // colour/altitude legend on the aircraft radar
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
 
 static constexpr uint8_t AIRLINE_DISPLAY_DEFAULT = PLANE_MAP_AIRLINE_LOGOS | PLANE_DETAIL_AIRLINE_NAME;
@@ -172,6 +173,7 @@ void Settings_Begin() {
     if (s_dotsHide > 60) s_dotsHide = 60;
     s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
     s_mtLegend = prefs.getBool("mtLeg", true);
+    s_plLegend = prefs.getBool("plLeg", true);
     s_route    = prefs.getBool("route", true);
     const uint8_t savedPlaneMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT);
     s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
@@ -516,6 +518,9 @@ void     Settings_SetWindowKm(uint16_t km) {
 bool Settings_MeteoLegend() { return s_mtLegend; }
 void Settings_SetMeteoLegend(bool on) { s_mtLegend = on; putBool("mtLeg", on); }
 
+bool Settings_PlaneLegend() { return s_plLegend; }
+void Settings_SetPlaneLegend(bool on) { s_plLegend = on; putBool("plLeg", on); }
+
 // --- Aircraft icon size -----------------------------------------------------
 uint16_t Settings_PlaneIconScalePct() { return s_iconScale; }
 void Settings_SetPlaneIconScalePct(uint16_t pct) {
@@ -657,6 +662,7 @@ void Settings_ToJson(JsonObject o) {
   o["clockLayout"] = s_clockLay;   // 0.9.3
   o["radarSrc"] = s_radarSrc;
   o["meteoLegend"] = s_mtLegend;
+  o["planeLegend"] = s_plLegend;
   o["showRoute"]   = s_route;
   for (const auto& layer : PLANE_MAP_TOGGLES) {
     o[layer.key] = (s_planeMap & layer.flag) != 0;
@@ -732,6 +738,7 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("clockLayout",  [](JsonVariantConst v){ Settings_SetClockLayout(v.as<uint8_t>()); });
   setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
+  setIf("planeLegend",   [](JsonVariantConst v){ Settings_SetPlaneLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
   setIf("planeIconScale",[](JsonVariantConst v){ Settings_SetPlaneIconScalePct(v.as<uint16_t>()); });
   uint8_t planeMap = s_planeMap;
@@ -851,7 +858,7 @@ void Settings_ClearAll() {
   s_clockLay = CLOCK_LAYOUT_BASIC;
   s_metric = false;
   s_scrMask = DATA_SCREEN_MASK;
-  s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
+  s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_plLegend = true; s_route = true;
   s_planeMap = PLANE_MAP_DEFAULT;
   s_iconScale = PLANE_ICON_SCALE_DEFAULT;
   s_routeSrc = ROUTE_SRC_LOL;

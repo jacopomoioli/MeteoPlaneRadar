@@ -515,7 +515,9 @@ void ScreenPlanes_Draw() {
   // its boundary numbers under the colour bar - both bands are sized for the
   // taller variant so a city label can never creep into either.
   Layout_ReserveBand(LY_SUB - 6, 22);         // aircraft count / alert banner
-  Layout_ReserveBand(LY_LEGEND - 2, 24);      // altitude legend + numbers
+  // The legend band goes with the legend: when it is switched off in the web
+  // UI the pixels are freed for the map labels instead of staying reserved.
+  if (Settings_PlaneLegend()) Layout_ReserveBand(LY_LEGEND - 2, 24);   // altitude legend + numbers
   Layout_ReserveBand(LY_RANGE - 2, 20);       // range readout
   Layout_ReserveBand(LY_RANGE_DOTS - 6, 12);  // range dots
   // 0.8.6: the open detail panel covers the middle of the map. Callsigns that
@@ -750,7 +752,10 @@ void ScreenPlanes_Draw() {
   // thousands to fit under a 26 px swatch (2 km = 6 600 ft -> "6.6"). The
   // boundaries are stored in metres; feet are rounded to 100 ft, so a boundary
   // entered as 5 000 ft in the browser reads back as exactly "5".
-  {
+  //
+  // Can be switched off in the web UI, like the weather screen's scale: once
+  // the bands are known by heart the bar only covers the map.
+  if (Settings_PlaneLegend()) {
     const bool metric = Settings_MetricUnits();
     uint16_t cols[4];
     char bounds[3][8];                              // at the band edges
