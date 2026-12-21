@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Map underlay: European country outlines and cities.
+//  Map underlay: European country outlines, lakes, cities and airports.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "EuBorder.h"
+#include "EuAirMapData.h"
 #include "EuMapData.h"
 #include "CzCitiesData.h"   // Czech cities - they replace the European ones
 #include "UI.h"
@@ -20,6 +21,28 @@
 // Decode a fixed-point vertex back into degrees.
 static inline float ptLon(uint16_t v) { return EU_LON_ORIGIN + v * EU_COORD_SCALE; }
 static inline float ptLat(uint16_t v) { return EU_LAT_ORIGIN + v * EU_COORD_SCALE; }
+
+static void drawOutline(ProjectFn project, uint16_t color, const uint16_t (*points)[2],
+                        uint16_t count, float lat0, float lat1, float lon0, float lon1) {
+  float prevLon = ptLon(points[0][0]), prevLat = ptLat(points[0][1]);
+  int prevX, prevY;
+  project(prevLat, prevLon, &prevX, &prevY);
+  for (uint16_t i = 1; i < count; i++) {
+    const float lon = ptLon(points[i][0]), lat = ptLat(points[i][1]);
+    int sx, sy;
+    project(lat, lon, &sx, &sy);
+
+    // Keep segments whose bounds intersect the view, including lines whose
+    // endpoints are outside opposite edges of the window.
+    if ((lon >= lon0 || prevLon >= lon0) && (lon <= lon1 || prevLon <= lon1) &&
+        (lat >= lat0 || prevLat >= lat0) && (lat <= lat1 || prevLat <= lat1)) {
+      gfx->drawLine(prevX, prevY, sx, sy, color);
+    }
+
+    prevLon = lon; prevLat = lat;
+    prevX = sx; prevY = sy;
+  }
+}
 
 void EuBorder_Draw(ProjectFn project, uint16_t color,
                    float lat0, float lat1, float lon0, float lon1) {
@@ -44,41 +67,21 @@ void EuBorder_Draw(ProjectFn project, uint16_t color,
     if (ptLon(bxmax) < lon0 || ptLon(bxmin) > lon1) continue;
     if (ptLat(bymax) < lat0 || ptLat(bymin) > lat1) continue;
 
-    // Segment level: draw the segment i-1 -> i whenever *either* endpoint lies
-    // in the window. Requiring both would chop off the border exactly where it
-    // crosses the edge of the view, leaving visible gaps at the screen rim.
-    //
-    // Every vertex of a surviving ring is projected once and cached in prevX/
-    // prevY, so a point sitting just outside the window is still available as
-    // the far end of the segment that reaches into it.
-    int   prevX = 0, prevY = 0;
-    bool  prevIn = false;
-    bool  first = true;
-
-    for (uint16_t i = start; i < end; i++) {
-      float lon = ptLon(EU_BORDER_PTS[i][0]);
-      float lat = ptLat(EU_BORDER_PTS[i][1]);
-      bool  in  = (lat >= lat0 && lat <= lat1 && lon >= lon0 && lon <= lon1);
-
-      int sx, sy;
-      project(lat, lon, &sx, &sy);
-
-      if (!first && (in || prevIn)) {
-        gfx->drawLine(prevX, prevY, sx, sy, color);
-      }
-
-      prevX = sx; prevY = sy;
-      prevIn = in;
-      first = false;
-    }
+    drawOutline(project, color, EU_BORDER_PTS + start, end - start, lat0, lat1, lon0, lon1);
   }
 }
 
-// Do we have this place in our own Czech list? Matched on POSITION, not on the
-// name: our list writes some of them differently ("Usti n. L." against the
-// European "Usti nad Labem") and a name comparison would let those through
-// twice. Verified against the real data - all 21 overlaps pair up one to one,
-// and no two distinct towns fall within the tolerance of each other.
+void EuBorder_DrawLakes(ProjectFn project, uint16_t color,
+                        float lat0, float lat1, float lon0, float lon1) {
+  for (const auto& ring : EU_LAKE_RINGS) {
+    if (ptLon(ring.east) < lon0 || ptLon(ring.west) > lon1 ||
+        ptLat(ring.north) < lat0 || ptLat(ring.south) > lat1) continue;
+    drawOutline(project, color, EU_LAKE_POINTS + ring.start, ring.count, lat0, lat1, lon0, lon1);
+  }
+}
+
+// Match the curated Czech entries by location so naming differences do not
+// produce duplicate labels.
 static bool haveCzechCity(float lat, float lon) {
   const float TOL = 0.05f;                 // about 5 km
   for (int i = 0; i < CZ_CITY_COUNT; i++) {
@@ -138,96 +141,79 @@ static uint16_t contrastColour(int x, int y, int w, int h, uint16_t want) {
   return want;
 }
 
-// One city. Split out of the loop below so the European set and the Czech
-// list can share it.
-static void drawOneCity(const EuCity& c, ProjectFn project, int cx, int cy,
-                        long r2, uint16_t dotColor, uint16_t textColor,
-                        bool showFull, uint8_t tier,
-                        float lat0, float lat1, float lon0, float lon1);
+// Airports use a square marker and cities use a dot. Both layers share the
+// round-screen clipping, label placement and collision checks.
+static void drawMapLabel(const char* label, ProjectFn project, float lat, float lon,
+                         int cx, int cy, long r2, uint16_t dotColor, uint16_t textColor,
+                         bool isAirport) {
+  int sx, sy;
+  project(lat, lon, &sx, &sy);
+  const long dx = sx - cx, dy = sy - cy;
+  if (dx * dx + dy * dy > r2) return;
+
+  // Claim the marker and label as one rectangle, trying the right side first.
+  const int tw = Layout_TextW(label, 1);
+  const int ty = sy - 4;
+  int tx = sx + 9;
+  if (!Layout_Claim(sx - 5, ty - 2, tw + 17, 12)) {
+    tx = sx - 9 - tw;
+    if (!Layout_Claim(tx - 2, ty - 2, tw + 17, 12)) return;
+  }
+
+  // Weather labels need contrast against the precipitation underneath.
+  const uint16_t dc = contrastColour(sx - 3, sy - 3, 7, 7, dotColor);
+  const uint16_t tc = contrastColour(tx, ty, tw, 8, textColor);
+  if (isAirport) {
+    gfx->drawRect(sx - 3, sy - 3, 7, 7, dc);
+  } else {
+    if (dc != dotColor) gfx->fillCircle(sx, sy, 4, dotColor);
+    gfx->fillCircle(sx, sy, 3, dc);
+  }
+  gfx->setTextSize(1);
+  if (tc != textColor) {
+    gfx->setTextColor(textColor);
+    static const int8_t OFF[4][2] = { {-1, 0}, {1, 0}, {0, -1}, {0, 1} };
+    for (const auto& o : OFF) { gfx->setCursor(tx + o[0], ty + o[1]); gfx->print(label); }
+  }
+  gfx->setTextColor(tc);
+  gfx->setCursor(tx, ty);
+  gfx->print(label);
+}
 
 void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
                          uint16_t dotColor, uint16_t textColor,
                          bool showFull, uint8_t maxTier,
                          float lat0, float lat1, float lon0, float lon1) {
-  long r2 = (long)radius * radius;
+  const long r2 = (long)radius * radius;
 
-  // Tier by tier, biggest first - whoever claims the space first keeps it.
+  // Larger cities get the first chance to claim a label position.
   for (uint8_t tier = 1; tier <= maxTier; tier++) {
-    for (int i = 0; i < EU_CITY_COUNT; i++) {
-      const EuCity& c = EU_CITIES[i];
-      // Czech cities come from our own list instead - same places, but with the
-      // abbreviations people actually recognise (PHA, not PRAH). Only places we
-      // really do have are skipped, so Dresden or Wroclaw, which fall inside the
-      // same rectangle, still get drawn from the European data.
+    for (const auto& c : EU_CITIES) {
+      if (c.tier != tier || c.lat < lat0 || c.lat > lat1 || c.lon < lon0 || c.lon > lon1) continue;
+      // Use the curated Czech entry for places present in both datasets.
       if (c.lat >= CZ_BOX_LAT0 && c.lat <= CZ_BOX_LAT1 &&
           c.lon >= CZ_BOX_LON0 && c.lon <= CZ_BOX_LON1 &&
           haveCzechCity(c.lat, c.lon)) continue;
-      drawOneCity(c, project, cx, cy, r2, dotColor, textColor,
-                  showFull, tier, lat0, lat1, lon0, lon1);
+      drawMapLabel(showFull ? c.name : c.abbr, project, c.lat, c.lon, cx, cy, r2,
+                   dotColor, textColor, false);
     }
-    for (int i = 0; i < CZ_CITY_COUNT; i++)
-      drawOneCity(CZ_CITIES[i], project, cx, cy, r2, dotColor, textColor,
-                  showFull, tier, lat0, lat1, lon0, lon1);
+    for (const auto& c : CZ_CITIES) {
+      if (c.tier != tier || c.lat < lat0 || c.lat > lat1 || c.lon < lon0 || c.lon > lon1) continue;
+      drawMapLabel(showFull ? c.name : c.abbr, project, c.lat, c.lon, cx, cy, r2,
+                   dotColor, textColor, false);
+    }
   }
 }
 
-static void drawOneCity(const EuCity& c, ProjectFn project, int cx, int cy,
-                        long r2, uint16_t dotColor, uint16_t textColor,
-                        bool showFull, uint8_t tier,
-                        float lat0, float lat1, float lon0, float lon1) {
-  {
-
-    // This pass draws exactly one tier - see the loop in the caller.
-    if (c.tier != tier) return;
-
-    // Geographic cull before projecting.
-    if (c.lat < lat0 || c.lat > lat1 || c.lon < lon0 || c.lon > lon1) return;
-
-    int sx, sy;
-    project(c.lat, c.lon, &sx, &sy);
-
-    // Skip anything outside the display circle.
-    long dx = sx - cx, dy = sy - cy;
-    if (dx * dx + dy * dy > r2) return;
-
-    // Where the label goes: to the right of the dot, or to the left when that
-    // would spill out of the circle.
-    const char* label = showFull ? c.name : c.abbr;
-    int tw = Layout_TextW(label, 1);
-    int ty = sy - 4;
-    int tx = sx + 9;
-    if ((long)(tx + tw - cx) * (tx + tw - cx) + dy * dy > r2) tx = sx - 9 - tw;
-
-    // Claim the space, dot included, with two pixels of air around it. If it is
-    // taken, try the other side of the dot before giving up.
-    // Claim the space, dot included, with two pixels of air around it. If it is
-    // taken, try the other side of the dot before giving up.
-    int bx0 = (tx < sx) ? (tx - 2) : (sx - 5);
-    int bx1 = (tx < sx) ? (sx + 5) : (tx + tw + 2);
-    if (!Layout_Claim(bx0, ty - 2, bx1 - bx0 + 1, 12)) {
-      int alt = (tx > sx) ? (sx - 9 - tw) : (sx + 9);
-      int ax0 = (alt > sx) ? (sx - 5) : (alt - 2);
-      int ax1 = (alt > sx) ? (alt + tw + 2) : (sx + 5);
-      if (!Layout_Claim(ax0, ty - 2, ax1 - ax0 + 1, 12)) return;   // both sides busy
-      tx = alt;
-    }
-
-    // Decide the colours BEFORE drawing anything of this city, so the dot does
-    // not count as background for its own label.
-    const uint16_t dc = contrastColour(sx - 3, sy - 3, 7, 7, dotColor);
-    const uint16_t tc = contrastColour(tx, ty, tw, 8, textColor);
-    // Black goes on with a thin rim of the original colour: a label that is
-    // only partly over bright rain must stay readable over the dark part too.
-    if (dc != dotColor) gfx->fillCircle(sx, sy, 4, dotColor);
-    gfx->fillCircle(sx, sy, 3, dc);
-    gfx->setTextSize(1);
-    if (tc != textColor) {
-      gfx->setTextColor(textColor);
-      static const int8_t OFF[4][2] = { {-1, 0}, {1, 0}, {0, -1}, {0, 1} };
-      for (const auto& o : OFF) { gfx->setCursor(tx + o[0], ty + o[1]); gfx->print(label); }
-    }
-    gfx->setTextColor(tc);
-    gfx->setCursor(tx, ty);
-    gfx->print(label);
+void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
+                           float lat0, float lat1, float lon0, float lon1) {
+  constexpr uint16_t airportColor = 0x7E9F;  // light blue
+  const long r2 = (long)radius * radius;
+  for (const auto& airport : EU_AIRPORTS) {
+    if (airport.tier > maxTier) break;
+    const float lat = ptLat(airport.lat), lon = ptLon(airport.lon);
+    if (lat < lat0 || lat > lat1 || lon < lon0 || lon > lon1) continue;
+    drawMapLabel(airport.icao, project, lat, lon, cx, cy, r2,
+                 airportColor, airportColor, true);
   }
 }

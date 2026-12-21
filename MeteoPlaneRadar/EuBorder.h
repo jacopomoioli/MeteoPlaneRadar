@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Map underlay - interface for drawing European borders and cities.
+//  Map underlay - interface for drawing European borders, lakes, cities and airports.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -14,7 +14,7 @@
 typedef void (*ProjectFn)(float lat, float lon, int* sx, int* sy);
 
 // The map data covers the whole of Europe (~31k border points, 1100 cities), but
-// at a 100 km range only a sliver of that is ever on screen. Both calls below
+// at a 100 km range only a sliver of that is ever on screen. These calls
 // therefore take the visible geographic window (in degrees) and discard anything
 // outside it *before* touching the framebuffer. Without this culling the draw
 // would crawl; with it, only a few dozen points survive per frame.
@@ -26,6 +26,10 @@ typedef void (*ProjectFn)(float lat, float lon, int* sx, int* sy);
 void EuBorder_Draw(ProjectFn project, uint16_t color,
                    float lat0, float lat1, float lon0, float lon1);
 
+// Draw lake and reservoir outlines in the given colour.
+void EuBorder_DrawLakes(ProjectFn project, uint16_t color,
+                        float lat0, float lat1, float lon0, float lon1);
+
 // Draw the cities (dot + name/abbreviation).
 // cx, cy, radius = the display circle (cities outside it are skipped).
 // showFull = true -> full names, false -> abbreviations.
@@ -35,3 +39,8 @@ void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
                          uint16_t dotColor, uint16_t textColor,
                          bool showFull, uint8_t maxTier,
                          float lat0, float lat1, float lon0, float lon1);
+
+// Draw airport squares and ICAO codes. Tiers 1, 2 and 3 include large,
+// medium and small airports respectively.
+void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
+                           float lat0, float lat1, float lon0, float lon1);

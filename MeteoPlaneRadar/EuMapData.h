@@ -20,7 +20,7 @@
 //           City districts (Hamburg-Mitte, Bucharest "Sector 3", ...) are removed:
 //           a place lying within 12 km of a city at least 3x larger is treated as
 //           a district of it. Names are transliterated to ASCII, because the GFX
-//           font has no glyphs for diacritics.
+//           font has no glyphs for diacritics. Milan uses its English name.
 //
 //  Coordinates are stored as uint16 fixed point to halve the flash cost:
 //      degrees = ORIGIN + value * EU_COORD_SCALE
@@ -3941,7 +3941,7 @@ const EuCity EU_CITIES[1100] = {
   {"Wien", "WIEN", 16.3721f, 48.2085f, 1},
   {"Barcelona", "BARC", 2.1590f, 41.3888f, 1},
   {"Stockholm", "STOC", 18.0687f, 59.3294f, 1},
-  {"Milano", "MILA", 9.1895f, 45.4643f, 1},
+  {"Milan", "MILA", 9.1895f, 45.4643f, 1},
   {"Munchen", "MUNC", 11.5755f, 48.1374f, 1},
   {"Praha", "PRAH", 14.4208f, 50.0880f, 1},
   {"Birmingham", "BIRM", -1.8998f, 52.4814f, 1},

@@ -121,8 +121,8 @@ static void selectHex(const char* hex) {
 //
 // We do NOT rotate the display (the canvas only supports rotation 0 and turning
 // the framebuffer would break touch mapping) - the PROJECTION is rotated.
-// Borders and cities go through the same project(), so they follow along for
-// free; only the aircraft icons need their heading corrected separately.
+// Map features use the same project(), so they rotate with the radar. Aircraft
+// icons also need their heading corrected separately.
 static float s_rotSin = 0.0f, s_rotCos = 1.0f;   // cached sin/cos of the angle
 static uint16_t s_topDeg = 0;                    // bearing shown at the top
 
@@ -412,22 +412,8 @@ void ScreenPlanes_Draw() {
   const float  lon0 = clon - dLon, lon1 = clon + dLon;
 
   EuBorder_Draw(cityProject, C_GRAY, lat0, lat1, lon0, lon1);
-
-  // Cities as an underlay (below the aircraft, so it is clear where they are).
-  // Fewer of them survive as the range grows, otherwise a dense region such as
-  // the Ruhr would bury the traffic under a wall of labels.
-  {
-    int rad = LCD_WIDTH / 2 - 4;
-    bool showFull = (range <= 25.0f);    // full names only at close range
-    uint8_t maxTier;
-    // Tier 3 includes the Czech district towns, which is what makes the map
-    // recognisable close to home; further out only the bigger places survive,
-    // otherwise the labels would bury the traffic.
-    if (range <= 50.0f) maxTier = 3;
-    else                maxTier = 2;
-    EuBorder_DrawCities(cityProject, R_CX, R_CY, rad, C_DKGRAY, C_GRAY,
-                        showFull, maxTier, lat0, lat1, lon0, lon1);
-  }
+  constexpr uint16_t lakeOutlineColor = 0x03B5;  // muted blue
+  EuBorder_DrawLakes(cityProject, lakeOutlineColor, lat0, lat1, lon0, lon1);
 
   // Range rings and centre marker (2 circles, white cross).
   gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 2 - 2, C_DKGRAY);
@@ -551,8 +537,21 @@ void ScreenPlanes_Draw() {
         gfx->print(label);
       }
     }
+    // Keep place labels away from the aircraft icon and any alert ring.
+    const int markerRadius = alertMark ? 25 : (em || watched) ? 21 : 16;
+    Layout_Reserve(sx - markerRadius, sy - markerRadius,
+                   2 * markerRadius + 1, 2 * markerRadius + 1);
     shown++;
   }
+
+  // Place labels after the aircraft have claimed their callsigns and icons.
+  Layout_Reserve(R_CX - 8, R_CY - 8, 17, 17);
+  const int mapRadius = LCD_WIDTH / 2 - 4;
+  const uint8_t airportTier = range <= 25.0f ? 3 : 2;
+  const uint8_t cityTier = range <= 50.0f ? 3 : 2;
+  EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier, lat0, lat1, lon0, lon1);
+  EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius, C_DKGRAY, C_GRAY,
+                      true, cityTier, lat0, lat1, lon0, lon1);
 
   // Top of the screen, under the screen-selector dots at y=18:
   //   y 30..45  clock + outside temperature (size 2, the same as the range)

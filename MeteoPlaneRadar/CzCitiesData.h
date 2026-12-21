@@ -11,9 +11,6 @@
 //  z evropske sady, jehoz nazev je i tady, se preskoci (viz EuBorder.cpp), aby
 //  se nic nekreslilo dvakrat. Zbytek Evropy zustava beze zmeny.
 //
-//  Dlouhe nazvy s "nad" jsou zkracene (Jablonec n. N., Zdar n. S., Usti n. L.),
-//  aby se popisek vesel vedle tecky mesta i pri plnych nazvech.
-//
 //  59 mest, asi 1180 B ve flash.
 //  Zdroj: rucne udrzovany seznam puvodni ceske mapy projektu.
 // =============================================================================
@@ -36,7 +33,7 @@ static const EuCity CZ_CITIES[] = {
   {"Olomouc", "OLO", 17.2509f, 49.5938f, 1},
   {"Ceske Budejovice", "CB", 14.4747f, 48.9747f, 1},
   {"Hradec Kralove", "HK", 15.8327f, 50.2092f, 1},
-  {"Usti n. L.", "UNL", 14.0417f, 50.6607f, 1},
+  {"Usti nad Labem", "UNL", 14.0417f, 50.6607f, 1},
   {"Pardubice", "PCE", 15.7812f, 50.0343f, 1},
   {"Zlin", "ZLN", 17.6707f, 49.2265f, 1},
   {"Jihlava", "JIH", 15.5906f, 49.3961f, 1},
@@ -50,7 +47,7 @@ static const EuCity CZ_CITIES[] = {
   {"Teplice", "TEP", 13.8245f, 50.6404f, 2},
   {"Decin", "DEC", 14.2145f, 50.7821f, 2},
   {"Chomutov", "CHO", 13.4178f, 50.4605f, 2},
-  {"Jablonec n. N.", "JBC", 15.1712f, 50.7243f, 2},
+  {"Jablonec nad Nisou", "JBC", 15.1712f, 50.7243f, 2},
   {"Mlada Boleslav", "MB", 14.9038f, 50.4114f, 2},
   {"Prostejov", "PROS", 17.1118f, 49.4720f, 2},
   {"Prerov", "PRER", 17.4509f, 49.4554f, 2},
@@ -72,7 +69,7 @@ static const EuCity CZ_CITIES[] = {
   {"Strakonice", "STR", 13.9022f, 49.2619f, 2},
   {"Klatovy", "KLA", 13.2937f, 49.3955f, 2},
   {"Nachod", "NAC", 16.1655f, 50.4145f, 2},
-  {"Zdar n. S.", "ZDS", 15.9394f, 49.5628f, 2},
+  {"Zdar nad Sazavou", "ZDS", 15.9394f, 49.5628f, 2},
   {"Uherske Hradiste", "UH", 17.4597f, 49.0698f, 2},
   {"Hodonin", "HOD", 17.1300f, 48.8489f, 2},
   {"Breclav", "BRE", 16.8820f, 48.7589f, 2},

@@ -438,7 +438,8 @@ td:first-child{color:var(--mut);width:50%}
       <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> ·
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
-      Natural Earth ·
+      <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
+      <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
       <span data-i18n="srcNameDays">svátky</span>: <a href="https://github.com/OzzyCzech/namedays-cs" target="_blank" rel="noopener">namedays-cs</a> (Roman Ožana, MIT),
       <a href="https://github.com/jozefgrencik/slovak-name-days" target="_blank" rel="noopener">slovak-name-days</a> (Jozef Grenčík, MIT) ·
