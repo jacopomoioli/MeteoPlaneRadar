@@ -15,3 +15,6 @@ struct AirlineLogo {
 // Match the ICAO operator designator in a broadcast flight callsign.
 const AirlineOperator* Airline_Find(const char* callsign, const char* registration);
 const AirlineLogo* Airline_Logo(const AirlineOperator& airline);
+
+// JSON catalog and PNG sprite for the web settings gallery.
+const char* Airline_WebGallery();

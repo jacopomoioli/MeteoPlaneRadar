@@ -492,8 +492,9 @@ these require credit** — see [LICENSE.txt](LICENSE.txt) for the details.
 | Data | Source | Note |
 | --- | --- | --- |
 | Aircraft, registration, type | [adsb.fi](https://adsb.fi) | Free, no key, personal use |
+| Aircraft detail photos | [Airport-Data thumbnail API](https://airport-data.com/api/doc/) | Tap a photo to enlarge it. A sharper copy loads on demand and is scaled to the display. Tap again to return to the aircraft details. |
 | Airline operator names | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data/tree/main/airlines/schema-01) | CC0-1.0, matched offline from the broadcast callsign |
-| Airline logos | [Wikimedia Commons source files](MeteoPlaneRadar/AirlineData.h) | Public domain artwork, trademarked by the respective owners |
+| Airline logos | [Wikimedia Commons source files](MeteoPlaneRadar/AirlineData.h) | Bundled artwork, with individual terms in [LICENSE.txt](LICENSE.txt) |
 | Route | [adsb.lol](https://adsb.lol), fallback [adsbdb](https://www.adsbdb.com) (0.9.7) | Free, no key; adsb.lol route data by [vradarserver/standing-data](https://github.com/vradarserver/standing-data) |
 | Precipitation (CZ) | [CHMI](https://opendata.chmi.cz) | Attribution required |
 | Precipitation (world) | [RainViewer](https://www.rainviewer.com) | Attribution required |
@@ -527,10 +528,20 @@ Two further notes:
 The build tool converts the vector paths to compact masks for the radar and the web legend.
 The C-130 artwork is by Peter Lowden.
 
+The aircraft radar includes badges for airlines in the 2026 global top 100
+with flights to, from, or within Europe. Coverage was checked against
+EUROCONTROL OPDI flight lists for February, July, and September 2026. A plain
+ICAO code appears where suitable logo artwork was unavailable. The badges are
+bundled with the firmware and controlled by the **Airline logos** setting.
+In the web UI, open **Aircraft → Map layers → Browse airline badges** to see
+the catalog and filter by airline name or ICAO code.
+[Skytrax rankings](https://www.worldairlineawards.com/worlds-top-100-airlines-2026/)
+and [EUROCONTROL OPDI flight data](https://www.opdi.aero/measurement-data).
+
 ## Licence
 
-**MIT** — see [LICENSE.txt](LICENSE.txt). It covers the source code and the
-binaries built from it. Since 0.6.2 the project has no copyleft dependency.
+The project's code is licensed under MIT. Embedded third-party artwork
+retains its own terms. See [LICENSE.txt](LICENSE.txt).
 
 The clock typefaces (**Inter**, **Poppins**) are under the SIL Open Font
 License 1.1, which allows embedding them in firmware.

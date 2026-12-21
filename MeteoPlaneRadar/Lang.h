@@ -24,8 +24,6 @@
   X(S_TRACK,            "Track") \
   X(S_CLIMB,            "Climb") \
   X(S_TYPE,             "Type") \
-  X(S_FROM,             "From") \
-  X(S_TO,               "To") \
   X(S_ROUTE_WAIT,       "looking up route") \
   X(S_SIGNAL_LOST,      "signal lost") \
   X(S_UNKNOWN,          "unknown") \

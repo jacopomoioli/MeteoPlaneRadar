@@ -314,6 +314,7 @@ static void dotsShow(bool on) { s_dotsOn = on; s_dotsSince = millis(); }
 
 static bool dotsWanted(int n) {
   if (n <= 1) return false;              // one screen - a single dot says nothing
+  if (s_screen == SCREEN_PLANES_I && ScreenPlanes_PhotoExpanded()) return false;
   const uint8_t hide = Settings_DotsHideSec();
   if (hide == 0) return true;
   if (s_screen == SCREEN_SETTINGS_I) return true;
@@ -444,10 +445,10 @@ static bool activeModalOpen() {
 // The user touched the glass (or the browser) during an aircraft alert: they
 // are driving now. The alert stops counting down and nothing is switched back
 // behind their back.
-static void alertTakenOver() {
+static void alertTakenOver(bool keepDetail = false) {
   if (!s_alertOn) return;
   s_alertOn = false;
-  ScreenPlanes_AlertEnd();
+  ScreenPlanes_AlertEnd(keepDetail);
 }
 
 // Act on a gesture captured earlier (possibly during a download). Called only
@@ -466,9 +467,10 @@ static void dispatchTouch() {
 
   dotsShow(true);
   if (s_alertOn) {
-    alertTakenOver();
-    // A tap during an alert only closes the panel the alert opened - it must
-    // not go on to select whatever aircraft happened to be under the finger.
+    const bool photoTap = kind == PEND_TAP && s_screen == SCREEN_PLANES_I &&
+                          ScreenPlanes_HandlePhotoTap(a, b);
+    alertTakenOver(photoTap);
+    // The tap is consumed by the alert detail, including a tap on its photo.
     if (kind == PEND_TAP) { drawActive(); return; }
   }
 
@@ -520,7 +522,7 @@ static void autoRotateTick() {
   // reading anything live, and the cycling carries on - the panel is closed
   // so the screen does not come back to frozen numbers next time round.
   if (activeModalOpen()) {
-    if (!ADSB_DataStale()) { s_lastRotate = now; return; }
+    if (ScreenPlanes_PhotoExpanded() || !ADSB_DataStale()) { s_lastRotate = now; return; }
     if (now - s_lastRotate >= (unsigned long)secs * 1000UL) ScreenPlanes_CloseDetail();
   }
 

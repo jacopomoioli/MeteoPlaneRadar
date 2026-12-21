@@ -18,6 +18,7 @@
 #include "UI.h"
 #include "Display_ST7701.h"
 #include "PlaneIcon.h"
+#include "Airline.h"
 #include "Watchdog.h"
 
 #include <WiFi.h>
@@ -180,6 +181,11 @@ static void handlePlaneIconLegend() {
   const uint8_t* png = PlaneIcon_Legend(size);
   s_srv.sendHeader("Cache-Control", "no-store");
   s_srv.send_P(200, "image/png", reinterpret_cast<const char*>(png), size);
+}
+
+static void handleAirlineGallery() {
+  s_srv.sendHeader("Cache-Control", "no-store");
+  s_srv.send_P(200, "application/json", Airline_WebGallery());
 }
 
 static uint16_t averagePixels(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
@@ -769,6 +775,7 @@ void WebConfig_Begin(bool apMode) {
 
   s_srv.on("/", HTTP_GET, handleRoot);
   s_srv.on("/aircraft-icons.png", HTTP_GET, handlePlaneIconLegend);
+  s_srv.on("/api/airline-badges", HTTP_GET, handleAirlineGallery);
   s_srv.on("/api/preview", HTTP_GET, handlePreview);
   s_srv.on("/api/config", HTTP_GET, handleGetConfig);
   s_srv.on("/api/config", HTTP_POST, handlePostConfig);

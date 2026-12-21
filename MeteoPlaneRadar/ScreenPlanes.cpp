@@ -21,6 +21,7 @@
 #include "Status.h"
 #include "Display_ST7701.h"
 #include "PlaneIcon.h"
+#include "PlanePhoto.h"
 #include "Geo.h"
 
 #include <WiFi.h>
@@ -34,6 +35,9 @@
 #define R_RADIUS 230
 #define DETAIL_PW 320   // aircraft detail panel, centred
 #define DETAIL_PH 260
+#define DETAIL_ROW_PITCH 28   // px from the top of one data row to the next
+#define DETAIL_PHOTO_RIGHT (R_CX + DETAIL_PW / 2 - 22)
+#define DETAIL_PHOTO_CY (R_CY - DETAIL_PH / 2 + 98)
 
 // Ranges (radius in km).
 static const float RANGES_KM[] = PLANE_RANGES_KM;
@@ -56,6 +60,9 @@ static unsigned long s_nextFetch = 0;
 static bool  s_dataOk = false;
 static String s_status = "...";
 static uint8_t s_drawnPlaneMap = 0;
+static bool s_drawnPhoto = false;
+static bool s_drawnExpandedPhoto = false;
+static bool s_photoExpanded = false;
 
 // Aircraft detail - the selected aircraft is remembered by its ICAO hex address,
 // NOT by its index in the list.
@@ -86,6 +93,7 @@ static char s_planeHex[ADSB_MAX][8];
 static int  s_planeN = 0;
 
 bool ScreenPlanes_DetailOpen() { return s_selectedHex[0] != '\0'; }
+bool ScreenPlanes_PhotoExpanded() { return s_photoExpanded; }
 
 // reason = short text for the serial log, so we can tell WHY the panel closed
 // (user tap vs. the aircraft disappearing from the data).
@@ -98,13 +106,17 @@ static void selectNone(const char* reason) {
   s_selectedHex[0] = '\0';
   s_selMiss = 0;
   s_selCacheOk = false;
+  s_photoExpanded = false;
   Route_Clear();
+  PlanePhoto_Select(nullptr);
 }
 static void selectHex(const char* hex) {
   strncpy(s_selectedHex, hex, sizeof(s_selectedHex) - 1);
   s_selectedHex[sizeof(s_selectedHex) - 1] = '\0';
   s_selMiss = 0;
   s_selCacheOk = false;
+  s_photoExpanded = false;
+  PlanePhoto_Select(nullptr);
 #if TOUCH_DEBUG
   Serial.printf("SEL: selected hex=%s\n", s_selectedHex);
 #endif
@@ -274,20 +286,29 @@ void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
   }
 }
 
-void ScreenPlanes_AlertEnd() {
+void ScreenPlanes_AlertEnd(bool keepDetail) {
   if (!s_alert) return;
   s_alert = false;
   s_alertDetailAt = 0;
   s_alertHex[0] = '\0';
-  selectNone("alert ended");
+  if (!keepDetail) selectNone("alert ended");
   s_rangeIdx = Settings_PlaneRange();
   if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;
   s_nextFetch = 0;
 }
 
+static bool photoNeedsRedraw() {
+  if (s_photoExpanded) return (PlanePhoto_GetExpanded() != nullptr) != s_drawnExpandedPhoto;
+  return (PlanePhoto_Get() != nullptr) != s_drawnPhoto;
+}
+
 bool ScreenPlanes_Tick() {
   if (Settings_PlaneMapFlags() != s_drawnPlaneMap) return true;
-  if (WiFi.status() != WL_CONNECTED) { s_status = T(S_WIFI_WAIT); return false; }
+  if (WiFi.status() != WL_CONNECTED) {
+    s_status = T(S_WIFI_WAIT);
+    return photoNeedsRedraw();
+  }
+  PlanePhoto_Tick();
 
   // Odpoved na trasu prijde nezavisle na stahovani letadel, obvykle do vteriny
   // po klepnuti. Bez tohohle by se dokreslila az s pristim pollem, takze u
@@ -324,7 +345,7 @@ bool ScreenPlanes_Tick() {
     if (s_dataOk && ScreenPlanes_DetailOpen()) {
       if (ADSB_FindByHex(s_selectedHex) >= 0) {
         s_selMiss = 0;                       // still there
-      } else if (++s_selMiss > DETAIL_GRACE_POLLS) {
+      } else if (!s_photoExpanded && ++s_selMiss > DETAIL_GRACE_POLLS) {
         selectNone("aircraft left the feed");
       }
 #if TOUCH_DEBUG
@@ -332,15 +353,42 @@ bool ScreenPlanes_Tick() {
                          s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
 #endif
     }
-    return true;   // new data -> redraw
+    return !s_photoExpanded || photoNeedsRedraw();
   }
-  return routeChanged;   // jinak kreslit jen kdyz dorazila trasa
+  return (!s_photoExpanded && routeChanged) || photoNeedsRedraw();
 }
 
-// Short tap: with the detail open any tap closes it (the units toggle that used
-// to sit at the bottom of the panel now lives on the settings screen).
-// Otherwise select the nearest aircraft.
+struct PhotoRect {
+  int x, y, w, h;
+};
+
+static PhotoRect detailPhotoRect(const PlanePhoto& photo) {
+  constexpr int maxWidth = 104, maxHeight = 72;
+  const float scale = min(1.0f, min((float)maxWidth / photo.width, (float)maxHeight / photo.height));
+  const int w = max(1, (int)lroundf(photo.width * scale));
+  const int h = max(1, (int)lroundf(photo.height * scale));
+  return {DETAIL_PHOTO_RIGHT - w, DETAIL_PHOTO_CY - h / 2, w, h};
+}
+
+bool ScreenPlanes_HandlePhotoTap(int x, int y) {
+  if (s_photoExpanded) {
+    s_photoExpanded = false;
+    s_selMiss = 0;
+    return true;
+  }
+  if (!ScreenPlanes_DetailOpen() || !s_drawnPhoto) return false;
+  const PlanePhoto* photo = PlanePhoto_Get();
+  if (!photo) return false;
+  const PhotoRect rect = detailPhotoRect(*photo);
+  if (x < rect.x || x >= rect.x + rect.w || y < rect.y || y >= rect.y + rect.h) return false;
+  s_photoExpanded = true;
+  return true;
+}
+
+// A tap on the photo enlarges it. Other taps close the detail or select
+// the aircraft nearest the tap.
 bool ScreenPlanes_HandleTap(int x, int y) {
+  if (ScreenPlanes_HandlePhotoTap(x, y)) return true;
   if (ScreenPlanes_DetailOpen()) {
     selectNone("tap outside panel");
     return true;
@@ -382,12 +430,81 @@ void ScreenPlanes_RangeText(char* out, size_t cap) {
 // Close the detail panel (called on the long-press screen switch).
 void ScreenPlanes_CloseDetail() { selectNone("long press or screen change"); }
 
+static uint16_t blendPhotoPixels(uint16_t a, uint16_t b, unsigned weight) {
+  const unsigned back = 256 - weight;
+  const unsigned red = ((a >> 11) * back + (b >> 11) * weight) >> 8;
+  const unsigned green = (((a >> 5) & 63) * back + ((b >> 5) & 63) * weight) >> 8;
+  const unsigned blue = ((a & 31) * back + (b & 31) * weight) >> 8;
+  return (red << 11) | (green << 5) | blue;
+}
+
+static void drawPhoto(const PlanePhoto& photo, const PhotoRect& rect) {
+  const int w = rect.w, h = rect.h;
+  if (w == photo.width && h == photo.height) {
+    gfx->draw16bitRGBBitmap(rect.x, rect.y, photo.pixels, w, h);
+    return;
+  }
+  const uint32_t stepX = ((uint32_t)(photo.width - 1) << 16) / max(1, w - 1);
+  const uint32_t stepY = ((uint32_t)(photo.height - 1) << 16) / max(1, h - 1);
+
+  // Smooth the cached thumbnail one row at a time, keeping RAM and traffic
+  // independent of the on-screen image size.
+  uint16_t row[LCD_WIDTH];
+  for (int dy = 0; dy < h; ++dy) {
+    const uint32_t fy = dy * stepY;
+    const int sy = fy >> 16;
+    const uint16_t* top = photo.pixels + sy * photo.width;
+    const uint16_t* bottom = top + (sy + 1 < photo.height ? photo.width : 0);
+    for (int dx = 0; dx < w; ++dx) {
+      const uint32_t fx = dx * stepX;
+      const int sx = fx >> 16;
+      const int nextX = min(sx + 1, (int)photo.width - 1);
+      const unsigned horizontal = (fx >> 8) & 255;
+      const uint16_t upper = blendPhotoPixels(top[sx], top[nextX], horizontal);
+      const uint16_t lower = blendPhotoPixels(bottom[sx], bottom[nextX], horizontal);
+      row[dx] = blendPhotoPixels(upper, lower, (fy >> 8) & 255);
+    }
+    gfx->draw16bitRGBBitmap(rect.x, rect.y + dy, row, w, 1);
+  }
+}
+
+static void drawExpandedPhoto(const PlanePhoto& photo) {
+  // An inscribed rectangle's diagonal equals the circle's diameter.
+  constexpr int diameter = LCD_WIDTH - 12;
+  const float scale = diameter / hypotf(photo.width, photo.height);
+  const int w = max(1, (int)(photo.width * scale));
+  const int h = max(1, (int)(photo.height * scale));
+  const int x = R_CX - w / 2, y = R_CY - h / 2;
+  drawPhoto(photo, {x, y, w, h});
+
+  char caption[48];
+  snprintf(caption, sizeof(caption), "Photo: %s", photo.photographer);
+  const int creditWidth = Layout_TextW(caption, 1);
+  const int creditX = R_CX - creditWidth / 2;
+  // For a tall image the credit may need to sit over its bottom edge.
+  const int creditY = min(y + h + 8, LCD_HEIGHT - 58);
+  gfx->fillRect(creditX - 3, creditY - 2, creditWidth + 6, 12, C_BLACK);
+  gfx->setTextSize(1); gfx->setTextColor(C_WHITE);
+  gfx->setCursor(creditX, creditY); gfx->print(caption);
+}
+
 void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
+  s_drawnPlaneMap = Settings_PlaneMapFlags();
+  if (s_photoExpanded) {
+    const PlanePhoto* photo = PlanePhoto_GetExpanded();
+    s_drawnExpandedPhoto = photo != nullptr;
+    if (!photo) photo = PlanePhoto_Get();
+    if (photo) {
+      drawExpandedPhoto(*photo);
+      return;
+    }
+    s_photoExpanded = false;
+  }
+
   refreshRotation();           // pick up a changed rotation setting
   float range = currentRange();
-  s_drawnPlaneMap = Settings_PlaneMapFlags();
 
   // Reserve the chrome BEFORE the map is drawn. City labels and callsigns are
   // placed by data rather than by design, so they have to lose the argument -
@@ -734,10 +851,15 @@ void ScreenPlanes_Draw() {
   // the aircraft is temporarily missing from the data (grace period).
   if (selIdx >= 0 && selIdx < n) { s_selCache = list[selIdx]; s_selCacheOk = true; }
   const bool signalLost = (selIdx < 0) && s_selCacheOk;
+  s_drawnPhoto = false;
 
   if (ScreenPlanes_DetailOpen() && s_selCacheOk) {
     const Aircraft& ac = s_selCache;
     const bool metric = Settings_MetricUnits();
+    PlanePhoto_Select(&ac);
+    const PlanePhoto* photo = PlanePhoto_Get();
+    s_drawnPhoto = photo != nullptr;
+    const PhotoRect photoRect = photo ? detailPhotoRect(*photo) : PhotoRect{};
 
     // Panel centred so it fits inside the round display.
     const int pw = DETAIL_PW, ph = DETAIL_PH;
@@ -765,56 +887,61 @@ void ScreenPlanes_Draw() {
     if (airline) {
       gfx->setTextSize(Layout_TextW(airline->name, 2) <= pw - 36 ? 2 : 1);
       gfx->setTextColor(C_WHITE);
-      gfx->setCursor(px + 18, py + 38);
+      gfx->setCursor(px + 18, py + 40);
       gfx->print(airline->name);
     }
 
-    // Data rows (font 2). Units converted according to the setting.
+    // Data rows (font 2), one uniform rhythm: DETAIL_ROW_PITCH px from the
+    // top of one row to the next. Units converted according to the setting.
     char line[44];
-    int ty = py + 56;
+    int ty = py + 64;
     int rowsRight = px + 18;                 // right edge of the rows beside the icon
-    gfx->setTextSize(2); gfx->setTextColor(C_WHITE);
+    const int right = DETAIL_PHOTO_RIGHT;
+    const int rowWidth = photo ? photoRect.x - 8 - (px + 18) : pw - 36;
+    gfx->setTextColor(C_WHITE);
+    auto drawDataRow = [&]() {
+      gfx->setTextSize(photo && Layout_TextW(line, 2) > rowWidth ? 1 : 2);
+      gfx->setCursor(px + 18, ty);
+      gfx->print(line);
+      ty += DETAIL_ROW_PITCH;
+      const int end = gfx->getCursorX();
+      if (end > rowsRight) rowsRight = end;
+    };
 
     // Altitude: ft or m.
     if (metric) snprintf(line, sizeof(line), "%s: %.0f m", T(S_ALTITUDE), ac.altFt * 0.3048f);
     else        snprintf(line, sizeof(line), "%s: %.0f ft", T(S_ALTITUDE), ac.altFt);
-    gfx->setCursor(px + 18, ty); gfx->print(line); ty += 26;
-    { const int cxr = (int)gfx->getCursorX(); if (cxr > rowsRight) rowsRight = cxr; }
+    drawDataRow();
 
     // Speed: kt or km/h.
     if (metric) snprintf(line, sizeof(line), "%s: %.0f km/h", T(S_SPEED), ac.gsKt * 1.852f);
     else        snprintf(line, sizeof(line), "%s: %.0f kt", T(S_SPEED), ac.gsKt);
-    gfx->setCursor(px + 18, ty); gfx->print(line); ty += 26;
-    { const int cxr = (int)gfx->getCursorX(); if (cxr > rowsRight) rowsRight = cxr; }
+    drawDataRow();
 
     // Ground track.
     if (ac.hasTrack) snprintf(line, sizeof(line), "%s: %.0f deg", T(S_TRACK), ac.track);
     else             snprintf(line, sizeof(line), "%s: %s", T(S_TRACK), T(S_UNKNOWN));
-    gfx->setCursor(px + 18, ty); gfx->print(line); ty += 26;
-    { const int cxr = (int)gfx->getCursorX(); if (cxr > rowsRight) rowsRight = cxr; }
+    drawDataRow();
 
     // Climb/descent - short label + units so the line does not overflow.
     // An arrow instead of the words "climbing/descending".
     const char* ar = ac.baroRate > 100 ? "^" : (ac.baroRate < -100 ? "v" : "-");
     if (metric) snprintf(line, sizeof(line), "%s: %.1f m/s %s", T(S_CLIMB), ac.baroRate * 0.00508f, ar);
     else        snprintf(line, sizeof(line), "%s: %.0f ft/m %s", T(S_CLIMB), ac.baroRate, ar);
-    gfx->setCursor(px + 18, ty); gfx->print(line); ty += 26;
-    { const int cxr = (int)gfx->getCursorX(); if (cxr > rowsRight) rowsRight = cxr; }
+    drawDataRow();
 
-    // 0.9.9: the aircraft itself beside these four rows - up to three times the
-    // radar icon, nose turned like the map (so it points the way its small
-    // icon does) and in its altitude colour. The text comes first: the icon
-    // takes only the width the rows have left (a wide typeface or metric units
-    // leave less) and is left out when that would make it too small to read.
-    {
+    const int cy = py + 98;
+    if (photo) {
+      drawPhoto(*photo, photoRect);
+    } else {
+      // The fallback silhouette follows the heading and altitude colour of
+      // the radar icon. Keep it clear of the data rows.
       // The user's size multiplier scales the fit as well, so a smaller icon
       // leaves the panel rows more room and a larger one is capped by the
       // panel exactly as before.
       const float half  = PlaneIcon_Radius(ac.icon, ac.hasTrack);   // differs by type
-      const int   right = px + pw - 22;
-      const int   cy    = py + 98;
       float zoom = iconScale * (float)(right - (rowsRight + 8)) / (2.0f * half);
-      const float zv = iconScale * (float)(cy - (py + (airline ? 56 : 42))) / half;
+      const float zv = iconScale * (float)(cy - (py + (airline ? 64 : 42))) / half;
       if (zoom > zv)   zoom = zv;
       if (zoom > 3.0f) zoom = 3.0f;
       if (zoom >= 1.8f) {
@@ -836,9 +963,8 @@ void ScreenPlanes_Draw() {
     if (showRoute) Route_Select(ac.callsign, ac.lat, ac.lon);
     const RouteInfo* rt = showRoute ? Route_Get() : nullptr;
 
-    // Type and registration share a row - the route below needs two lines and
-    // this is where they come from. Both come straight from adsb.fi ("t" and
-    // "r"), so neither costs an extra request; either can be missing.
+    // Type and registration come from the aircraft feed ("t" and "r").
+    gfx->setTextSize(2);
     const char* typ = ac.type[0] ? ac.type : nullptr;
     if (typ || ac.reg[0]) {
       snprintf(line, sizeof(line), "%s: %s%s%s", T(S_TYPE),
@@ -852,10 +978,7 @@ void ScreenPlanes_Draw() {
     }
     ty += 28;
 
-    // Route on TWO lines - "Z:" above "Do:". One line with an arrow between
-    // the cities had to shrink to fit two names side by side and ended up
-    // unreadably small; split in half, each line has the whole panel width to
-    // itself and can be drawn much larger.
+    // Route on ONE line - "City -> City".
     //
     // The route starts at the same size and in the same colour as the flight
     // data above it - it is the same kind of information, and a different
@@ -865,28 +988,25 @@ void ScreenPlanes_Draw() {
     // with a full stop rather than running over the border.
     const int avail = pw - 36;
     if (!showRoute) {
-      // nothing - the two lines stay empty
+      // nothing - the line stays empty
     } else if (Route_GetState() == ROUTE_WAIT) {
       gfx->setTextSize(2); gfx->setTextColor(C_GRAY);
       gfx->setCursor(px + 18, ty); gfx->print(T(S_ROUTE_WAIT));
     } else if (rt && (rt->from[0] || rt->to[0])) {
-      char l1[36], l2[36];
-      snprintf(l1, sizeof(l1), "%s: %s", T(S_FROM), rt->from[0] ? rt->from : "?");
-      snprintf(l2, sizeof(l2), "%s: %s", T(S_TO), rt->to[0] ? rt->to : "?");
-      int len = (int)strlen(l1);
-      if ((int)strlen(l2) > len) len = (int)strlen(l2);
+      char route[48];
+      snprintf(route, sizeof(route), "%s -> %s",
+               rt->from[0] ? rt->from : "?",
+               rt->to[0] ? rt->to : "?");
 
       // The built-in font is 6 px wide per size step. Start at the size the
       // rest of the panel uses and only go down.
       int size = 2;
-      if (len * 12 > avail) size = 1;
+      if ((int)strlen(route) * 12 > avail) size = 1;
       int maxCh = avail / (6 * size);
-      if ((int)strlen(l1) > maxCh) { l1[maxCh - 1] = '.'; l1[maxCh] = '\0'; }
-      if ((int)strlen(l2) > maxCh) { l2[maxCh - 1] = '.'; l2[maxCh] = '\0'; }
+      if ((int)strlen(route) > maxCh) { route[maxCh - 1] = '.'; route[maxCh] = '\0'; }
 
       gfx->setTextSize(size); gfx->setTextColor(C_WHITE);
-      gfx->setCursor(px + 18, ty);                  gfx->print(l1);
-      gfx->setCursor(px + 18, ty + 8 * size + 6);   gfx->print(l2);
+      gfx->setCursor(px + 18, ty); gfx->print(route);
     }
     gfx->setTextSize(2); gfx->setTextColor(C_WHITE);
 

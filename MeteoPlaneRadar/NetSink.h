@@ -29,8 +29,9 @@ class HTTPClient;
 // Read an already-issued GET into buf. Returns the byte count, or -1 on any
 // failure - all of them logged with the given tag. The body is left
 // NUL-terminated. For bodies that have to be kept whole: JSON, PNG, tiles.
+// A background transfer leaves the foreground watchdog's activity tag alone.
 long Net_ReadBody(HTTPClient& http, uint8_t* buf, size_t cap, const char* tag,
-                  void (*poll)() = nullptr);
+                  void (*poll)() = nullptr, bool foreground = true);
 
 // Longest token a scan callback may look for. Everything shorter is guaranteed
 // to land whole in at least one window.

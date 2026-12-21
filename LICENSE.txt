@@ -36,6 +36,28 @@ The data is a separate matter - see below.
 
 ---
 
+BUNDLED AIRLINE LOGOS
+
+The artwork used to identify airlines comes from Wikimedia Commons. Each
+logo is listed with its source in MeteoPlaneRadar/AirlineData.h. Most are
+marked public domain by Commons. Airlines retain their trademarks.
+
+The following images were cropped or scaled and composited onto a badge
+background for the display and web gallery. The adapted images use the same
+licenses as their source files.
+
+- Air Astana Logo.jpg by Zhanar.mu
+  https://commons.wikimedia.org/wiki/File:Air_Astana_Logo.jpg
+  CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+- Oman Air logo.png by Rajcurator
+  https://commons.wikimedia.org/wiki/File:Oman_Air_logo.png
+  CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+- Volotea.svg by Andreuvv
+  https://commons.wikimedia.org/wiki/File:Volotea.svg
+  CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+
+---
+
 A KIND REQUEST (not a legal condition)
 
 The terms above already give you a lot of freedom, commercial use included.

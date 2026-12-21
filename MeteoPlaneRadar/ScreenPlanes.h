@@ -16,6 +16,7 @@ bool ScreenPlanes_Tick();                    // true = needs a redraw
 
 // Short tap - select an aircraft / close the detail panel.
 bool ScreenPlanes_HandleTap(int x, int y);
+bool ScreenPlanes_HandlePhotoTap(int x, int y);  // true if the photo used the tap
 
 // Swipe - change the range (dir = +1 / -1).
 void ScreenPlanes_ChangeRange(int dir);
@@ -28,6 +29,7 @@ void ScreenPlanes_CloseDetail();
 
 // Is the aircraft detail open? (main then blocks range change / screen switch)
 bool ScreenPlanes_DetailOpen();
+bool ScreenPlanes_PhotoExpanded();
 
 // --- Aircraft-nearby alert (0.8.0) ------------------------------------------
 // Called right after ScreenPlanes_Enter() when the screen is brought up by the
@@ -35,4 +37,4 @@ bool ScreenPlanes_DetailOpen();
 // without remembering the range. AlertEnd() closes the detail and puts the
 // user's own range back. A swipe during the alert ends alert mode by itself.
 void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow);
-void ScreenPlanes_AlertEnd();
+void ScreenPlanes_AlertEnd(bool keepDetail = false);

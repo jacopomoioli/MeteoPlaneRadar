@@ -148,15 +148,15 @@ bool NetBufSink::terminate() {
 }
 
 long Net_ReadBody(HTTPClient& http, uint8_t* buf, size_t cap, const char* tag,
-                  void (*poll)()) {
+                  void (*poll)(), bool foreground) {
   if (!buf || cap == 0) return -1;
 
   // Reserve one byte so the body can always be NUL-terminated.
   NetBufSink sink(buf, cap - 1, poll, NET_BODY_BUDGET_MS);
   sink.conn = http.getStreamPtr();
-  Net_SetActivity(tag);
+  if (foreground) Net_SetActivity(tag);
   int ret = http.writeToStream(&sink);
-  Net_SetActivity(nullptr);
+  if (foreground) Net_SetActivity(nullptr);
 
   if (sink.timedOut()) {
     Serial.printf("%s: transfer timed out after %lu ms\n",

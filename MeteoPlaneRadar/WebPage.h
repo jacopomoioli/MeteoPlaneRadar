@@ -72,6 +72,16 @@ input[type=file]{max-width:100%}
 .row.crow{flex-wrap:nowrap}
 .row.crow label{flex:1 1 auto;min-width:0}
 #iconLegend .chk span{flex:1 1 0;min-width:0}
+.airline-gallery summary{cursor:pointer;color:var(--acc);padding:4px 0}
+.airline-gallery input{width:min(100%,320px);margin-top:8px}
+.airline-badges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
+ gap:8px;list-style:none;padding:0;margin:10px 0 0}
+.airline-badge{display:grid;justify-items:center;align-content:start;gap:3px;text-align:center;
+ border:1px solid var(--line);border-radius:8px;padding:8px;overflow-wrap:anywhere}
+.airline-badge[hidden]{display:none}
+.airline-symbol{width:var(--badge-width);height:var(--badge-height);background-image:var(--badge-image);
+ background-size:var(--badge-size);background-repeat:no-repeat;image-rendering:pixelated}
+.airline-codes{color:var(--mut);font-size:12px}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);
  padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;z-index:6}
 /* Messages float above everything, the restart bar included. */
@@ -340,6 +350,13 @@ td:first-child{color:var(--mut);width:50%}
     </div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-copy="planeCityNames">City names</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineLogos"><span data-copy="planeAirlineLogos">Airline logos</span></label></div>
+    <details class="airline-gallery" id="airlineGallery">
+      <summary>Browse airline badges</summary>
+      <input id="airlineFilter" type="text" class="hide" aria-label="Filter by airline or ICAO code"
+        placeholder="Filter by airline or ICAO code">
+      <p class="hint" id="airlineGalleryStatus" role="status" hidden></p>
+      <ul class="airline-badges" id="airlineBadges"></ul>
+    </details>
   </div>
 
   <div class="card">
@@ -1036,6 +1053,56 @@ function iconLegend(){
   "<span aria-hidden='true' class='plane-symbol' style='background-position:0 "+(-42*i)+"px'></span>"+
   "<span>"+COPY[key]+"</span></div>").join("");
 }
+const airlineGallery=$("airlineGallery"),airlineFilter=$("airlineFilter"),airlineBadges=$("airlineBadges");
+const airlineGalleryStatus=$("airlineGalleryStatus");
+let airlineGalleryLoading=false;
+function setAirlineGalleryStatus(message){
+ airlineGalleryStatus.textContent=message;
+ airlineGalleryStatus.hidden=!message;
+}
+airlineFilter.addEventListener("input",()=>{
+ const query=airlineFilter.value.trim().toLowerCase();
+ let found=false;
+ for(const item of airlineBadges.children){
+  item.hidden=!item.textContent.toLowerCase().includes(query);
+  if(!item.hidden)found=true;
+ }
+ setAirlineGalleryStatus(found?"":"No airlines match your search.");
+});
+airlineGallery.addEventListener("toggle",async ()=>{
+ if(!airlineGallery.open||airlineGalleryLoading||airlineBadges.childElementCount)return;
+ airlineGalleryLoading=true;
+ setAirlineGalleryStatus("Loading airline badges…");
+ try{
+  const response=await fetch("/api/airline-badges");
+  if(!response.ok)throw new Error("Airline badges unavailable");
+  const gallery=await response.json();
+  const scale=2;
+  const style=airlineBadges.style;
+  style.setProperty("--badge-image",'url("'+gallery.image+'")');
+  style.setProperty("--badge-size",gallery.width*scale+"px "+gallery.height*scale+"px");
+  style.setProperty("--badge-width",gallery.cellWidth*scale+"px");
+  style.setProperty("--badge-height",gallery.cellHeight*scale+"px");
+  const items=document.createDocumentFragment();
+  for(const entry of gallery.entries){
+   const item=document.createElement("li"),badge=document.createElement("span");
+   const name=document.createElement("span"),codes=document.createElement("span");
+   item.className="airline-badge";
+   badge.className="airline-symbol";
+   badge.setAttribute("aria-hidden","true");
+   badge.style.backgroundPosition=(-entry.x*scale)+"px "+(-entry.y*scale)+"px";
+   name.textContent=entry.name;
+   codes.className="airline-codes";
+   codes.textContent=entry.codes;
+   item.append(badge,name,codes);
+   items.append(item);
+  }
+  airlineBadges.append(items);
+  airlineFilter.classList.remove("hide");
+  setAirlineGalleryStatus("");
+ }catch(e){setAirlineGalleryStatus("Couldn’t load the badges. Reopen the gallery to retry.");}
+ finally{airlineGalleryLoading=false;}
+});
 async function saveWifi(){
  const r=await fetch("/api/wifi",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({ssid:$("ssid").value,pass:$("wpass").value})});
