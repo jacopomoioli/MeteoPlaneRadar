@@ -737,12 +737,16 @@ async function fetchPreview(session){
   if(session===previewSession)schedulePreview(session);
  }
 }
-$("previewScreen").addEventListener("click",()=>{
- if(previewSession){stopPreview();return;}
- if(TAB!=="tPreview"||document.hidden)return;
+function startPreview(){
+ if(previewSession)return;
  previewSession={timer:0,request:null};
  setPreviewStatus("previewLoading");
  fetchPreview(previewSession);
+}
+$("previewScreen").addEventListener("click",()=>{
+ if(previewSession){stopPreview();return;}
+ if(TAB!=="tPreview"||document.hidden)return;
+ startPreview();
 });
 const previewInterval=$("previewInterval");
 try{
@@ -772,6 +776,10 @@ previewRes.addEventListener("change",()=>{
  }
 });
 $("previewSave").addEventListener("click",async()=>{
+ // Take the preview slot for ourselves: stop the live session first so its
+ // periodic fetch cannot race this request, and resume it afterwards.
+ const resume=previewSession!==null;
+ stopPreview();
  try{
   const response=await fetch("/api/preview?f="+Number($("previewRes").value),{cache:"no-store"});
   if(response.status===204){msg(COPY.previewOff,"warn");return;}
@@ -780,16 +788,16 @@ $("previewSave").addEventListener("click",async()=>{
   const cv=$("previewFrame");
   cv.width=480/Number(previewRes.value);cv.height=cv.width;
   paintPreview(cv.getContext("2d"),bytes);
-  cv.toBlob(b=>{
-   if(!b){msg(COPY.failed,"err");return;}
-   const a=document.createElement("a");
-   a.href=URL.createObjectURL(b);
-   a.download="meteoplaneradar-"+cv.width+"x"+cv.height+".png";
-   a.click();
-   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  },"image/png");
+  const blob=await new Promise(res=>cv.toBlob(res,"image/png"));
+  if(!blob)throw new Error("Screenshot failed");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="meteoplaneradar-"+cv.width+"x"+cv.height+".png";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   msg(COPY.previewSaved,"ok");
  }catch(e){msg(COPY.failed,"err");}
+ finally{if(resume)startPreview();}
 });
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
 window.addEventListener("pagehide",stopPreview);

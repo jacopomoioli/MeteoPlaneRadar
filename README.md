@@ -67,6 +67,8 @@ The browser's **Control** tab also switches screens and radar range.
 
 Open **Preview** and click **Start preview** to mirror the screen. Choose 120 × 120, 240 × 240 or 480 × 480 and set how often it refreshes. **Save PNG** grabs a fresh frame at the selected resolution.
 
+![preview](media/preview.png)
+
 ## What this fork changes
 
 This fork started from the original project and reworked it into a leaner version, adding features I care about and completely removing the one I find useless:

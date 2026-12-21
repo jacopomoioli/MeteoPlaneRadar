@@ -207,7 +207,7 @@ static void handleAirlineGallery() {
 static void handlePreview() {
   s_srv.sendHeader("Cache-Control", "no-store");
   const uint16_t* frame = LCD_DisplayedFrame();
-  if (s_updating || s_previewClient.fd() >= 0 || !frame) {
+  if (s_updating || !frame) {
     s_srv.send(503, "text/plain", "Preview unavailable");
     return;
   }
@@ -222,6 +222,11 @@ static void handlePreview() {
       return;
     }
   }
+
+  // A new request always wins the slot: close whatever stream was still open.
+  // Its client sees a truncated body and retries, so the Save PNG button is
+  // never refused with a 503 just because the live preview was mid-stream.
+  if (s_previewClient.fd() >= 0) s_previewClient.stop();
 
   // Capture on the drawing loop so it cannot swap buffers halfway through.
   // Average f x f blocks to preserve thin lines and small text in the preview.
