@@ -60,11 +60,12 @@ static bool          s_pendOn = false;
 static unsigned long s_pendAt = 0;       // millis() of the last such change
 static volatile bool s_updating = false;
 
-static constexpr int PREVIEW_WIDTH = LCD_WIDTH / 2;
-static constexpr int PREVIEW_HEIGHT = LCD_HEIGHT / 2;
-static constexpr size_t PREVIEW_BYTES = PREVIEW_WIDTH * PREVIEW_HEIGHT * sizeof(uint16_t);
+// The page picks a downsample factor (1, 2 or 4). The buffer holds the
+// largest frame; each request writes only the bytes it needs.
+static constexpr size_t PREVIEW_MAX_BYTES = (size_t)LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t);
 static NetworkClient s_previewClient;
 static uint16_t* s_previewFrame = nullptr;
+static size_t s_previewBytes = 0;
 static size_t s_previewOffset = 0;
 static uint32_t s_previewProgressAt = 0;
 
@@ -188,13 +189,6 @@ static void handleAirlineGallery() {
   s_srv.send_P(200, "application/json", Airline_WebGallery());
 }
 
-static uint16_t averagePixels(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
-  const unsigned red = ((a >> 11) + (b >> 11) + (c >> 11) + (d >> 11) + 2) / 4;
-  const unsigned green = (((a >> 5) & 63) + ((b >> 5) & 63) + ((c >> 5) & 63) + ((d >> 5) & 63) + 2) / 4;
-  const unsigned blue = ((a & 31) + (b & 31) + (c & 31) + (d & 31) + 2) / 4;
-  return (red << 11) | (green << 5) | blue;
-}
-
 static void handlePreview() {
   s_srv.sendHeader("Cache-Control", "no-store");
   const uint16_t* frame = LCD_DisplayedFrame();
@@ -207,7 +201,7 @@ static void handlePreview() {
     return;
   }
   if (!s_previewFrame) {
-    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(PREVIEW_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(PREVIEW_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!s_previewFrame) {
       s_srv.send(503, "text/plain", "Preview unavailable");
       return;
@@ -215,19 +209,32 @@ static void handlePreview() {
   }
 
   // Capture on the drawing loop so it cannot swap buffers halfway through.
-  // Average 2x2 blocks to preserve thin lines and small text in the preview.
+  // Average f x f blocks to preserve thin lines and small text in the preview.
+  const int f = s_srv.arg("f").toInt();
+  const int factor = f == 1 || f == 2 || f == 4 ? f : 2;
+  const int ow = LCD_WIDTH / factor, oh = LCD_HEIGHT / factor;
   uint16_t* out = s_previewFrame;
-  for (int y = 0; y < LCD_HEIGHT; y += 2) {
-    const uint16_t* top = frame + y * LCD_WIDTH;
-    const uint16_t* bottom = top + LCD_WIDTH;
-    for (int x = 0; x < LCD_WIDTH; x += 2) {
-      *out++ = averagePixels(top[x], top[x + 1], bottom[x], bottom[x + 1]);
+  for (int oy = 0; oy < oh; ++oy) {
+    for (int ox = 0; ox < ow; ++ox) {
+      unsigned red = 0, green = 0, blue = 0;
+      for (int dy = 0; dy < factor; ++dy) {
+        const uint16_t* row = frame + (size_t)(oy * factor + dy) * LCD_WIDTH;
+        for (int dx = 0; dx < factor; ++dx) {
+          const uint16_t p = row[ox * factor + dx];
+          red += p >> 11;
+          green += (p >> 5) & 63;
+          blue += p & 31;
+        }
+      }
+      const unsigned n = (unsigned)factor * factor;
+      *out++ = (((red + n / 2) / n) << 11) | (((green + n / 2) / n) << 5) | (blue + n / 2) / n;
     }
   }
+  s_previewBytes = (size_t)ow * oh * sizeof(uint16_t);
 
   // Keep the shared socket alive after WebServer releases its copy. Send the
   // snapshot a chunk at a time from the loop, using nonblocking socket writes.
-  s_srv.setContentLength(PREVIEW_BYTES);
+  s_srv.setContentLength(s_previewBytes);
   s_srv.send(200, "application/octet-stream");
   s_previewClient = s_srv.client();
   s_previewOffset = 0;
@@ -242,12 +249,12 @@ static void sendPreviewChunk() {
     return;
   }
   const auto* bytes = reinterpret_cast<const uint8_t*>(s_previewFrame);
-  const size_t count = min(PREVIEW_BYTES - s_previewOffset, size_t{8192});
+  const size_t count = min(s_previewBytes - s_previewOffset, size_t{8192});
   const int written = ::send(fd, bytes + s_previewOffset, count, MSG_DONTWAIT);
   if (written > 0) {
     s_previewOffset += written;
     s_previewProgressAt = millis();
-    if (s_previewOffset == PREVIEW_BYTES) s_previewClient.stop();
+    if (s_previewOffset == s_previewBytes) s_previewClient.stop();
   } else if (written == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
     s_previewClient.stop();
   }

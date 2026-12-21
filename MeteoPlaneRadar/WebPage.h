@@ -150,6 +150,13 @@ td:first-child{color:var(--mut);width:50%}
         <option value="5">5 s</option>
         <option value="10">10 s</option>
       </select>
+      <label for="previewRes" data-copy="previewRes">Resolution</label>
+      <select id="previewRes">
+        <option value="1">480 × 480</option>
+        <option value="2" selected>240 × 240</option>
+        <option value="4">120 × 120</option>
+      </select>
+      <button class="sec" id="previewSave" data-copy="previewSave">Save PNG</button>
     </div>
     <p id="previewStatus" class="preview-state" role="status"></p>
   </div>
@@ -496,6 +503,7 @@ td:first-child{color:var(--mut);width:50%}
 <script>
 const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",tabClock:"Clock",tabMeteo:"Weather radar",fontHdr:"Typeface",tabPlanes:"Aircraft",
   tabPreview:"Preview",previewStart:"Start preview",previewStop:"Stop preview",previewInterval:"Refresh interval",
+  previewRes:"Resolution",previewSave:"Save PNG",previewSaved:"Screenshot saved",
   previewLoading:"Loading preview…",previewLive:"Live preview. Click the display to stop.",
   previewOff:"The display is off.",previewRetry:"Preview unavailable. Retrying…",
   tabSys:"System",
@@ -693,7 +701,7 @@ async function fetchPreview(session){
  session.request=request;
  const timeout=setTimeout(()=>request.abort(),6000);
  try{
-  const response=await fetch("/api/preview",{signal:request.signal,cache:"no-store"});
+  const response=await fetch("/api/preview?f="+Number($("previewRes").value),{signal:request.signal,cache:"no-store"});
   if(!response.ok)throw new Error("Preview unavailable");
   const off=response.status===204;
   const bytes=off?null:new Uint8Array(await response.arrayBuffer());
@@ -724,6 +732,44 @@ try{
 previewInterval.addEventListener("change",()=>{
  try{localStorage.setItem("mprPreviewInterval",previewInterval.value);}catch(e){}
  if(previewSession?.timer){clearTimeout(previewSession.timer);schedulePreview(previewSession);}
+});
+const previewRes=$("previewRes");
+try{
+ const saved=localStorage.getItem("mprPreviewRes");
+ if([...previewRes.options].some(option=>option.value===saved))previewRes.value=saved;
+}catch(e){}
+function applyPreviewRes(){
+ const cv=$("previewFrame");
+ cv.width=480/Number(previewRes.value);cv.height=cv.width;
+}
+applyPreviewRes();
+previewRes.addEventListener("change",()=>{
+ try{localStorage.setItem("mprPreviewRes",previewRes.value);}catch(e){}
+ applyPreviewRes();
+ if(previewSession){
+  if(previewSession.timer)clearTimeout(previewSession.timer);
+  schedulePreview(previewSession);
+ }
+});
+$("previewSave").addEventListener("click",async()=>{
+ try{
+  const response=await fetch("/api/preview?f="+Number($("previewRes").value),{cache:"no-store"});
+  if(response.status===204){msg(COPY.previewOff,"warn");return;}
+  if(!response.ok)throw new Error("Preview unavailable");
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const cv=$("previewFrame");
+  cv.width=480/Number(previewRes.value);cv.height=cv.width;
+  paintPreview(cv.getContext("2d"),bytes);
+  cv.toBlob(b=>{
+   if(!b){msg(COPY.failed,"err");return;}
+   const a=document.createElement("a");
+   a.href=URL.createObjectURL(b);
+   a.download="meteoplaneradar-"+cv.width+"x"+cv.height+".png";
+   a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  },"image/png");
+  msg(COPY.previewSaved,"ok");
+ }catch(e){msg(COPY.failed,"err");}
 });
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
 window.addEventListener("pagehide",stopPreview);
