@@ -316,47 +316,13 @@
 // ---------------------------------------------------------------------------
 //  Screens
 //
-//  Seven of them now, and the six data screens can each be switched off in the
-//  web UI. Settings is always reachable - without it there would be no way back
-//  to the web UI if someone turned everything else off.
-//
-//  0.7.0 note: the two energy screens were APPENDED rather than inserted, and
-//  that is deliberate. Settings_ScreenEnabled() reads a bit per index out of
-//  NVS, so renumbering the existing screens would have silently switched a
-//  different set of them off on every device already in the field. Appending
-//  leaves bits 0..3 meaning exactly what they always did; the new bits 4 and 5
-//  read back as 0 on an existing device, so the energy screens arrive switched
-//  off and are discovered in the web UI rather than sprung on the user.
-//
-//  The one visible side effect: a device that happened to be sitting on the
-//  Settings screen when it was updated has "4" stored as its last screen, which
-//  now means Prices. That screen is off by default, so the boot check in the
-//  .ino notices and falls back to the first enabled one. It corrects itself.
 // ---------------------------------------------------------------------------
 #define SCREEN_CLOCK_I    0
 #define SCREEN_PLANES_I   1
 #define SCREEN_METEO_I    2
 #define SCREEN_FORECAST_I 3
-#define SCREEN_PRICE_I    4
-#define SCREEN_MIX_I      5
-#define SCREEN_SETTINGS_I 6
-// 0.9.0: appended after Settings for the same reason as the energy screens -
-// bit 7 reads back as 0 on an updated device, so the screen arrives switched
-// off. In the order you step through the screens it comes BEFORE Settings
-// (see SCREEN_ORDER), so Settings stays the last stop.
-#define SCREEN_PRINT_I    7
-// 0.9.6: exchange rates, appended the same way - bit 8 lives in a second NVS
-// byte ("scrM2") that an updated device does not have, so it reads back 0 and
-// the screen arrives switched off. In the order it follows the 3D print.
-#define SCREEN_FX_I       8
-#define SCREEN_CRYPTO_I   9      // 0.9.7, bit 9 = bit 1 of "scrM2": off too
-#define SCREEN_N          10
-// The order of the long press, the dots and the automatic cycling. Indices
-// are what NVS stores, so they never move; this table is what the user sees.
-#define SCREEN_ORDER_INIT { SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_METEO_I, \
-                            SCREEN_FORECAST_I, SCREEN_PRICE_I, SCREEN_MIX_I, \
-                            SCREEN_PRINT_I, SCREEN_FX_I, SCREEN_CRYPTO_I, \
-                            SCREEN_SETTINGS_I }
+#define SCREEN_SETTINGS_I 4
+#define SCREEN_N          5
 
 // Automatic screen cycling: 0 = off, otherwise SECONDS between switches (it was
 // minutes up to 0.6.0 - see Settings.h).
@@ -375,8 +341,7 @@
 // ---------------------------------------------------------------------------
 //
 // 0.8.0: the masked CHMU composite was APPENDED as 2 rather than slotted in
-// next to plain CHMU, for the same reason the energy screens were appended:
-// the number is what is stored in NVS, and renumbering would silently switch an
+// next to plain CHMU. The number is stored in NVS, so renumbering would switch an
 // existing device from RainViewer to something else on update.
 //
 //   CHMU         maxz/png/        - the plain MAX_Z composite. Every echo the
@@ -457,128 +422,6 @@
 
 #define AQ_PERIOD_MS      1800000UL
 #define AQ_RETRY_MS        120000UL
-
-// ---------------------------------------------------------------------------
-//  Energy: spot electricity price and the Czech generation mix
-//
-//  Both free, both without a key and without registration - the same bar every
-//  other source in this project has to clear.
-//
-//  PRICE: spotovaelektrina.cz republishes the OTE day-ahead result already
-//  converted to CZK, today and tomorrow in ONE answer. Going to OTE directly
-//  would mean parsing a chart-configuration object and doing the EUR conversion
-//  here, for the same numbers.
-//
-//  QUARTER HOURS, not hours. This is the -qh endpoint and the distinction is
-//  not academic: OTE trades in fifteen-minute blocks, and up to 0.7.6 the
-//  firmware used the plain get-prices-json, which the API's own documentation
-//  marks DEPRECATED because it returns hourly AVERAGES. On a flat night the two
-//  agree to a few haleru. On an afternoon ramp they do not - at 16:05 on
-//  15.9.2026 the quarter hour cost 2721 CZK/MWh while the hourly average for
-//  16:00-17:00 was 4023, and the screen confidently showed the average. Half a
-//  crown per kilowatt hour is the difference between "run the dishwasher now"
-//  and "wait fifteen minutes".
-//
-//    {"hoursToday":[{"hour":0,"minute":0,"priceEur":217.72,"priceCZK":5291,
-//                    "level":"medium","levelNum":16,"levelNum96":67}, ...],
-//     "hoursTomorrow":[ ... ]}
-//
-//  96 entries per day. priceCZK is per MEGAWATT hour. Everything below the
-//  fetcher works in CZK/MWh for that reason and only the screen divides by a
-//  thousand - which is also the unit most Czech price sites quote, so a number
-//  from the screen and a number from a website can be compared directly once
-//  you know one is per kWh and the other per MWh.
-//
-//  hoursTomorrow is empty until the day-ahead auction clears, which is around
-//  14:00 local - so "no data for tomorrow" is the normal state for most of the
-//  day and must not look like a failure.
-//
-//  MIX: the Fraunhofer ISE energy-charts API, which serves ENTSO-E data for the
-//  Czech bidding zone without the token ENTSO-E itself requires.
-//
-//    {"unix_seconds":[...], "production_types":[{"name":"Nuclear","data":[...]}]}
-//
-//  The window matters. Asked for a whole day it answers with ~150 samples for
-//  each of twenty types - well over a hundred kilobytes, which is more than the
-//  internal heap can hold as a String. Asked for the last few hours it answers
-//  with a couple of kilobytes, and since we only ever want the most recent
-//  sample, that is all that is worth asking for.
-// ---------------------------------------------------------------------------
-#define PRICE_URL "https://spotovaelektrina.cz/api/v1/price/get-prices-json-qh"
-#define MIX_URL   "https://api.energy-charts.info/public_power"
-
-// Default country code for the mix endpoint. Only the default: the actual one
-// is a setting (Settings_MixCountry), because energy-charts serves 38 European
-// countries plus "eu" for the continent as a whole, and a device in Slovakia or
-// Austria should be able to watch its own grid.
-#define MIX_COUNTRY_DEFAULT "cz"
-
-// ---------------------------------------------------------------------------
-//  Where these two screens mean anything
-//
-//  Neither source is global, and a screen that shows a foreign country's data
-//  without saying so is worse than no screen at all.
-//
-//  PRICES are the Czech day-ahead market in CZK. There is no sensible way to
-//  show them to someone in Texas, so outside this box the screen says so and
-//  the fetcher stays quiet - no point spending someone else's free API quota on
-//  numbers nobody can use.
-//
-//  THE MIX works anywhere energy-charts has a country, which is Europe. Outside
-//  that box the same treatment applies.
-//
-//  Boxes rather than borders, deliberately. A proper point-in-polygon test for
-//  Czechia would be a kilobyte of coastline to decide something the user can
-//  settle with one tick in the web UI, and the box errs towards showing the
-//  screen near the border, which is the friendlier mistake: someone in Zittau
-//  or Hainburg may well want Czech prices.
-// ---------------------------------------------------------------------------
-#define PRICE_AREA_LAT_MIN  48.3f
-#define PRICE_AREA_LAT_MAX  51.3f
-#define PRICE_AREA_LON_MIN  11.8f
-#define PRICE_AREA_LON_MAX  19.2f
-
-#define MIX_AREA_LAT_MIN    34.0f
-#define MIX_AREA_LAT_MAX    72.0f
-#define MIX_AREA_LON_MIN   -25.0f
-#define MIX_AREA_LON_MAX    45.0f
-
-// How far back to ask for. The published data USUALLY runs one to two hours
-// behind real time - but not always: on 25.10.2026 the newest Czech sample was
-// eleven hours old, a 4-hour window came back as "404 no content available"
-// and the screen sat on "loading" all day. So the window is widened step by
-// step until something comes back. The narrow one goes first because it is a
-// couple of kilobytes; 36 hours of all twenty production types is still only
-// a few tens of kB.
-#define MIX_WINDOW_H      4
-#define MIX_WINDOWS_H     { MIX_WINDOW_H, 12, 36 }
-
-// The day-ahead price is fixed for the whole day, so this is really only about
-// picking up tomorrow's prices once they appear after ~14:00.
-#define PRICE_PERIOD_MS  1800000UL   // 30 min
-#define PRICE_RETRY_MS    120000UL   // 2 min after a failure
-
-// The mix is quarter-hourly at source. Polling faster than that only repeats
-// the same sample.
-#define MIX_PERIOD_MS     900000UL   // 15 min
-#define MIX_RETRY_MS      120000UL
-
-// Ceiling for the price ring's colour scale, in CZK/MWh. Below this the colours
-// are stretched over the day's own range, which is what makes a flat day
-// readable at all; above it the scale is pinned here so that a genuinely
-// expensive day looks expensive rather than merely "red at the top".
-#define PRICE_SCALE_MAX 6000.0f
-
-// A negative price is not an error - it happens on windy Sundays and is exactly
-// when you want to hear about it. Drawn in its own colour rather than as the
-// bottom of the normal scale.
-#define PRICE_NEGATIVE_BELOW 0.0f
-
-// How far the sum of the generation slices may sit from load plus exports
-// before the status page says the mix looks incomplete. Losses and pumping put
-// a few per cent between them legitimately; a whole missing production type
-// puts far more. See the check at the end of fetchMix().
-#define MIX_SANITY_TOL 0.12f
 
 // ---------------------------------------------------------------------------
 //  Clock screen
@@ -758,49 +601,11 @@
 //  Home Assistant
 //
 //  GET http://meteoplaneradar.local/api/ha returns one flat JSON object with
-//  everything the device knows - weather, nearest aircraft, storm, price - for
+//  everything the device knows - weather, nearest aircraft, and storms - for
 //  Home Assistant's RESTful integration to poll. Off by default; switched on in
 //  the web UI. NOT TESTED against a real Home Assistant - see the README.
 // ---------------------------------------------------------------------------
 #define HA_DEFAULT_ON false
-
-// ---------------------------------------------------------------------------
-//  3D printer watch (0.9.0) - Prusa (PrusaLink) and Klipper (Moonraker)
-//
-//  Runs in a task of its own on the other core, so a printer that is switched
-//  off - which is most of the day - can never stall the display or the other
-//  downloads: a request to an address nobody answers waits for its timeout
-//  there, not in loop(). Read-only: the device never sends a command.
-//
-//  How often it asks:
-//    printer not answering     PRINT_POLL_OFF_MS, after an hour of silence
-//                              PRINT_POLL_DEAD_MS
-//    on, not printing          PRINT_POLL_IDLE_MS
-//    printing / paused         PRINT_POLL_BUSY_MS
-//    the Print screen is shown PRINT_POLL_VIEW_MS (and PRINT_POLL_VIEW_OFF_MS
-//                              while the printer is not answering)
-//  Wrong password or API key: PRINT_POLL_OFF_MS - no point hammering it.
-// ---------------------------------------------------------------------------
-#define PRINT_TYPE_PRUSA    0
-#define PRINT_TYPE_KLIPPER  1
-#define PRINT_POLL_BUSY_MS      10000UL
-#define PRINT_POLL_IDLE_MS      30000UL
-#define PRINT_POLL_OFF_MS       60000UL
-#define PRINT_POLL_DEAD_MS     300000UL
-#define PRINT_POLL_DEAD_AFTER  60        // failed polls (~1 h at one a minute)
-#define PRINT_POLL_VIEW_MS       5000UL
-#define PRINT_POLL_VIEW_OFF_MS  15000UL
-#define PRINT_CONNECT_MS         1500    // TCP connect, LAN only
-#define PRINT_READ_MS            4000    // per read
-#define PRINT_MAX_BODY          32768    // bigger answers are not read at all
-#define PRINT_MOONRAKER_PORT     7125    // Klipper default when no port is given
-#define PRINT_HIST_N             180     // temperature samples kept
-#define PRINT_HIST_STEP_S        10      // at most one sample per 10 s -> 30 min
-#define PRINT_ALERT_MAX_MS     1800000UL // an unanswered alert gives way after 30 min
-// What the alert does at night (the web lets the user choose).
-#define PRINT_NIGHT_BLINK   0            // night brightness, banner blinks (default)
-#define PRINT_NIGHT_FULL    1            // full day brightness, blinks
-#define PRINT_NIGHT_CALM    2            // night brightness, no blinking
 
 // ---------------------------------------------------------------------------
 //  adsb.fi overloaded or down (0.8.4)
@@ -822,59 +627,4 @@
 #define ADSB_RETRY_AFTER_MAX_S   900       // trust Retry-After up to 15 min
 #define ADSB_STALE_MS          60000UL     // grey after one minute
 #define ADSB_HIDE_MS          600000UL     // gone after ten
-
-// =============================================================================
-//  Exchange rates (0.9.6)
-//
-//  Two official sources, chosen by the user's home currency:
-//    CZK        -> Czech National Bank, the daily fixing (denni_kurz.txt).
-//                  A Czech user expects the CNB rate, not one worked out
-//                  from the euro; the two differ in the third decimal.
-//    any other  -> European Central Bank reference rates. Every rate there is
-//                  against the euro, so a pair like PLN->USD is one division:
-//                  (PLN per EUR) / (USD per EUR). One request serves every
-//                  country.
-//  Both are free, without a key, and published once per working day (CNB at
-//  14:30 Prague time, ECB around 16:00 CET). Nothing changes at weekends.
-//
-//  The arrow next to a rate compares it with the previous fixing. CNB: the
-//  same file with ?date= set to the day before (CNB answers with the last
-//  fixing at or before that day). ECB: lastNObservations=2 returns both.
-// =============================================================================
-#define FX_CNB_URL "https://www.cnb.cz/cs/financni-trhy/devizovy-trh/kurzy-devizoveho-trhu/kurzy-devizoveho-trhu/denni_kurz.txt"
-#define FX_ECB_URL "https://data-api.ecb.europa.eu/service/data/EXR/D."   // + "USD+PLN" + FX_ECB_TAIL
-#define FX_ECB_TAIL ".EUR.SP00.A?lastNObservations=2&format=csvdata&detail=dataonly"
-
-#define FX_MAX 6                          // currencies on the screen at most
-
-// When to ask again. The rate changes once a working day, so the device asks
-// rarely - except in the hours after publication, until today's has arrived.
-#define FX_PERIOD_MS    (6UL * 3600000UL) // today's rate is in
-#define FX_WAIT_MS      (2UL * 3600000UL) // not published yet / weekend
-#define FX_PUB_RETRY_MS (20UL * 60000UL)  // published by now, but not seen yet
-#define FX_RETRY_MS     (5UL * 60000UL)   // the request failed - doubled each time...
-#define FX_RETRY_MAX_MS (60UL * 60000UL)  // ...up to an hour
-#define FX_STALE_MS     (26UL * 3600000UL) // no success for this long: say so
-#define FX_CNB_PUB_MIN  (14 * 60 + 35)    // local time the CNB rate is out
-#define FX_ECB_PUB_MIN  (16 * 60 + 10)    // ... and the ECB one
-
-// =============================================================================
-//  Cryptocurrencies (0.9.7)
-//
-//  CoinGecko /simple/price: every chosen coin in the home currency (the same
-//  one as the Exchange rates screen) and its change over 24 hours, in one
-//  request. Free and without a key - the keyless tier allows about 5 calls a
-//  minute per IP, and this asks once every 10 minutes. An optional free
-//  "Demo" key (web, Rates & Crypto tab) only moves the limit. CoinGecko asks to be
-//  credited wherever its data is shown: the screen names it, and so does the
-//  System tab of the web page.
-// =============================================================================
-#define CR_URL      "https://api.coingecko.com/api/v3/simple/price?ids="
-#define CR_URL_TAIL "&include_24hr_change=true&include_last_updated_at=true&precision=full"
-#define CR_MAX       6                    // coins on the screen at most
-#define CR_PERIOD_MS    (10UL * 60000UL)  // normal refresh
-#define CR_RETRY_MS     (2UL * 60000UL)   // after a failure - doubled each time...
-#define CR_RETRY_MAX_MS (30UL * 60000UL)  // ...up to half an hour (429 included)
-#define CR_STALE_MS     (35UL * 60000UL)  // no success for this long: time in orange
-#define CR_DIM_MS       (6UL * 3600000UL) // ...and this long: the prices in grey
 

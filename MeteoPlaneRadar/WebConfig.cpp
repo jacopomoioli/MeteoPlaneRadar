@@ -8,7 +8,6 @@
 #include "WebPage.h"
 #include "ScreenPlanes.h"
 #include "ScreenWeather.h"
-#include "ScreenPrice.h"
 #include "Settings.h"
 #include "Status.h"
 #include "Version.h"
@@ -16,7 +15,6 @@
 #include "Lang.h"
 #include "Net.h"
 #include "Forecast.h"
-#include "Energy.h"
 #include "NightMode.h"
 #include "UI.h"
 #include "Display_ST7701.h"
@@ -26,7 +24,6 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
-#include "PrintWatch.h"
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <esp_heap_caps.h>
@@ -45,7 +42,6 @@
 // Defined in the .ino - the screen actually on the display.
 extern int  MPR_CurrentScreen();
 extern bool MPR_AlertActive();
-extern bool MPR_PrintAlertActive();
 
 static WebServer  s_srv(WEB_PORT);
 static DNSServer  s_dns;
@@ -97,8 +93,7 @@ static bool readBody(JsonDocument& doc) {
 // The screens by the names the page and the JSON use.
 static const struct { const char* key; uint8_t idx; } SCR_KEYS[] = {
   { "clock",    SCREEN_CLOCK_I },  { "planes", SCREEN_PLANES_I }, { "meteo", SCREEN_METEO_I },
-  { "forecast", SCREEN_FORECAST_I }, { "price", SCREEN_PRICE_I }, { "mix",   SCREEN_MIX_I },
-  { "print",    SCREEN_PRINT_I },  { "fx",     SCREEN_FX_I },     { "crypto", SCREEN_CRYPTO_I },
+  { "forecast", SCREEN_FORECAST_I },
 };
 
 // Does anything held back differ from what the device runs with? Ticking a
@@ -135,34 +130,6 @@ static void applyPending() {
                      (fabs(oldLon - Settings_Lon()) > 1e-6);
   if (moved) {
     Forecast_Invalidate();
-    Energy_Invalidate();
-
-    // Moving the device out of the area a source covers switches that screen
-    // off, ONCE, at the moment the location changes. Not a permanent lock: the
-    // checkbox is still there and turning it back on sticks, which matters
-    // because the boxes in Config.h are rectangles and somebody just over the
-    // border may well want Czech prices on purpose.
-    //
-    // Doing it here rather than in the drawing code is deliberate. A screen
-    // that shows "not available here" every time the cycling reaches it is a
-    // screen that has to be switched off by hand anyway; the device may as well
-    // do the obvious thing and say so in the log.
-    if (!Energy_PriceInArea() && Settings_ScreenEnabled(SCREEN_PRICE_I)) {
-      Settings_SetScreenEnabled(SCREEN_PRICE_I, false);
-      Serial.println("Poloha mimo CR: vypinam obrazovku s cenou elektriny");
-    }
-    if (!Energy_MixInArea() && Settings_ScreenEnabled(SCREEN_MIX_I)) {
-      Settings_SetScreenEnabled(SCREEN_MIX_I, false);
-      Serial.println("Poloha mimo Evropu: vypinam obrazovku s vyrobou");
-    }
-    // Still on the Czech default after moving abroad? Europe as a whole is a
-    // better guess than a country the user does not live in. An explicit choice
-    // is left alone.
-    if (!Energy_PriceInArea() && Energy_MixInArea() &&
-        !strcmp(Settings_MixCountry(), MIX_COUNTRY_DEFAULT)) {
-      Settings_SetMixCountry("eu");
-      Serial.println("Poloha mimo CR: mix prepnut na celou Evropu");
-    }
   }
   // These reach too far into cached state (decoded radar frames, allocated
   // buffers, which screen is even reachable) to be worth unpicking at runtime.
@@ -241,12 +208,15 @@ static void handlePostConfig() {
   for (const char* k : { "lat", "lon", "radarSrc" }) {
     if (!in[k].isNull()) { s_pend[k] = in[k]; in.remove(k); held = true; }
   }
-  if (!in["screens"].isNull()) {
+  JsonObjectConst screens = in["screens"];
+  if (!screens.isNull()) {
     JsonObject ps = s_pend["screens"].is<JsonObject>() ? s_pend["screens"].as<JsonObject>()
                                                       : s_pend["screens"].to<JsonObject>();
-    for (JsonPair kv : in["screens"].as<JsonObject>()) ps[kv.key()] = kv.value();
+    for (const auto& screen : SCR_KEYS) {
+      JsonVariantConst enabled = screens[screen.key];
+      if (!enabled.isNull()) { ps[screen.key] = enabled; held = true; }
+    }
     in.remove("screens");
-    held = true;
   }
   if (held) {
     s_pendOn = pendDiffers();
@@ -255,13 +225,6 @@ static void handlePostConfig() {
   }
 
   Settings_FromJson(doc.as<JsonObjectConst>());
-
-  // 0.9.0: the printer's secrets come in here (and through an import with
-  // printExport on) - not through Settings_FromJson.
-  // Empty means "leave it as it is"; printForget wipes both.
-  if (doc["printForget"] | false) Settings_ForgetPrintSecrets();
-  Settings_SetPrintKey(doc["printKey"] | "");
-  Settings_SetPrintPass(doc["printPass"] | "");
 
   // Applied straight away - these are the ones you want to see change while
   // you are still looking at the slider.
@@ -369,10 +332,6 @@ static void handleStatus() {
   char rb[24] = "";
   if      (scr == SCREEN_PLANES_I) ScreenPlanes_RangeText(rb, sizeof(rb));
   else if (scr == SCREEN_METEO_I)  ScreenWeather_RangeText(rb, sizeof(rb));
-  // The price screen has no range in kilometres, but it does have two states
-  // the remote control can step through, so it answers here too and the -/+
-  // buttons stay live instead of greying out.
-  else if (scr == SCREEN_PRICE_I)  ScreenPrice_RangeText(rb, sizeof(rb));
   doc["range"] = rb;                       // empty on screens without one
 
   JsonArray en = doc["enabled"].to<JsonArray>();
@@ -382,26 +341,9 @@ static void handleStatus() {
   Status_Text(ST_ADSB, b, sizeof(b));     doc["adsb"] = b;
   Status_Text(ST_RADAR, b, sizeof(b));    doc["radar"] = b;
   Status_Text(ST_FORECAST, b, sizeof(b)); doc["forecast"] = b;
-  Status_Text(ST_PRICE, b, sizeof(b));    doc["price"] = b;
-  Status_Text(ST_MIX, b, sizeof(b));      doc["mix"] = b;
   Status_Text(ST_STORM, b, sizeof(b));    doc["storm"] = b;
   Status_Text(ST_PLANEWATCH, b, sizeof(b)); doc["planeWatch"] = b;
-  Status_Text(ST_FX, b, sizeof(b));       doc["fx"] = b;          // 0.9.6
-  Status_Text(ST_CRYPTO, b, sizeof(b));   doc["crypto"] = b;      // 0.9.7
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
-  PrintWatch_StatusText(b, sizeof(b));    doc["printWatch"] = b;
-  {
-    PrintInfo pi;
-    PrintWatch_Get(&pi);
-    JsonObject p = doc["print"].to<JsonObject>();
-    p["state"] = PrintState_Name(pi.state);
-    if (pi.pct >= 0) p["pct"] = (int)lroundf(pi.pct);
-    if (pi.remainS >= 0) p["remain_s"] = pi.remainS;
-    if (pi.elapsedS >= 0) p["elapsed_s"] = pi.elapsedS;
-    if (pi.file[0]) p["file"] = pi.file;
-    if (pi.material[0]) p["material"] = pi.material;
-    if (pi.nextPollMs) p["next_s"] = (long)(pi.nextPollMs - millis()) / 1000;
-  }
   sendJson(200, doc);
 }
 
@@ -431,7 +373,7 @@ static void handleWifiList() {
 // Home Assistant: the shape follows the documented REST sensor, but nobody has
 // pointed one at it yet.
 static const char* const SCREEN_KEYS[SCREEN_N] = {
-  "clock", "planes", "meteo", "forecast", "price", "mix", "settings", "print", "fx", "crypto" };
+  "clock", "planes", "meteo", "forecast", "settings" };
 
 static void handleHa() {
   if (!Settings_HaEnabled()) {
@@ -526,34 +468,6 @@ static void handleHa() {
     }
   }
 
-  // Electricity, only when those screens are on (otherwise nothing is fetched).
-  if (Energy_PriceValid()) {
-    doc["price_spot_czk_mwh"] = roundf(Energy_PriceNow());
-    doc["price_czk_kwh"] = roundf(Energy_FinalCzkKwh(Energy_PriceNow()) * 1000) / 1000;
-  }
-  if (Energy_MixValid()) doc["renewable_pct"] = roundf(Energy_RenewableShare() * 10) / 10;
-
-  // 3D printer (0.9.0). Only when a printer is set up.
-  if (Settings_PrintOn()) {
-    PrintInfo pi;
-    PrintWatch_Get(&pi);
-    JsonObject p = doc["print"].to<JsonObject>();
-    p["state"]     = PrintState_Name(pi.state);
-    p["online"]    = PrintState_Online(pi.state);
-    p["printing"]  = PrintState_Active(pi.state);
-    p["alert"]     = MPR_PrintAlertActive();
-    if (pi.pct >= 0) p["progress"] = roundf(pi.pct * 10) / 10; else p["progress"] = nullptr;
-    if (pi.remainS >= 0) p["remaining_s"] = pi.remainS; else p["remaining_s"] = nullptr;
-    if (pi.elapsedS >= 0) p["elapsed_s"] = pi.elapsedS; else p["elapsed_s"] = nullptr;
-    p["file"]      = pi.file;
-    p["material"]  = pi.material;
-    if (isfinite(pi.tNoz)) p["nozzle_c"] = roundf(pi.tNoz * 10) / 10; else p["nozzle_c"] = nullptr;
-    if (isfinite(pi.tBed)) p["bed_c"] = roundf(pi.tBed * 10) / 10;    else p["bed_c"] = nullptr;
-    if (pi.layer >= 0) p["layer"] = pi.layer;
-    if (pi.layers > 0) p["layers"] = pi.layers;
-    p["message"]   = pi.message;
-  }
-
   sendJson(200, doc);
 }
 
@@ -624,33 +538,24 @@ static void handleGeocode() {
   sendJson(200, out);
 }
 
-// GET: the plain export, never with the printer's secrets - a link anyone on
-// the network can open. POST {password}: the same behind the admin password,
-// and with the printer's password and API key when "printExport" is ticked.
-static void sendExport(bool secrets) {
+static void handleExport() {
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
   Settings_ToJson(o);
   o["version"] = FW_VERSION;
   // Never in it: the WiFi passwords and the admin password. A backup file ends
   // up in a download folder, in an email, in a support ticket.
-  // The printer's secrets only when the user asked for them (0.9.0).
-  if (secrets && Settings_PrintExport()) {
-    o["printKey"]  = Settings_PrintKey();
-    o["printPass"] = Settings_PrintPass();
-  }
   String out;
   serializeJsonPretty(doc, out);
   s_srv.sendHeader("Cache-Control", "no-store");
   s_srv.sendHeader("Content-Disposition", "attachment; filename=meteoplaneradar.json");
   s_srv.send(200, "application/json", out);
 }
-static void handleExport() { sendExport(false); }
 static void handleExportPost() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
   if (!authed(doc)) return;
-  sendExport(true);
+  handleExport();
 }
 
 static void handleImport() {
@@ -660,12 +565,6 @@ static void handleImport() {
   JsonObjectConst cfg = doc["config"];
   if (cfg.isNull()) { s_srv.send(400, "application/json", "{\"error\":\"config\"}"); return; }
   Settings_FromJson(cfg);
-  // The printer's secrets come along only with "printExport" on (in the file
-  // or already on the device). Empty or missing leaves them as they are.
-  if (Settings_PrintExport()) {
-    Settings_SetPrintKey(cfg["printKey"] | "");
-    Settings_SetPrintPass(cfg["printPass"] | "");
-  }
   NightMode_Apply();
   s_pend.clear(); s_pendOn = false;      // the import is the newer word
   s_wantRestart = true;

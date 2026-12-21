@@ -45,6 +45,20 @@ static bool IRAM_ATTR lcd_on_vsync(esp_lcd_panel_handle_t panel,
 
 uint32_t LCD_VsyncCount() { return s_vsyncCount; }
 
+void LCD_Tick() {
+#if !CONFIG_LCD_RGB_RESTART_IN_VSYNC
+  // An underrun can leave RGB scanout offset even while VSYNC keeps ticking.
+  // Queue a DMA restart for the next vertical blank, including on idle screens.
+  constexpr uint32_t resyncIntervalMs = 500;
+  static uint32_t lastResyncMs = 0;
+  const uint32_t now = millis();
+  if (panel_handle && now - lastResyncMs >= resyncIntervalMs) {
+    lastResyncMs = now;
+    esp_lcd_rgb_panel_restart(panel_handle);
+  }
+#endif
+}
+
 // --- ST7701 command/data over SPI (command_bits=1, address_bits=8) ---
 static void ST7701_Cmd(uint8_t cmd) {
   spi_transaction_t t = {};

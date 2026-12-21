@@ -19,7 +19,6 @@ static bool s_lastState = false;
 static bool          s_inDark = false;      // inside the dark window
 static unsigned long s_wakeUntil = 0;       // lit by a touch until (0 = not)
 static bool          s_alert = false;       // an alert has the screen
-static bool          s_boost = false;       // print alert at full brightness
 static bool          s_off = false;         // what the backlight shows now
 
 // Inside a window of minutes of the day; one that crosses midnight works too.
@@ -43,7 +42,6 @@ static bool wantOff() {
 void NightMode_Apply() {
   s_off = wantOff();
   if (s_off)        Set_Backlight(0);
-  else if (s_boost) Set_Backlight(Settings_BrightDay());
   else              Set_Backlight(Settings_Backlight());
   s_applied = true;
 }
@@ -68,12 +66,6 @@ void NightMode_SetAlert(bool on) {
   if (on == s_alert) return;
   s_alert = on;
   if (s_off != wantOff()) NightMode_Apply();
-}
-
-void NightMode_SetBoost(bool on) {
-  if (on == s_boost) return;
-  s_boost = on;
-  NightMode_Apply();
 }
 
 // Is it night by the sun? false + *known=false when the sun times are not in yet.

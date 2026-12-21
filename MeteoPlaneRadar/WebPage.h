@@ -115,9 +115,6 @@ td:first-child{color:var(--mut);width:50%}
   <button data-tab="tClock"  data-i18n="tabClock">Hodiny</button>
   <button data-tab="tPlanes" data-i18n="tabPlanes">Letadla</button>
   <button data-tab="tMeteo"  data-i18n="tabMeteo">Meteoradar</button>
-  <button data-tab="tEnergy" data-i18n="tabEnergy">Energie</button>
-  <button data-tab="tPrint"  data-i18n="tabPrint">Tiskárna</button>
-  <button data-tab="tFx"     data-i18n="tabFx">Kurzy &amp; Krypto</button>
   <button data-tab="tHa"     data-i18n="tabHa">Home Assistant</button>
   <button data-tab="tSys"    data-i18n="tabSys">Systém</button>
 </nav>
@@ -192,11 +189,6 @@ td:first-child{color:var(--mut);width:50%}
       <label class="chk"><input type="checkbox" id="sPlanes"><span data-i18n="scrPlanes">Letadla</span></label>
       <label class="chk"><input type="checkbox" id="sMeteo"><span data-i18n="scrMeteo">Meteoradar</span></label>
       <label class="chk"><input type="checkbox" id="sForecast"><span data-i18n="scrForecast">Předpověď</span></label>
-      <label class="chk"><input type="checkbox" id="sPrice"><span data-i18n="scrPrice">Cena elektřiny</span></label>
-      <label class="chk"><input type="checkbox" id="sMix"><span data-i18n="scrMix">Výroba ČR</span></label>
-      <label class="chk"><input type="checkbox" id="sPrint"><span data-i18n="scrPrint">3D tisk</span></label>
-      <label class="chk"><input type="checkbox" id="sFx"><span data-i18n="scrFx">Kurzy měn</span></label>
-      <label class="chk"><input type="checkbox" id="sCrypto"><span data-i18n="scrCrypto">Kryptoměny</span></label>
     </div>
     <p class="hint" data-i18n="scrHint"></p>
     <p class="hint" data-i18n="restartHint"></p>
@@ -238,7 +230,7 @@ td:first-child{color:var(--mut);width:50%}
     <div class="dep" data-dep="darkOn">
       <div class="row"><label data-i18n="darkWindow">Vypnuto od – do</label>
         <span class="tpair"><input type="time" id="darkFrom"> – <input type="time" id="darkTo"></span></div>
-      <div class="row"><label class="chk"><input type="checkbox" id="darkAlerts"><span data-i18n="darkAlerts">Upozornění (letadlo, tisk) displej rozsvítí</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="darkAlerts"><span data-i18n="darkAlerts">Upozornění na letadlo rozsvítí displej</span></label></div>
     </div>
     <p class="hint" data-i18n="darkHint"></p>
   </div>
@@ -387,141 +379,6 @@ td:first-child{color:var(--mut);width:50%}
   </div>
 </section>
 
-<!-- ================= ENERGIE ================= -->
-<section id="tEnergy" class="tab hide">
-  <div class="card" id="cardPrice">
-    <h2 data-i18n="energyPrice">Cena elektřiny</h2>
-    <p class="hint warn" data-i18n="priceCzOnly">Ceny platí jen pro Česko a jsou v korunách. Když nastavíte polohu mimo ČR, obrazovka se sama vypne a zařízení si o data přestane říkat.</p>
-    <p class="hint" data-i18n="priceIntro">Obrazovka ukazuje burzovní (spotovou) cenu z denního trhu OTE jako dvacetičtyřhodinový ciferník. Ceny na zítřek se zveřejňují kolem 14:00, do té doby se dá zobrazit jen dnešek.</p>
-    <div class="row"><label data-i18n="priceFee">Přirážka k burzovní ceně (Kč/MWh)</label>
-      <input type="number" id="priceFee" min="0" max="20000" step="10"></div>
-    <p class="hint" id="feeKwh"></p>
-    <div class="row"><label data-i18n="priceVat">DPH (%, 0 = nepřipočítávat)</label>
-      <input type="number" id="priceVat" min="0" max="100" step="1"></div>
-    <p class="hint" data-i18n="priceFeeHint">Ve výchozím stavu jsou obě pole nula a displej ukazuje čistou burzovní cenu — a napíše k ní „burza“, aby nemohla být zaměněna s tím, co platíte. Distribuci, regulované složky a obchodníkovu marži si opište z vyúčtování; ceník je obvykle uvádí v Kč/kWh, takže je vynásobte tisícem. Zařízení si nic nedomýšlí: připočte přesně to, co sem zadáte, a nic jiného.</p>
-  </div>
-
-  <div class="card" id="cardMix">
-    <h2 data-i18n="energyMix">Výroba ČR</h2>
-    <div class="row"><label data-i18n="mixCountry">Země</label>
-      <select id="mixCountry">
-        <option value="eu">Celá Evropa</option>
-        <option value="cz">Česko</option>
-        <option value="sk">Slovensko</option>
-        <option value="at">Rakousko</option>
-        <option value="de">Německo</option>
-        <option value="pl">Polsko</option>
-        <option value="hu">Maďarsko</option>
-        <option value="si">Slovinsko</option>
-        <option value="hr">Chorvatsko</option>
-        <option value="be">Belgie</option>
-        <option value="bg">Bulharsko</option>
-        <option value="ch">Švýcarsko</option>
-        <option value="dk">Dánsko</option>
-        <option value="ee">Estonsko</option>
-        <option value="es">Španělsko</option>
-        <option value="fi">Finsko</option>
-        <option value="fr">Francie</option>
-        <option value="gr">Řecko</option>
-        <option value="ie">Irsko</option>
-        <option value="it">Itálie</option>
-        <option value="lt">Litva</option>
-        <option value="lu">Lucembursko</option>
-        <option value="lv">Lotyšsko</option>
-        <option value="nl">Nizozemsko</option>
-        <option value="no">Norsko</option>
-        <option value="pt">Portugalsko</option>
-        <option value="ro">Rumunsko</option>
-        <option value="rs">Srbsko</option>
-        <option value="se">Švédsko</option>
-        <option value="ua">Ukrajina</option>
-        <option value="uk">Velká Británie</option>
-      </select></div>
-    <p class="hint" data-i18n="mixCountryHint">Rozhraní energy-charts pokrývá Evropu. Mimo ni obrazovka data nemá a sama se vypne.</p>
-    <p class="hint" data-i18n="mixHint">Prstenec ukazuje, z čeho se právě vyrábí elektřina, uprostřed je podíl obnovitelných zdrojů a dole saldo přeshraničních toků. Data pocházejí z ENTSO-E přes rozhraní energy-charts a zveřejňují se se zpožděním jedné až dvou hodin — čas vzorku je proto napsaný nahoře na obrazovce.</p>
-    <p class="hint" data-i18n="energySrcHint">Oba zdroje jsou zdarma, bez klíče a bez registrace. Když jsou obě obrazovky vypnuté, zařízení si o data vůbec neřekne.</p>
-  </div>
-</section>
-
-<!-- ================= TISKÁRNA (0.9.0) ================= -->
-<section id="tPrint" class="tab hide">
-  <div class="card">
-    <h2 data-i18n="printHdr">3D tiskárna</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="printOn"><span data-i18n="printOn">Hlídat 3D tiskárnu</span></label></div>
-    <div class="dep" data-dep="printOn">
-      <div class="row"><label data-i18n="printType">Typ</label>
-        <select id="printType"><option value="0">Prusa (PrusaLink)</option><option value="1">Klipper (Moonraker)</option></select></div>
-      <div class="row"><label data-i18n="printHost">Adresa (IP)</label>
-        <input type="text" id="printHost" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></div>
-      <p class="hint" data-i18n="printHostHint"></p>
-      <div class="prusaOnly">
-        <div class="row"><label data-i18n="printUser">Uživatel</label>
-          <input type="text" id="printUser" placeholder="maker" autocomplete="off" spellcheck="false"></div>
-        <div class="row"><label data-i18n="printPass">Heslo</label>
-          <input type="password" id="printPass" autocomplete="new-password"></div>
-      </div>
-      <div class="row"><label data-i18n="printKey">API klíč</label>
-        <input type="password" id="printKey" autocomplete="off"></div>
-      <p class="hint" id="printSecretState"></p>
-      <p class="hint" data-i18n="printAuthHint"></p>
-      <div class="row"><label class="chk"><input type="checkbox" id="printExport"><span data-i18n="printExport">Heslo a API klíč i do exportu a importu nastavení</span></label></div>
-      <p class="hint warn" data-i18n="printExportHint"></p>
-      <div class="row">
-        <button onclick="savePrint()" data-i18n="printSave">Uložit tiskárnu</button>
-        <button class="sec" onclick="forgetPrint()" data-i18n="printForget">Zapomenout heslo a klíč</button>
-      </div>
-      <p><b data-i18n="printNow">Stav:</b> <span id="printSt">–</span></p>
-    </div>
-    <p class="hint" data-i18n="printIntro"></p>
-  </div>
-
-  <div class="card">
-    <h2 data-i18n="printAlertHdr">Upozornění</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="printAlertFinish"><span data-i18n="printAlertFinish">Tisk je hotový</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="printAlertError"><span data-i18n="printAlertError">Chyba tisku</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="printAlertPause"><span data-i18n="printAlertPause">Tisk se pozastavil</span></label></div>
-    <div class="row"><label data-i18n="printNight">V noci</label>
-      <select id="printNight">
-        <option value="0" data-i18n="printNight0">noční jas, blikat</option>
-        <option value="1" data-i18n="printNight1">plný jas, blikat</option>
-        <option value="2" data-i18n="printNight2">noční jas, neblikat</option>
-      </select></div>
-    <p class="hint" data-i18n="printAlertHint"></p>
-  </div>
-</section>
-
-<!-- ================= KURZY (0.9.6) ================= -->
-<section id="tFx" class="tab hide">
-  <div class="card">
-    <h2 data-i18n="fxHdr">Kurzy měn</h2>
-    <p class="hint" data-i18n="fxIntro"></p>
-    <div class="row"><label data-i18n="fxHome">Domácí měna</label>
-      <select id="fxHome" style="flex:2 1 220px"></select></div>
-    <p class="hint" data-i18n="fxAutoHint"></p>
-    <p class="hint" id="fxSrc"></p>
-    <h3 data-i18n="fxList">Zobrazované měny</h3>
-    <div class="grid" id="fxGrid" style="margin-top:8px"></div>
-    <p class="hint" id="fxCount"></p>
-    <div class="row"><button class="sec" onclick="fxSave({fxList:''})" data-i18n="fxDefault">Výchozí výběr</button></div>
-    <p class="hint" data-i18n="fxListHint"></p>
-  </div>
-  <div class="card" id="cardCrypto">
-    <h2 data-i18n="crHdr">Kryptoměny</h2>
-    <p class="hint" data-i18n="crIntro"></p>
-    <h3 data-i18n="crList">Zobrazované mince</h3>
-    <div class="grid" id="crGrid" style="margin-top:8px"></div>
-    <p class="hint" id="crCount"></p>
-    <div class="row"><button class="sec" onclick="fxSave({crList:''})" data-i18n="fxDefault">Výchozí výběr</button></div>
-    <h3 data-i18n="crKey">API klíč CoinGecko (nepovinný)</h3>
-    <div class="row"><input type="password" id="cgKey" autocomplete="off" spellcheck="false" style="flex:2 1 220px">
-      <button class="sec" onclick="fxSave({cgKey:$('cgKey').value.trim()})" data-i18n="crKeySave">Uložit klíč</button>
-      <button class="sec" id="cgKeyDel" onclick="fxSave({cgKey:''})" data-i18n="crKeyDel">Smazat</button></div>
-    <p class="hint" id="cgKeySt"></p>
-    <p class="hint" data-i18n="crKeyHint"></p>
-    <p class="hint" data-i18n="crSrcHint"></p>
-  </div>
-</section>
-
 <!-- ================= HOME ASSISTANT ================= -->
 <section id="tHa" class="tab hide">
   <div class="card">
@@ -548,7 +405,7 @@ td:first-child{color:var(--mut);width:50%}
     <p class="hint" data-i18n="passHint"></p>
     <div class="row" style="margin-top:12px">
       <button class="sec" onclick="location='/update'" data-i18n="fwUpdate">Aktualizace firmwaru</button>
-      <button class="sec" onclick="exportCfg()" data-i18n="export">Export nastavení</button>
+      <button class="sec" onclick="location.href='/api/export'" data-i18n="export">Export nastavení</button>
       <button class="sec" onclick="document.getElementById('imp').click()" data-i18n="import">Import</button>
       <input type="file" id="imp" class="hide" accept="application/json" onchange="importCfg(this)">
       <button class="sec" onclick="doReboot()" data-i18n="reboot">Restart</button>
@@ -571,11 +428,7 @@ td:first-child{color:var(--mut);width:50%}
 
   <div class="card">
 
-    <!-- Data sources. This is not decoration: GeoNames, CHMI, RainViewer,
-         Open-Meteo and Energy-Charts all require their source to be credited,
-         and RainViewer asks for a link back. The 480x480 panel has no room for
-         a legible credit line, so this panel is where the project discharges
-         that obligation. Do not delete it in a fork - replace it. -->
+    <!-- Data source credits for services used by the firmware. -->
     <h2 data-i18n="srcTitle">Zdroje dat</h2>
     <p class="hint" data-i18n="srcIntro">Data pocházejí z těchto služeb. Několik z nich vyžaduje uvedení zdroje, proto jsou uvedeny zde. Podrobnosti a podmínky jsou v souboru LICENSE.txt.</p>
     <p class="hint">
@@ -584,11 +437,6 @@ td:first-child{color:var(--mut);width:50%}
       <a href="https://opendata.chmi.cz" target="_blank" rel="noopener">ČHMÚ</a> ·
       <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> ·
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
-      <a href="https://spotovaelektrina.cz" target="_blank" rel="noopener">spotovaelektrina.cz</a> (OTE) ·
-      <a href="https://energy-charts.info" target="_blank" rel="noopener">Energy-Charts.info</a> (Fraunhofer ISE, CC BY 4.0) ·
-      <span data-i18n="srcFx">kurzy</span>: <a href="https://www.cnb.cz" target="_blank" rel="noopener">ČNB</a>,
-      <a href="https://data.ecb.europa.eu" target="_blank" rel="noopener">ECB</a> ·
-      <span data-i18n="srcCrypto">kryptoměny</span>: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data provided by CoinGecko</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       Natural Earth ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
@@ -606,18 +454,9 @@ td:first-child{color:var(--mut);width:50%}
 
 <script>
 const D={
- cs:{tabCtl:"Ovládání",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Letadla",tabEnergy:"Energie",
-  tabSys:"Systém",scrPrice:"Cena elektřiny",scrMix:"Výroba ČR",energyPrice:"Cena elektřiny",
-  energyMix:"Výroba ČR",mixCountry:"Země",
-  mixCountryHint:"Rozhraní energy-charts pokrývá Evropu. Mimo ni obrazovka data nemá a sama se vypne.",
-  priceCzOnly:"Ceny platí jen pro Česko a jsou v korunách. Když nastavíte polohu mimo ČR, obrazovka se sama vypne a zařízení si o data přestane říkat.",
+ cs:{tabCtl:"Ovládání",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Letadla",
+  tabSys:"Systém",
   timezone:"Časové pásmo",
-  priceIntro:"Obrazovka ukazuje burzovní (spotovou) cenu z denního trhu OTE jako dvacetičtyřhodinový ciferník. Ceny na zítřek se zveřejňují kolem 14:00, do té doby se dá zobrazit jen dnešek.",
-  priceFee:"Přirážka k burzovní ceně (Kč/MWh)",priceVat:"DPH (%, 0 = nepřipočítávat)",
-  priceFeeHint:"Ve výchozím stavu jsou obě pole nula a displej ukazuje čistou burzovní cenu — a napíše k ní „burza“, aby nemohla být zaměněna s tím, co platíte. Distribuci, regulované složky a obchodníkovu marži si opište z vyúčtování; ceník je obvykle uvádí v Kč/kWh, takže je vynásobte tisícem. Zařízení si nic nedomýšlí: připočte přesně to, co sem zadáte, a nic jiného.",
-  feeKwh:"Odpovídá",
-  mixHint:"Prstenec ukazuje, z čeho se právě vyrábí elektřina, uprostřed je podíl obnovitelných zdrojů a dole saldo přeshraničních toků. Data pocházejí z ENTSO-E přes rozhraní energy-charts a zveřejňují se se zpožděním jedné až dvou hodin — čas vzorku je proto napsaný nahoře na obrazovce.",
-  energySrcHint:"Oba zdroje jsou zdarma, bez klíče a bez registrace. Když jsou obě obrazovky vypnuté, zařízení si o data vůbec neřekne.",
   wifi:"WiFi",network:"Síť",password:"Heslo",scan:"Vyhledat",connect:"Připojit",
   wifiHint:"Po uložení se zařízení připojí a přístupový bod zmizí.",
   wifiHintSta:"Změna sítě přeruší spojení s touto stránkou. Když se připojení nepovede, zařízení vytvoří vlastní síť MeteoPlaneRadar a zadáte ji znovu.",
@@ -629,10 +468,10 @@ const D={
   location:"Poloha",findCity:"Najít město",search:"Hledat",found:"Nalezeno",lat:"Zeměpisná šířka",
   lon:"Zeměpisná délka",
   screens:"Obrazovky",scrClock:"Hodiny",scrPlanes:"Letadla",scrMeteo:"Meteoradar",scrForecast:"Předpověď",
-  board:"Deska",scrHint:"Vypnuté obrazovky se přeskakují a jejich záložka tady na webu se skryje. Letadla, Meteoradar a Tiskárna zůstanou vidět i s vypnutou obrazovkou, když je zapnuté to, co funguje i bez ní: letadlo poblíž, meteoradar při bouřce nebo hlídání tiskárny. Obrazovka Nastavení na displeji je dostupná vždy.",
+  board:"Deska",scrHint:"Vypnuté obrazovky se přeskakují a jejich záložka tady na webu se skryje. Záložky Letadla a Meteoradar zůstanou vidět, pokud je zapnuté upozornění na letadlo nebo meteoradar při bouřce. Obrazovka Nastavení na displeji je dostupná vždy.",
   autoRotate:"Automatické střídání (sekundy, 0 = vypnuto)",
   dotsHide:"Tečky obrazovek nahoře",dotsAlways:"vždy zobrazené",dots3:"skrýt po 3 s",dots5:"skrýt po 5 s",dots10:"skrýt po 10 s",
-  dotsHint:"Tečky ukazují, na které obrazovce jste. Po přepnutí nebo dotyku se ukážou a po zvolené době zmizí. Na obrazovce Nastavení zůstávají vždy, při upozornění na letadlo nebo tisk se neukazují a v noci je nepřinese automatické střídání, jen dotyk, dlouhý stisk nebo přepnutí z prohlížeče.",
+  dotsHint:"Tečky ukazují, na které obrazovce jste. Po přepnutí nebo dotyku se ukážou a po zvolené době zmizí. Na obrazovce Nastavení zůstávají vždy, při upozornění na letadlo se neukazují a v noci je nepřinese automatické střídání, jen dotyk, dlouhý stisk nebo přepnutí z prohlížeče.",
   rotHint:"Střídání pozastaví přejetí prstem, dlouhý stisk nebo přepnutí z prohlížeče — na trojnásobek intervalu, pak pokračuje samo. Obyčejné klepnutí ho nezastaví, otevřený detail letadla ho drží. Na obrazovce Nastavení se nestřídá.",
   radar:"Meteoradar",radarSrc:"Zdroj dat",srcChmu:"ČHMÚ (ostřejší, jen ČR)",srcRv:"RainViewer (Evropa i svět)",
   mtLegend:"Zobrazit legendu (dBZ / mm/h)",
@@ -643,8 +482,8 @@ const D={
   nightWindow:"Noc od – do",
   nightHint:"Podle slunce se noc řídí západem a východem slunce v místě zařízení, posun ji prodlouží nebo zkrátí. Podle času platí noc každý den ve zvoleném rozmezí, může přes půlnoc (22:00 – 6:00).",
   darkHdr:"Vypnutí displeje v noci",darkOn:"Vypínat displej v noci",darkWindow:"Vypnuto od – do",
-  darkAlerts:"Upozornění (letadlo, tisk) displej rozsvítí",
-  darkHint:"Ve zvoleném čase displej zhasne úplně, zařízení ale běží dál a data stahuje. Dotyk ho rozsvítí na 30 sekund, první dotyk jen rozsvěcí a nic nepřepne. Se zaškrtnutými upozorněními displej rozsvítí i blízké letadlo nebo tiskárna; bez nich zůstane tma, upozornění na letadlo se vynechá a nevyřízené upozornění od tiskárny ráno ukáže barevná tečka na hodinách.",
+  darkAlerts:"Upozornění na letadlo rozsvítí displej",
+  darkHint:"Ve zvoleném čase displej zhasne úplně, zařízení ale běží dál a data stahuje. Dotyk ho rozsvítí na 30 sekund, první dotyk jen rozsvěcí a nic nepřepne. Pokud je tato volba zapnutá, displej rozsvítí i upozornění na blízké letadlo.",
   nameDay:"Zobrazit svátek nad datem",
   clockLayout:"Rozložení hodin",clA:"základní",clC:"se Sluncem a Měsícem",clD:"s předpovědí na příští hodiny",
   clockLayoutHint:"Základní: datum, čas, počasí a vítr rozložené po celém displeji. Se Sluncem a Měsícem: v řádku počasí dnešní max/min, dole východ a západ Slunce a Měsíce; ikona Měsíce ukazuje jeho fázi. S předpovědí: dole počasí za 2, 4 a 6 hodin. U dvou posledních je vítr v řádku s počasím, a když se tam nevejde, vynechá se – srážky mají přednost. Slunce i Měsíc platí pro polohu zařízení z nastavení; Měsíc se počítá přímo v zařízení.",
@@ -692,7 +531,7 @@ const D={
   winHint:"Výseč oblohy, kterou z okna vidíte. Kam okno míří, se nastavuje výše v Zobrazení radaru; tady jen jak široký úhel oblohy z okna vidíte (výseč je rozložená rovnoměrně kolem směru okna — 90° u okna na SV pokryje sever až východ) a jak daleko letadlo ještě rozeznáte. Na radaru letadel se zakreslí tenkými čarami. Letadlo ve výhledu má při upozornění přednost před bližším letadlem, které z okna vidět není.",
   haUntested:"Tato funkce zatím nebyla vyzkoušena se skutečným Home Assistantem. Formát odpovídá dokumentaci integrace RESTful, ale pokud něco nesedí, dejte vědět.",
   haOn:"Zpřístupnit data pro Home Assistant",
-  haHow:"Home Assistant si data sám stahuje (zhruba jednou za minutu) z adresy níže. Nic se nikam neposílá a nepotřebujete MQTT. Data jsou jen ke čtení: teplota, vítr, srážky, bouřka v okolí, nejbližší letadlo, cena elektřiny. Dokud je to zapnuté, zařízení hlídá i bouřku (jeden snímek ČHMÚ za 5 minut) a letadla poblíž (malý dotaz každých 30 s).",
+  haHow:"Home Assistant si data sám stahuje (zhruba jednou za minutu) z adresy níže. Nic se nikam neposílá a nepotřebujete MQTT. Data jsou jen ke čtení: teplota, vítr, srážky, bouřka v okolí a nejbližší letadlo. Dokud je to zapnuté, zařízení hlídá i bouřku (jeden snímek ČHMÚ za 5 minut) a letadla poblíž (malý dotaz každých 30 s).",
   haOpen:"otevřít",
   haYamlHint:"Do souboru configuration.yaml v Home Assistantu vložte tohle a Home Assistant restartujte:",
   haCopy:"Zkopírovat",copied:"Zkopírováno",stormSt:"Bouřka",planeWatchSt:"Letadla poblíž",
@@ -714,30 +553,11 @@ const D={
   pwMismatch:"Nová hesla se neshodují",
   pwOffConfirm:"Prázdné heslo vypne ochranu aktualizace, importu a resetu. Pokračovat?",
   pwWrong:"Špatné heslo správce",pwChanged:"Heslo změněno",pwRemoved:"Ochrana heslem je vypnutá",
-  inclVat:" včetně DPH",altAbove:"nad {a}",
-  scrCrypto:"Kryptoměny",crHdr:"Kryptoměny",crList:"Zobrazované mince",crCount:"Vybráno {n} z nejvýše 6.",crKey:"API klíč CoinGecko (nepovinný)",crKeySave:"Uložit klíč",crKeyDel:"Smazat",crKeyOn:"Klíč je uložený (z bezpečnosti se nezobrazuje).",crKeyOff:"Bez klíče – stačí to.",srcCrypto:"kryptoměny",crSt:"Kryptoměny",
-  crIntro:"Obrazovka Kryptoměny ukazuje cenu vybraných mincí ve stejné domácí měně jako kurzy (nahoře na této záložce) a šipkou změnu za 24 hodin. Ve výchozím stavu je vypnutá, zapnete ji na záložce Obrazovky.",
-  crKeyHint:"Bez klíče CoinGecko povoluje zhruba 5 dotazů za minutu na IP adresu, zařízení se ptá jednou za 10 minut. Klíč (bezplatný Demo) pomůže, jen když je za stejnou IP víc zařízení. Klíč se do exportu nastavení neukládá.",
-  crSrcHint:"Zdroj: CoinGecko, průměr z burz – orientační cena, ne cena konkrétního nákupu. Když CoinGecko neodpovídá, zkouší to zařízení znovu za 2, 4, 8, 16 a pak každých 30 minut; čas nahoře zoranžoví, když data nejsou čerstvá, a po 6 hodinách zešednou i ceny.",
-  tabFx:"Kurzy & Krypto",scrFx:"Kurzy měn",fxHdr:"Kurzy měn",fxHome:"Domácí měna",fxAuto:"Automaticky",fxList:"Zobrazované měny",fxDefault:"Výchozí výběr",fxCount:"Vybráno {n} z nejvýše 6.",srcFx:"kurzy",fxSt:"Kurzy měn",
-  fxIntro:"Obrazovka Kurzy měn ukazuje, kolik stojí vybrané měny v domácí měně, a šipkou změnu proti předchozímu kurzu. Ve výchozím stavu je vypnutá, zapnete ji na záložce Obrazovky.",
-  fxAutoHint:"Automaticky znamená: čeština – koruna, slovenština – euro, angličtina – měna země vybrané u výroby elektřiny (jinak euro).",
-  fxSrcCnb:"Zdroj: Česká národní banka, kurzy devizového trhu. Vyhlašují se v pracovní dny kolem 14:30, o víkendu a ve svátek platí poslední kurz.",
-  fxSrcEcb:"Zdroj: Evropská centrální banka, referenční kurzy. Vyhlašují se v pracovní dny kolem 16:00; kurz mezi dvěma měnami jinými než euro se přepočítá přes euro.",
-  fxListHint:"Nejvýše šest měn, domácí měna vybrat nejde. Měny s malou hodnotou jednotky se ukazují za 100 nebo 1000 kusů (třeba 100 HUF), stejně jako na kurzovním lístku. Domácí měna i výběr jsou součástí exportu a importu nastavení.",
-  routeSt:"Trasa letu",tabPrint:"Tiskárna",scrPrint:"3D tisk",printHdr:"3D tiskárna",printOn:"Hlídat 3D tiskárnu",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadejte IP adresu tiskárny, název s .local funguje taky, ale pomaleji. Prusa: adresu najdete na displeji tiskárny v nastavení sítě. Klipper: Moonraker běží obvykle na portu 7125, ten se doplní sám; když ho máte jen přes port 80 (Mainsail, Fluidd), napište 192.168.1.50:80.",printUser:"Uživatel",printPass:"Heslo",printKey:"API klíč",printAuthHint:"Prusa chce jméno a heslo, nebo API klíč. Obojí najdete na displeji tiskárny v nastavení sítě u PrusaLinku, uživatel bývá maker. Klipper v domácí síti obvykle nic nechce; API klíč vyplňte, jen když ho máte v Moonrakeru zapnutý. Zařízení tiskárnu jen čte, nikdy ji neovládá. Adresa, jméno, heslo a klíč se ukládají až tlačítkem Uložit tiskárnu, aby se neposílaly při každém napsaném písmenu.",printExport:"Heslo a API klíč i do exportu a importu nastavení",printExportHint:"Heslo, jméno i klíč si zařízení pamatuje i po restartu, jeho paměť ale není šifrovaná. Zaškrtnuté se heslo a klíč přidají do souboru exportu nastavení (čitelně) a import je převezme; export je pak chráněný heslem správce, pokud ho máte. Bez zaškrtnutí v exportu nejsou a import je nemění.",printSave:"Uložit tiskárnu",printForget:"Zapomenout heslo a klíč",printNow:"Stav:",printIntro:"Ukazuje průběh tisku na obrazovce 3D tisk (zapnete na záložce Obrazovky) a upozorní, když tisk skončí, selže nebo se pozastaví. Obrazovka se do střídání přidává jen během tisku. Když tiskárna neodpovídá, zařízení se ptá jednou za minutu, po hodině jednou za 5 minut, a nic jiného tím nezdržuje.",printAlertHdr:"Upozornění",printAlertFinish:"Tisk je hotový",printAlertError:"Chyba tisku",printAlertPause:"Tisk se pozastavil (filament, tiskárna vyžaduje pozornost)",printNight:"V noci",printNight0:"noční jas, blikat",printNight1:"plný jas, blikat",printNight2:"noční jas, neblikat",printAlertHint:"Upozornění přepne na obrazovku 3D tisk, i když je vypnutá, a drží ji, dokud se displeje nedotknete. Když nikdo nepřijde, po 30 minutách se vrátí předchozí obrazovka a na hodinách zůstane barevná tečka. Zrušený tisk neupozorňuje, protože ho obvykle zrušil sám uživatel. Po restartu zařízení se už hotový tisk znovu nehlásí.",printSt:"3D tiskárna",printStored:"uloženo",printNone:"nezadáno",printInExport:"i v exportu",printForgotten:"Heslo a klíč zapomenuty",psDisabled:"vypnuto",psUnknown:"zjišťuji…",psOffline:"nedostupná",psAuth:"chybí nebo nesedí heslo / API klíč",psBad:"odpovídá, ale nerozumím (typ, adresa?)",psIdle:"připravena",psPrep:"připravuje se",psPrinting:"tiskne",psPaused:"pozastaveno",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušeno",psLeft:"zbývá",psNext:"další pokus za"},
+  altAbove:"nad {a}",
+  routeSt:"Trasa letu"},
  en:{tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",tabClock:"Clock",tabMeteo:"Weather radar",fontHdr:"Typeface",tabPlanes:"Aircraft",
-  tabEnergy:"Energy",tabSys:"System",scrPrice:"Electricity price",scrMix:"Czech generation",
-  energyPrice:"Electricity price",energyMix:"Czech generation",mixCountry:"Country",
-  mixCountryHint:"The energy-charts API covers Europe. Outside it the screen has no data and switches itself off.",
-  priceCzOnly:"Prices are the Czech market, in CZK. Set a location outside Czechia and the screen switches itself off and the device stops asking for the data.",
+  tabSys:"System",
   timezone:"Time zone",
-  priceIntro:"The screen shows the day-ahead exchange (spot) price from the OTE market as a 24-hour dial. Tomorrow's prices are published around 14:00 local time; until then only today can be shown.",
-  priceFee:"Surcharge on the exchange price (CZK/MWh)",priceVat:"VAT (%, 0 = do not add)",
-  priceFeeHint:"Both fields default to zero, so the display shows the bare exchange price and labels it \"spot\" - it can never be mistaken for what you actually pay. Copy distribution, the regulated components and your supplier's margin off your bill; tariffs usually quote them per kWh, so multiply by a thousand. The device invents nothing: it adds exactly what you enter here and nothing else.",
-  feeKwh:"That is",
-  mixHint:"The ring shows what electricity is being generated from right now, the renewable share sits in the middle and the cross-border balance at the foot. The data is ENTSO-E's, served by the energy-charts API, and is published one to two hours behind - which is why the sample time is printed at the top of the screen.",
-  energySrcHint:"Both sources are free, without a key and without registration. With both screens switched off the device never asks for the data at all.",
   wifi:"WiFi",network:"Network",password:"Password",scan:"Scan",connect:"Connect",
   wifiHint:"After saving the device connects and the access point disappears.",
   wifiHintSta:"Changing the network drops this page. If the connection fails, the device brings up its own MeteoPlaneRadar network and you enter it again.",
@@ -749,10 +569,10 @@ const D={
   location:"Location",findCity:"Find a town",search:"Search",found:"Found",lat:"Latitude",lon:"Longitude",
   screens:"Screens",
   scrClock:"Clock",scrPlanes:"Aircraft",scrMeteo:"Weather radar",scrForecast:"Forecast",board:"Board",
-  scrHint:"Disabled screens are skipped and their tab on this page is hidden. Aircraft, Weather radar and Printer stay visible with the screen off while something that works without it is on: aircraft nearby, radar when a storm is coming, or the printer watch. The Settings screen on the display is always reachable.",
+  scrHint:"Disabled screens are skipped and their tab on this page is hidden. The Aircraft and Weather radar tabs stay visible while the aircraft nearby alert or storm-only radar is enabled. The Settings screen on the display is always reachable.",
   autoRotate:"Auto cycling (seconds, 0 = off)",
   dotsHide:"Screen dots at the top",dotsAlways:"always shown",dots3:"hide after 3 s",dots5:"hide after 5 s",dots10:"hide after 10 s",
-  dotsHint:"The dots show which screen you are on. They appear after a switch or a touch and go away after the chosen time. They always stay on the Settings screen, are not shown with an aircraft or print alert, and at night the auto cycling does not bring them up - only a touch, a long press or a switch from the browser does.",
+  dotsHint:"The dots show which screen you are on. They appear after a switch or a touch and go away after the chosen time. They always stay on the Settings screen, are not shown with an aircraft alert, and at night the auto cycling does not bring them up - only a touch, a long press or a switch from the browser does.",
   rotHint:"Cycling is paused by a swipe, a long press or a switch from the browser - for three times the interval, then it resumes on its own. A plain tap does not stop it; an open aircraft detail holds it. It does not run on the Settings screen.",
   radar:"Weather radar",radarSrc:"Data source",srcChmu:"CHMU (sharper, Czechia only)",
   srcRv:"RainViewer (Europe and beyond)",mtLegend:"Show the legend (dBZ / mm/h)",
@@ -764,8 +584,8 @@ const D={
   nightWindow:"Night from – to",
   nightHint:"With the sun, night follows sunset and sunrise where the device is; the offset makes it longer or shorter. By the clock, night is the chosen window every day, and it may cross midnight (22:00 – 6:00).",
   darkHdr:"Display off at night",darkOn:"Switch the display off at night",darkWindow:"Off from – to",
-  darkAlerts:"Alerts (aircraft, printer) light the display",
-  darkHint:"In the chosen window the display goes fully dark, but the device keeps running and downloading. A touch lights it for 30 seconds; the first touch only lights it and switches nothing. With alerts ticked, a nearby aircraft or the printer lights it too; without, it stays dark, the aircraft alert is skipped and an unanswered printer alert leaves a coloured dot on the clock for the morning.",
+  darkAlerts:"Aircraft alerts light the display",
+  darkHint:"In the chosen window the display goes fully dark, but the device keeps running and downloading. A touch lights it for 30 seconds; the first touch only lights it and switches nothing. When enabled, a nearby aircraft alert also lights the display.",
   nameDay:"Show the name day above the date",
   clockLayout:"Clock layout",clA:"basic",clC:"with the Sun and the Moon",clD:"with the next hours",
   clockLayoutHint:"Basic: date, time, weather and wind spread over the display. With the Sun and the Moon: today's high and low in the weather row, and at the bottom the rise and set times of the Sun and the Moon; the Moon's icon shows its phase. With the next hours: the weather in 2, 4 and 6 hours at the bottom. In the last two the wind is in the weather row, and is left out when it does not fit - rain comes first. The Sun and the Moon are for the location in the settings; the Moon is worked out on the device.",
@@ -813,7 +633,7 @@ const D={
   winHint:"The slice of sky you see from the window. Which way the window faces is set above in Radar view; here only how wide an angle of sky you see from it (spread evenly around that direction - 90° on a north-east window covers north to east) and how far you can still make out an aircraft. It is drawn as thin lines on the aircraft radar. An aircraft in the view takes priority for the alert over a nearer one you cannot see.",
   haUntested:"This feature has not been tested with a real Home Assistant yet. The format follows the RESTful integration's documentation, but if something does not fit, please report it.",
   haOn:"Make the data available to Home Assistant",
-  haHow:"Home Assistant fetches the data itself (about once a minute) from the address below. Nothing is sent anywhere and no MQTT is needed. The data is read-only: temperature, wind, rain, storm nearby, nearest aircraft, electricity price. While this is on, the device also watches for storms (one CHMU frame every 5 minutes) and nearby aircraft (a small request every 30 s).",
+  haHow:"Home Assistant fetches the data itself (about once a minute) from the address below. Nothing is sent anywhere and no MQTT is needed. The data is read-only: temperature, wind, rain, storm nearby and nearest aircraft. While this is on, the device also watches for storms (one CHMU frame every 5 minutes) and nearby aircraft (a small request every 30 s).",
   haOpen:"open",haYamlHint:"Paste this into Home Assistant's configuration.yaml and restart Home Assistant:",
   haCopy:"Copy",copied:"Copied",stormSt:"Storm",planeWatchSt:"Aircraft nearby",srcNameDays:"name days",srcIcons:"aircraft icons after",
   iconHdr:"Aircraft icons",
@@ -834,30 +654,11 @@ const D={
   pwMismatch:"The new passwords do not match",
   pwOffConfirm:"An empty password switches off the protection of update, import and reset. Continue?",
   pwWrong:"Wrong admin password",pwChanged:"Password changed",pwRemoved:"Password protection is off",
-  inclVat:" incl. VAT",altAbove:"above {a}",
-  scrCrypto:"Crypto",crHdr:"Cryptocurrencies",crList:"Coins shown",crCount:"{n} selected, 6 at most.",crKey:"CoinGecko API key (optional)",crKeySave:"Save key",crKeyDel:"Delete",crKeyOn:"A key is saved (not shown, for safety).",crKeyOff:"No key - none is needed.",srcCrypto:"crypto",crSt:"Crypto",
-  crIntro:"The Crypto screen shows the price of the chosen coins in the same home currency as the rates (top of this tab), with an arrow for the change over 24 hours. It is off by default; switch it on in the Screens tab.",
-  crKeyHint:"Without a key CoinGecko allows about 5 requests a minute per IP address; the device asks once every 10 minutes. A (free Demo) key only helps when several devices share one IP. The key is not part of the settings export.",
-  crSrcHint:"Source: CoinGecko, an average over exchanges - an indicative price, not what a particular trade would get. When CoinGecko does not answer, the device tries again after 2, 4, 8, 16 and then every 30 minutes; the time at the top turns orange when the data is not fresh, and after 6 hours the prices go grey too.",
-  tabFx:"Rates & Crypto",scrFx:"Exchange rates",fxHdr:"Exchange rates",fxHome:"Home currency",fxAuto:"Automatic",fxList:"Currencies shown",fxDefault:"Default selection",fxCount:"{n} selected, 6 at most.",srcFx:"exchange rates",fxSt:"Exchange rates",
-  fxIntro:"The Exchange rates screen shows what the chosen currencies cost in your home currency, with an arrow for the change against the previous fixing. It is off by default; switch it on in the Screens tab.",
-  fxAutoHint:"Automatic means: Czech - koruna, Slovak - euro, English - the currency of the country chosen for the generation mix (euro otherwise).",
-  fxSrcCnb:"Source: Czech National Bank, the daily exchange rate fixing. Published on working days around 14:30; at weekends and on holidays the last one stays valid.",
-  fxSrcEcb:"Source: European Central Bank reference rates. Published on working days around 16:00; a rate between two currencies other than the euro is worked out through the euro.",
-  fxListHint:"Six currencies at most; the home currency cannot be picked. Currencies with a small unit are shown per 100 or 1000 (e.g. 100 HUF), as on a bank's rate sheet. The home currency and the selection are part of the settings export and import.",
-  routeSt:"Flight route",tabPrint:"Printer",scrPrint:"3D print",printHdr:"3D printer",printOn:"Watch a 3D printer",printType:"Type",printHost:"Address (IP)",printHostHint:"Enter the printer's IP address; a .local name works too, only slower. Prusa: the address is on the printer's display in the network settings. Klipper: Moonraker usually listens on port 7125, which is added by itself; if you only have it on port 80 (Mainsail, Fluidd), write 192.168.1.50:80.",printUser:"User",printPass:"Password",printKey:"API key",printAuthHint:"Prusa wants a user and password, or an API key. Both are on the printer's display in the network settings under PrusaLink; the user is usually maker. Klipper on a home network usually wants nothing; fill in an API key only if Moonraker has one switched on. The device only reads the printer, it never controls it. The address, user, password and key are saved with the Save printer button, so they are not sent with every letter typed.",printExport:"Include the password and API key in the settings export and import",printExportHint:"The device keeps the password, user and key across restarts, but its memory is not encrypted. Ticked, the password and key are added to the settings export file (readable) and an import takes them over; the export then asks for the admin password, if you have one. Unticked, they are not in the export and an import leaves them alone.",printSave:"Save printer",printForget:"Forget password and key",printNow:"State:",printIntro:"Shows the print on the 3D print screen (switch it on in the Screens tab) and alerts you when a print finishes, fails or pauses. The screen joins the cycling only while printing. When the printer does not answer, the device asks once a minute, after an hour once every 5 minutes, and nothing else waits for it.",printAlertHdr:"Alerts",printAlertFinish:"Print finished",printAlertError:"Print failed",printAlertPause:"Print paused (filament, printer needs attention)",printNight:"At night",printNight0:"night brightness, blink",printNight1:"full brightness, blink",printNight2:"night brightness, no blinking",printAlertHint:"An alert switches to the 3D print screen, even when it is switched off, and holds it until you touch the display. If nobody comes, after 30 minutes the previous screen returns and a coloured dot stays on the clock. A cancelled print gives no alert - it is nearly always the user's own doing. After a restart of the device a finished print is not reported again.",printSt:"3D printer",printStored:"stored",printNone:"not set",printInExport:"also in the export",printForgotten:"Password and key forgotten",psDisabled:"off",psUnknown:"checking…",psOffline:"not reachable",psAuth:"password / API key missing or wrong",psBad:"answers, but not as expected (type, address?)",psIdle:"ready",psPrep:"preparing",psPrinting:"printing",psPaused:"paused",psFinished:"finished",psFailed:"error",psCancelled:"cancelled",psLeft:"left",psNext:"next try in"},
+  altAbove:"above {a}",
+  routeSt:"Flight route"},
  sk:{tabCtl:"Ovládanie",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Lietadlá",
-  tabEnergy:"Energia",tabSys:"Systém",scrPrice:"Cena elektriny",scrMix:"Výroba ČR",energyPrice:"Cena elektriny",
-  energyMix:"Výroba ČR",mixCountry:"Krajina",
-  mixCountryHint:"Rozhranie energy-charts pokrýva Európu. Mimo nej obrazovka dáta nemá a sama sa vypne.",
-  priceCzOnly:"Ceny platia len pre Česko a sú v korunách. Keď nastavíte polohu mimo ČR, obrazovka sa sama vypne a zariadenie si o dáta prestane pýtať.",
+  tabSys:"Systém",
   timezone:"Časové pásmo",
-  priceIntro:"Obrazovka ukazuje burzovú (spotovú) cenu z denného trhu OTE ako dvadsaťštyrihodinový ciferník. Ceny na zajtra sa zverejňujú okolo 14:00, dovtedy sa dá zobraziť len dnešok.",
-  priceFee:"Prirážka k burzovej cene (Kč/MWh)",priceVat:"DPH (%, 0 = nepripočítavať)",
-  priceFeeHint:"V predvolenom stave sú obe polia nula a displej ukazuje čistú burzovú cenu — a napíše k nej „burza“, aby sa nedala zameniť s tým, čo platíte. Distribúciu, regulované zložky a maržu obchodníka si odpíšte z vyúčtovania; cenník ich zvyčajne uvádza v Kč/kWh, takže ich vynásobte tisícom. Zariadenie si nič nedomýšľa: pripočíta presne to, čo sem zadáte, a nič iné.",
-  feeKwh:"Zodpovedá",
-  mixHint:"Prstenec ukazuje, z čoho sa práve vyrába elektrina, v strede je podiel obnoviteľných zdrojov a dole saldo cezhraničných tokov. Dáta pochádzajú z ENTSO-E cez rozhranie energy-charts a zverejňujú sa s oneskorením jednej až dvoch hodín — čas vzorky je preto napísaný hore na obrazovke.",
-  energySrcHint:"Oba zdroje sú zadarmo, bez kľúča a bez registrácie. Keď sú obe obrazovky vypnuté, zariadenie si o dáta vôbec nepýta.",
   wifi:"WiFi",network:"Sieť",password:"Heslo",scan:"Vyhľadať",connect:"Pripojiť",
   wifiHint:"Po uložení sa zariadenie pripojí a prístupový bod zmizne.",
   wifiHintSta:"Zmena siete preruší spojenie s touto stránkou. Keď sa pripojenie nepodarí, zariadenie vytvorí vlastnú sieť MeteoPlaneRadar a zadáte ju znova.",
@@ -869,10 +670,10 @@ const D={
   location:"Poloha",findCity:"Nájsť mesto",search:"Hľadať",found:"Nájdené",lat:"Zemepisná šírka",
   lon:"Zemepisná dĺžka",
   screens:"Obrazovky",scrClock:"Hodiny",scrPlanes:"Lietadlá",scrMeteo:"Meteoradar",scrForecast:"Predpoveď",
-  board:"Doska",scrHint:"Vypnuté obrazovky sa preskakujú a ich záložka tu na webe sa skryje. Lietadlá, Meteoradar a Tlačiareň zostanú viditeľné aj s vypnutou obrazovkou, keď je zapnuté to, čo funguje aj bez nej: lietadlo nablízku, meteoradar pri búrke alebo stráženie tlačiarne. Obrazovka Nastavenia na displeji je dostupná vždy.",
+  board:"Doska",scrHint:"Vypnuté obrazovky sa preskakujú a ich záložka tu na webe sa skryje. Záložky Lietadlá a Meteoradar zostanú viditeľné, ak je zapnuté upozornenie na lietadlo alebo meteoradar pri búrke. Obrazovka Nastavenia na displeji je dostupná vždy.",
   autoRotate:"Automatické striedanie (sekundy, 0 = vypnuté)",
   dotsHide:"Bodky obrazoviek hore",dotsAlways:"vždy zobrazené",dots3:"skryť po 3 s",dots5:"skryť po 5 s",dots10:"skryť po 10 s",
-  dotsHint:"Bodky ukazujú, na ktorej obrazovke ste. Po prepnutí alebo dotyku sa ukážu a po zvolenom čase zmiznú. Na obrazovke Nastavenia zostávajú vždy, pri upozornení na lietadlo alebo tlač sa neukazujú a v noci ich neprinesie automatické striedanie, len dotyk, dlhé stlačenie alebo prepnutie z prehliadača.",
+  dotsHint:"Bodky ukazujú, na ktorej obrazovke ste. Po prepnutí alebo dotyku sa ukážu a po zvolenom čase zmiznú. Na obrazovke Nastavenia zostávajú vždy, pri upozornení na lietadlo sa neukazujú a v noci ich neprinesie automatické striedanie, len dotyk, dlhé stlačenie alebo prepnutie z prehliadača.",
   rotHint:"Striedanie pozastaví prejdenie prstom, dlhé stlačenie alebo prepnutie z prehliadača — na trojnásobok intervalu, potom pokračuje samo. Obyčajné ťuknutie ho nezastaví, otvorený detail lietadla ho drží. Na obrazovke Nastavenia sa nestrieda.",
   radar:"Meteoradar",radarSrc:"Zdroj dát",srcChmu:"ČHMÚ (ostrejší, len ČR)",srcRv:"RainViewer (Európa aj svet)",
   mtLegend:"Zobraziť legendu (dBZ / mm/h)",
@@ -884,8 +685,8 @@ const D={
   nightWindow:"Noc od – do",
   nightHint:"Podľa slnka sa noc riadi západom a východom slnka v mieste zariadenia, posun ju predĺži alebo skráti. Podľa času platí noc každý deň vo zvolenom rozmedzí, môže aj cez polnoc (22:00 – 6:00).",
   darkHdr:"Vypnutie displeja v noci",darkOn:"Vypínať displej v noci",darkWindow:"Vypnuté od – do",
-  darkAlerts:"Upozornenia (lietadlo, tlač) displej rozsvietia",
-  darkHint:"Vo zvolenom čase displej úplne zhasne, zariadenie však beží ďalej a sťahuje dáta. Dotyk ho rozsvieti na 30 sekúnd, prvý dotyk len rozsvecuje a nič neprepne. So zaškrtnutými upozorneniami displej rozsvieti aj blízke lietadlo alebo tlačiareň; bez nich zostane tma, upozornenie na lietadlo sa vynechá a nevybavené upozornenie od tlačiarne ráno ukáže farebná bodka na hodinách.",
+  darkAlerts:"Upozornenia na lietadlo rozsvietia displej",
+  darkHint:"Vo zvolenom čase displej úplne zhasne, zariadenie však beží ďalej a sťahuje dáta. Dotyk ho rozsvieti na 30 sekúnd, prvý dotyk len rozsvecuje a nič neprepne. Ak je táto voľba zapnutá, displej rozsvieti aj upozornenie na blízke lietadlo.",
   nameDay:"Zobraziť meniny nad dátumom",
   clockLayout:"Rozloženie hodín",clA:"základné",clC:"so Slnkom a Mesiacom",clD:"s predpoveďou na ďalšie hodiny",
   clockLayoutHint:"Základné: dátum, čas, počasie a vietor rozložené po celom displeji. So Slnkom a Mesiacom: v riadku počasia dnešné max/min, dole východ a západ Slnka a Mesiaca; ikona Mesiaca ukazuje jeho fázu. S predpoveďou: dole počasie o 2, 4 a 6 hodín. Pri posledných dvoch je vietor v riadku s počasím, a keď sa tam nezmestí, vynechá sa – zrážky majú prednosť. Slnko aj Mesiac platia pre polohu zariadenia z nastavení; Mesiac sa počíta priamo v zariadení.",
@@ -933,7 +734,7 @@ const D={
   winHint:"Výsek oblohy, ktorý z okna vidíte. Kam okno smeruje, sa nastavuje vyššie v Zobrazení radaru; tu len aký široký uhol oblohy z okna vidíte (výsek je rozložený rovnomerne okolo smeru okna — 90° pri okne na SV pokryje sever až východ) a ako ďaleko lietadlo ešte rozoznáte. Na radare lietadiel sa zakreslí tenkými čiarami. Lietadlo vo výhľade má pri upozornení prednosť pred bližším lietadlom, ktoré z okna nevidno.",
   haUntested:"Táto funkcia zatiaľ nebola vyskúšaná so skutočným Home Assistantom. Formát zodpovedá dokumentácii integrácie RESTful, ale ak niečo nesedí, dajte vedieť.",
   haOn:"Sprístupniť dáta pre Home Assistant",
-  haHow:"Home Assistant si dáta sám sťahuje (zhruba raz za minútu) z adresy nižšie. Nič sa nikam neposiela a nepotrebujete MQTT. Dáta sú len na čítanie: teplota, vietor, zrážky, búrka v okolí, najbližšie lietadlo, cena elektriny. Kým je to zapnuté, zariadenie stráži aj búrku (jedna snímka ČHMÚ za 5 minút) a lietadlá nablízku (malý dotaz každých 30 s).",
+  haHow:"Home Assistant si dáta sám sťahuje (zhruba raz za minútu) z adresy nižšie. Nič sa nikam neposiela a nepotrebujete MQTT. Dáta sú len na čítanie: teplota, vietor, zrážky, búrka v okolí a najbližšie lietadlo. Kým je to zapnuté, zariadenie stráži aj búrku (jedna snímka ČHMÚ za 5 minút) a lietadlá nablízku (malý dotaz každých 30 s).",
   haOpen:"otvoriť",
   haYamlHint:"Do súboru configuration.yaml v Home Assistante vložte toto a Home Assistant reštartujte:",
   haCopy:"Skopírovať",copied:"Skopírované",stormSt:"Búrka",planeWatchSt:"Lietadlá nablízku",
@@ -955,18 +756,8 @@ const D={
   pwMismatch:"Nové heslá sa nezhodujú",
   pwOffConfirm:"Prázdne heslo vypne ochranu aktualizácie, importu a resetu. Pokračovať?",
   pwWrong:"Nesprávne heslo správcu",pwChanged:"Heslo zmenené",pwRemoved:"Ochrana heslom je vypnutá",
-  inclVat:" vrátane DPH",altAbove:"nad {a}",
-  scrCrypto:"Kryptomeny",crHdr:"Kryptomeny",crList:"Zobrazované mince",crCount:"Vybrané {n} z najviac 6.",crKey:"API kľúč CoinGecko (nepovinný)",crKeySave:"Uložiť kľúč",crKeyDel:"Zmazať",crKeyOn:"Kľúč je uložený (z bezpečnosti sa nezobrazuje).",crKeyOff:"Bez kľúča – stačí to.",srcCrypto:"kryptomeny",crSt:"Kryptomeny",
-  crIntro:"Obrazovka Kryptomeny ukazuje cenu vybraných mincí v rovnakej domácej mene ako kurzy (hore na tejto záložke) a šípkou zmenu za 24 hodín. V predvolenom stave je vypnutá, zapnete ju na záložke Obrazovky.",
-  crKeyHint:"Bez kľúča CoinGecko povoľuje zhruba 5 dopytov za minútu na IP adresu, zariadenie sa pýta raz za 10 minút. Kľúč (bezplatný Demo) pomôže, len keď je za rovnakou IP viac zariadení. Kľúč sa do exportu nastavení neukladá.",
-  crSrcHint:"Zdroj: CoinGecko, priemer z búrz – orientačná cena, nie cena konkrétneho nákupu. Keď CoinGecko neodpovedá, skúša to zariadenie znova o 2, 4, 8, 16 a potom každých 30 minút; čas hore zoranžovie, keď dáta nie sú čerstvé, a po 6 hodinách zošednú aj ceny.",
-  tabFx:"Kurzy & Krypto",scrFx:"Kurzy mien",fxHdr:"Kurzy mien",fxHome:"Domáca mena",fxAuto:"Automaticky",fxList:"Zobrazované meny",fxDefault:"Predvolený výber",fxCount:"Vybrané {n} z najviac 6.",srcFx:"kurzy",fxSt:"Kurzy mien",
-  fxIntro:"Obrazovka Kurzy mien ukazuje, koľko stoja vybrané meny v domácej mene, a šípkou zmenu oproti predchádzajúcemu kurzu. V predvolenom stave je vypnutá, zapnete ju na záložke Obrazovky.",
-  fxAutoHint:"Automaticky znamená: čeština – koruna, slovenčina – euro, angličtina – mena krajiny vybranej pri výrobe elektriny (inak euro).",
-  fxSrcCnb:"Zdroj: Česká národná banka, kurzy devízového trhu. Vyhlasujú sa v pracovné dni okolo 14:30, cez víkend a vo sviatok platí posledný kurz.",
-  fxSrcEcb:"Zdroj: Európska centrálna banka, referenčné kurzy. Vyhlasujú sa v pracovné dni okolo 16:00; kurz medzi dvoma menami inými než euro sa prepočíta cez euro.",
-  fxListHint:"Najviac šesť mien, domácu menu vybrať nejde. Meny s malou hodnotou jednotky sa ukazujú za 100 alebo 1000 kusov (napríklad 100 HUF), rovnako ako na kurzovom lístku. Domáca mena aj výber sú súčasťou exportu a importu nastavení.",
-  routeSt:"Trasa letu",tabPrint:"Tlačiareň",scrPrint:"3D tlač",printHdr:"3D tlačiareň",printOn:"Strážiť 3D tlačiareň",printType:"Typ",printHost:"Adresa (IP)",printHostHint:"Zadajte IP adresu tlačiarne, názov s .local funguje tiež, ale pomalšie. Prusa: adresu nájdete na displeji tlačiarne v nastaveniach siete. Klipper: Moonraker beží zvyčajne na porte 7125, ten sa doplní sám; keď ho máte len cez port 80 (Mainsail, Fluidd), napíšte 192.168.1.50:80.",printUser:"Používateľ",printPass:"Heslo",printKey:"API kľúč",printAuthHint:"Prusa chce meno a heslo, alebo API kľúč. Oboje nájdete na displeji tlačiarne v nastaveniach siete pri PrusaLinku, používateľ býva maker. Klipper v domácej sieti zvyčajne nič nechce; API kľúč vyplňte, len keď ho máte v Moonrakeri zapnutý. Zariadenie tlačiareň len číta, nikdy ju neovláda. Adresa, meno, heslo a kľúč sa ukladajú až tlačidlom Uložiť tlačiareň, aby sa neposielali pri každom napísanom písmene.",printExport:"Heslo a API kľúč aj do exportu a importu nastavení",printExportHint:"Heslo, meno aj kľúč si zariadenie pamätá aj po reštarte, jeho pamäť však nie je šifrovaná. Zaškrtnuté sa heslo a kľúč pridajú do súboru exportu nastavení (čitateľne) a import ich prevezme; export je potom chránený heslom správcu, ak ho máte. Bez zaškrtnutia v exporte nie sú a import ich nemení.",printSave:"Uložiť tlačiareň",printForget:"Zabudnúť heslo a kľúč",printNow:"Stav:",printIntro:"Ukazuje priebeh tlače na obrazovke 3D tlač (zapnete na záložke Obrazovky) a upozorní, keď tlač skončí, zlyhá alebo sa pozastaví. Obrazovka sa do striedania pridáva len počas tlače. Keď tlačiareň neodpovedá, zariadenie sa pýta raz za minútu, po hodine raz za 5 minút, a nič iné tým nezdržuje.",printAlertHdr:"Upozornenia",printAlertFinish:"Tlač je hotová",printAlertError:"Chyba tlače",printAlertPause:"Tlač sa pozastavila (filament, tlačiareň vyžaduje pozornosť)",printNight:"V noci",printNight0:"nočný jas, blikať",printNight1:"plný jas, blikať",printNight2:"nočný jas, neblikať",printAlertHint:"Upozornenie prepne na obrazovku 3D tlač, aj keď je vypnutá, a drží ju, kým sa displeja nedotknete. Keď nikto nepríde, po 30 minútach sa vráti predchádzajúca obrazovka a na hodinách zostane farebná bodka. Zrušená tlač neupozorňuje, pretože ju zvyčajne zrušil sám používateľ. Po reštarte zariadenia sa už hotová tlač znova nehlási.",printSt:"3D tlačiareň",printStored:"uložené",printNone:"nezadané",printInExport:"aj v exporte",printForgotten:"Heslo a kľúč zabudnuté",psDisabled:"vypnuté",psUnknown:"zisťujem…",psOffline:"nedostupná",psAuth:"chýba alebo nesedí heslo / API kľúč",psBad:"odpovedá, ale nerozumiem (typ, adresa?)",psIdle:"pripravená",psPrep:"pripravuje sa",psPrinting:"tlačí",psPaused:"pozastavené",psFinished:"hotovo",psFailed:"chyba",psCancelled:"zrušené",psLeft:"zostáva",psNext:"ďalší pokus o"}};
+  altAbove:"nad {a}",
+  routeSt:"Trasa letu"}};
 let L="cs", CFG={}, TAB="tCtl";
 const $=id=>document.getElementById(id);
 
@@ -976,7 +767,7 @@ function setLang(v){L=LANGS[+v]||(LANGS.includes(v)?v:"cs");$("uiLang").value=St
  document.documentElement.lang=L;
  document.querySelectorAll("[data-i18n]").forEach(e=>{const t=D[L][e.dataset.i18n];if(!t)return;
   if(e.classList.contains("hint"))hint(e,t);else e.textContent=t.replace("{u}",MET()?"m":"ft");});
- pwState();feeHint();status();if(CFG.wifi)wifiSlots();iconLegend();altLabels();if(CFG.printUser!==undefined)printTypeUi();if(CFG.fxListEff)fxFill();}
+ pwState();status();if(CFG.wifi)wifiSlots();iconLegend();altLabels();}
 
 // A hint shows its first sentence; the rest is folded under "More", which
 // reads "Less" while it is open (0.9.0). Splitting
@@ -1014,30 +805,20 @@ function showTab(id){
 }
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
-// 0.9.8: a screen's tab is there only while the screen is switched on (the
-// checkbox, saved or not). Three features work without their screen - the
-// aircraft-nearby alert, the radar when a storm is coming and the printer
-// watch - and keep their tab while they are on, or there would be no way to
-// switch them off. The tab being looked at stays until you leave it, so
-// unticking something on it does not throw you out mid-edit.
+// Keep the aircraft and weather radar tabs reachable while their alert or
+// storm-only mode is on. The active tab stays visible until you leave it.
 const isOn=id=>$(id).checked;
 const TAB_VIS={
  tClock:()=>isOn("sClock"),
  tPlanes:()=>isOn("sPlanes")||isOn("planeAlert"),
- tMeteo:()=>isOn("sMeteo")||isOn("stormOnly"),
- tEnergy:()=>isOn("sPrice")||isOn("sMix"),
- tPrint:()=>isOn("sPrint")||isOn("printOn"),
- tFx:()=>isOn("sFx")||isOn("sCrypto")};
+ tMeteo:()=>isOn("sMeteo")||isOn("stormOnly")};
 function tabVis(){
  for(const id in TAB_VIS){
   const b=document.querySelector('#tabs button[data-tab="'+id+'"]');
   b.classList.toggle("hide",!TAB_VIS[id]()&&TAB!=id);
  }
- $("cardPrice").classList.toggle("hide",!isOn("sPrice"));
- $("cardMix").classList.toggle("hide",!isOn("sMix"));
- $("cardCrypto").classList.toggle("hide",!isOn("sCrypto"));
 }
-["sClock","sPlanes","sMeteo","sPrice","sMix","sPrint","sFx","sCrypto","planeAlert","stormOnly","printOn"]
+["sClock","sPlanes","sMeteo","planeAlert","stormOnly"]
  .forEach(id=>$(id).addEventListener("change",tabVis));
 
 // One timer: an older message's timeout must not wipe a newer message early.
@@ -1048,10 +829,9 @@ function rgb565ToHex(v){const r=(v>>11&31)*255/31|0,g=(v>>5&63)*255/63|0,b=(v&31
 function hexToRgb565(h){const r=parseInt(h.substr(1,2),16),g=parseInt(h.substr(3,2),16),b=parseInt(h.substr(5,2),16);
  return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 
-const SCR=[["scrClock",0],["scrPlanes",1],["scrMeteo",2],["scrForecast",3],
-           ["scrPrice",4],["scrMix",5],["scrPrint",7],["scrFx",8],["scrCrypto",9],["settings",6]];
+const SCR=["scrClock","scrPlanes","scrMeteo","scrForecast","settings"];
 function drawScrBtns(cur,enabled){
- $("scrBtns").innerHTML=SCR.map(([k,i])=>{
+ $("scrBtns").innerHTML=SCR.map((k,i)=>{
   const on=enabled?enabled[i]:true;
   const cls=(i==cur)?"":"sec";
   const dis=on?"":" disabled style='opacity:.4'";
@@ -1121,7 +901,7 @@ async function restartNow(){try{await fetch("/api/reboot",{method:"POST"});}catc
 function saveLoc(){const la=parseFloat($("lat").value),lo=parseFloat($("lon").value);
  if(isNaN(la)||isNaN(lo))return;autoSaveObj("loc",{lat:la,lon:lo});}
 ["lat","lon"].forEach(id=>$(id).addEventListener("change",saveLoc));
-const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast",price:"sPrice",mix:"sMix",print:"sPrint",fx:"sFx",crypto:"sCrypto"};
+const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast"};
 function saveScreens(){const o={};for(const k in SCR_IDS)o[k]=$(SCR_IDS[k]).checked;autoSaveObj("screens",{screens:o});}
 Object.values(SCR_IDS).forEach(id=>$(id).addEventListener("change",saveScreens));
 
@@ -1154,11 +934,6 @@ const AUTO = [
  ["watch","change","watch",e=>e.value],
  ["autoRotate","change","autoRotate",e=>+e.value],
  ["dotsHide","change","dotsHide",e=>+e.value],
- // The tariff fields change nothing but a multiplication, so they take effect
- // on the next redraw and do not need the Save button or a restart.
- ["priceFee","change","priceFee",e=>+e.value],
- ["priceVat","change","priceVat",e=>+e.value],
- ["mixCountry","change","mixCountry",e=>e.value],
  ["clockFont","change","clockFont",e=>+e.value],
  ["stormOnly","change","stormOnly",e=>e.checked],
  ["stormDbz","change","stormDbz",e=>+e.value],
@@ -1171,12 +946,6 @@ const AUTO = [
  ["windowWidth","change","windowWidth",e=>+e.value],
  ["windowKm","change","windowKm",e=>+e.value],
  ["haEnabled","change","haEnabled",e=>e.checked],
- ["printOn","change","printOn",e=>e.checked],
- ["printType","change","printType",e=>+e.value],
- ["printAlertFinish","change","printAlertFinish",e=>e.checked],
- ["printAlertError","change","printAlertError",e=>e.checked],
- ["printAlertPause","change","printAlertPause",e=>e.checked],
- ["printNight","change","printNight",e=>+e.value],
 ];
 // The altitude levels and the colours each go as one set - applied one value
 // at a time, the levels would pass through an out-of-order state and be refused.
@@ -1248,13 +1017,6 @@ async function load(){
  $("lat").value=CFG.lat.toFixed(4);$("lon").value=CFG.lon.toFixed(4);
  $("sClock").checked=CFG.screens.clock;$("sPlanes").checked=CFG.screens.planes;
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
- $("sPrice").checked=!!CFG.screens.price;$("sMix").checked=!!CFG.screens.mix;
- $("sPrint").checked=!!CFG.screens.print;$("sFx").checked=!!CFG.screens.fx;$("sCrypto").checked=!!CFG.screens.crypto;
- fxFill();
- printFill();
- $("priceFee").value=CFG.priceFee||0;$("priceVat").value=CFG.priceVat||0;
- $("mixCountry").value=CFG.mixCountry||"cz";
- feeHint();
  $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);$("radarSrc").value=CFG.radarSrc;
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
  $("briDay").value=CFG.briDay;$("briNight").value=CFG.briNight;
@@ -1292,22 +1054,6 @@ function pwState(){
 function bri(){$("briDayV").textContent=$("briDay").value+"%";$("briNightV").textContent=$("briNight").value+"%";}
 $("briDay").addEventListener("input",bri);$("briNight").addEventListener("input",bri);
 
-// Suppliers quote the surcharge per kWh and the field takes it per MWh, which
-// is exactly the kind of thousandfold mistake nobody notices until the display
-// says 1800 Kc/kWh. Echoing the value back in the unit the user copied it from
-// makes a slipped decimal point obvious while they are still looking at it.
-function feeHint(){
- const f=+$("priceFee").value||0, v=+$("priceVat").value||0;
- if(!f&&!v){$("feeKwh").textContent="";return;}
- const kwh=f*(1+v/100)/1000;
- const num=kwh.toFixed(2).replace(".",L=="en"?".":",");
- const unit=(L=="en")?" CZK/kWh":" Kč/kWh";
- const vatNote=v?D[L].inclVat:"";
- $("feeKwh").textContent=D[L].feeKwh+" "+num+unit+vatNote;
-}
-$("priceFee").addEventListener("input",feeHint);
-$("priceVat").addEventListener("input",feeHint);
-
 async function status(){
  try{const s=await(await fetch("/api/status")).json();
  drawScrBtns(s.screen,s.enabled);
@@ -1320,135 +1066,12 @@ async function status(){
  const rows=[["IP",s.ip],["WiFi",s.ssid+" ("+s.rssi+" dBm)"],["Uptime",s.uptime],
   ["Heap",s.heap+" B"],["PSRAM",s.psram+" B"],["Restart",s.resetReason],
   ["ADS-B",s.adsb],["Radar",s.radar],[D[L].scrForecast,s.forecast],
-  [D[L].scrPrice,s.price],[D[L].scrMix,s.mix],
-  [D[L].stormSt,s.storm],[D[L].planeWatchSt,s.planeWatch],[D[L].printSt,s.printWatch],[D[L].fxSt,s.fx],[D[L].crSt,s.crypto],[D[L].routeSt,s.route],
+  [D[L].stormSt,s.storm],[D[L].planeWatchSt,s.planeWatch],[D[L].routeSt,s.route],
   [D[L].timezone,s.timezone],
   ["Firmware","v"+s.version],[D[L].board,s.board]];
- printStatus(s.print);
  $("statusTab").innerHTML=rows.map(r=>"<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>").join("");}catch(e){}
 }
 setInterval(status,10000);
-
-// --- 3D printer (0.9.0) ---------------------------------------------------------
-// The secrets never come back from the device: the fields stay empty and a
-// line says whether one is stored. Empty fields on save leave them unchanged.
-function printFill(){
- $("printOn").checked=!!CFG.printOn;$("printType").value=String(CFG.printType||0);
- $("printHost").value=CFG.printHost||"";$("printUser").value=CFG.printUser||"maker";
- $("printExport").checked=!!CFG.printExport;
- $("printAlertFinish").checked=CFG.printAlertFinish!==false;
- $("printAlertError").checked=CFG.printAlertError!==false;
- $("printAlertPause").checked=CFG.printAlertPause!==false;
- $("printNight").value=String(CFG.printNight||0);
- $("printPass").value="";$("printKey").value="";
- printTypeUi();
-}
-function printTypeUi(){
- const prusa=$("printType").value=="0";
- document.querySelectorAll(".prusaOnly").forEach(e=>e.classList.toggle("hide",!prusa));
- const T=D[L],parts=[];
- if(prusa)parts.push(T.printPass+": "+(CFG.printHasPass?T.printStored:T.printNone));
- parts.push(T.printKey+": "+(CFG.printHasKey?T.printStored:T.printNone));
- $("printSecretState").textContent=parts.join(" · ")+(CFG.printExport?" ("+T.printInExport+")":"");
-}
-$("printType").addEventListener("change",printTypeUi);
-// The Home Assistant YAML lists the print sensors only with the watch on.
-$("printOn").addEventListener("change",()=>{CFG.printOn=$("printOn").checked;haInfo();});
-function printStatus(p){
- if(!p||!$("printSt"))return;
- const T=D[L],k={disabled:T.psDisabled,unknown:T.psUnknown,offline:T.psOffline,auth:T.psAuth,bad_reply:T.psBad,
-  idle:T.psIdle,preparing:T.psPrep,printing:T.psPrinting,paused:T.psPaused,finished:T.psFinished,failed:T.psFailed,
-  cancelled:T.psCancelled}[p.state]||p.state;
- let t=k;
- if(p.pct!=null&&(p.state=="printing"||p.state=="paused"))t+=" "+p.pct+" %";
- if(p.remain_s!=null&&p.state=="printing"){const m=Math.round(p.remain_s/60);t+=", "+T.psLeft+" "+(m>=60?Math.floor(m/60)+"h "+String(m%60).padStart(2,"0")+"m":m+" min");}
- if(p.file)t+=" – "+p.file;
- if(p.material)t+=" ("+p.material+")";
- if(p.state=="offline"&&p.next_s!=null)t+=" – "+T.psNext+" "+Math.max(0,p.next_s)+" s";
- $("printSt").textContent=t;
-}
-async function savePrint(){
- const b={printOn:$("printOn").checked,printType:+$("printType").value,printHost:$("printHost").value.trim(),
-  printUser:$("printUser").value.trim(),printExport:$("printExport").checked};
- if($("printPass").value)b.printPass=$("printPass").value;
- if($("printKey").value)b.printKey=$("printKey").value.trim();
- try{const r=await api("/api/config",b);
-  if(r.ok){msg(D[L].saved,"ok");CFG=await(await fetch("/api/config")).json();printFill();setTimeout(status,2500);}
-  else msg(D[L].failed,"err");}catch(e){msg(D[L].failed,"err")}
-}
-async function forgetPrint(){
- try{const r=await api("/api/config",{printForget:true});
-  if(r.ok){CFG=await(await fetch("/api/config")).json();printFill();msg(D[L].printForgotten,"ok");}}catch(e){msg(D[L].failed,"err")}
-}
-
-// --- Exchange rates (0.9.6) ------------------------------------------------------
-// The device decides what "automatic" and "default" mean (fxHomeAuto, fxListEff),
-// so after every change the page reads the config back instead of guessing.
-const FX_HOMES=["CZK","EUR","PLN","HUF","CHF","GBP","DKK","SEK","NOK","RON","USD"];
-const FX_CODES=["EUR","USD","GBP","CHF","PLN","HUF","CZK","JPY","CNY","DKK","SEK","NOK","RON","TRY","CAD","AUD"];
-const FXN={
- cs:{EUR:"euro",USD:"americký dolar",GBP:"britská libra",CHF:"švýcarský frank",PLN:"polský zlotý",HUF:"maďarský forint",CZK:"česká koruna",JPY:"japonský jen",CNY:"čínský jüan",DKK:"dánská koruna",SEK:"švédská koruna",NOK:"norská koruna",RON:"rumunský lei",TRY:"turecká lira",CAD:"kanadský dolar",AUD:"australský dolar"},
- en:{EUR:"euro",USD:"US dollar",GBP:"pound sterling",CHF:"Swiss franc",PLN:"Polish zloty",HUF:"Hungarian forint",CZK:"Czech koruna",JPY:"Japanese yen",CNY:"Chinese yuan",DKK:"Danish krone",SEK:"Swedish krona",NOK:"Norwegian krone",RON:"Romanian leu",TRY:"Turkish lira",CAD:"Canadian dollar",AUD:"Australian dollar"},
- sk:{EUR:"euro",USD:"americký dolár",GBP:"britská libra",CHF:"švajčiarsky frank",PLN:"poľský zlotý",HUF:"maďarský forint",CZK:"česká koruna",JPY:"japonský jen",CNY:"čínsky jüan",DKK:"dánska koruna",SEK:"švédska koruna",NOK:"nórska koruna",RON:"rumunský lei",TRY:"turecká líra",CAD:"kanadský dolár",AUD:"austrálsky dolár"}};
-let FXSEL=[];
-function fxHomeEff(){return CFG.fxHome||CFG.fxHomeAuto||"CZK";}
-function fxFill(){
- const T=D[L],N=FXN[L];
- $("fxHome").innerHTML="<option value=''>"+T.fxAuto+" ("+(CFG.fxHomeAuto||"–")+")</option>"+
-  FX_HOMES.map(c=>"<option value='"+c+"'>"+c+" – "+N[c]+"</option>").join("");
- $("fxHome").value=CFG.fxHome||"";
- FXSEL=(CFG.fxListEff||[]).slice();
- fxGrid();
- crFill();
-}
-// --- Cryptocurrencies (0.9.7) ---
-const CR_CODES=["BTC","ETH","SOL","XRP","BNB","ADA","DOGE","TRX","LTC","DOT","LINK","USDT"];
-const CRN={BTC:"Bitcoin",ETH:"Ethereum",SOL:"Solana",XRP:"XRP",BNB:"BNB",ADA:"Cardano",DOGE:"Dogecoin",TRX:"TRON",LTC:"Litecoin",DOT:"Polkadot",LINK:"Chainlink",USDT:"Tether"};
-let CRSEL=[];
-function crFill(){
- CRSEL=(CFG.crListEff||[]).slice();
- crGrid();
- $("cgKey").value="";
- $("cgKey").placeholder=CFG.cgHasKey?"••••••••":"";
- $("cgKeySt").textContent=CFG.cgHasKey?D[L].crKeyOn:D[L].crKeyOff;
- $("cgKeyDel").disabled=!CFG.cgHasKey;
-}
-function crGrid(){
- $("crGrid").innerHTML=CR_CODES.map(c=>{
-  const on=CRSEL.includes(c);
-  const dis=(!on&&CRSEL.length>=6)||(on&&CRSEL.length==1);
-  return "<label class='chk'"+(dis&&!on?" style='opacity:.45'":"")+"><input type='checkbox' data-cr='"+c+"'"+(on?" checked":"")+(dis?" disabled":"")+
-   "><span><b>"+c+"</b> "+CRN[c]+"</span></label>";}).join("");
- $("crGrid").querySelectorAll("input").forEach(e=>e.onchange=()=>{
-  const c=e.dataset.cr;
-  CRSEL=e.checked?CRSEL.concat([c]):CRSEL.filter(x=>x!=c);
-  CRSEL=CR_CODES.filter(x=>CRSEL.includes(x));
-  crGrid();fxSave({crList:CRSEL});});
- $("crCount").textContent=D[L].crCount.replace("{n}",CRSEL.length);
-}
-function fxGrid(){
- const N=FXN[L],home=fxHomeEff();
- $("fxGrid").innerHTML=FX_CODES.map(c=>{
-  const on=FXSEL.includes(c);
-  // Not the home currency, not a seventh one, and not the last one off -
-  // an empty list would mean "default" to the device and come back filled.
-  const dis=c==home||(!on&&FXSEL.length>=6)||(on&&FXSEL.length==1);
-  return "<label class='chk'"+(dis&&!on?" style='opacity:.45'":"")+"><input type='checkbox' data-fx='"+c+"'"+(on?" checked":"")+(dis?" disabled":"")+
-   "><span><b>"+c+"</b> "+N[c]+"</span></label>";}).join("");
- $("fxGrid").querySelectorAll("input").forEach(e=>e.onchange=()=>{
-  const c=e.dataset.fx;
-  FXSEL=e.checked?FXSEL.concat([c]):FXSEL.filter(x=>x!=c);
-  FXSEL=FX_CODES.filter(x=>FXSEL.includes(x));    // the order of the list above
-  fxGrid();fxSave({fxList:FXSEL});});
- $("fxCount").textContent=D[L].fxCount.replace("{n}",FXSEL.length);
- $("fxSrc").textContent=home=="CZK"?D[L].fxSrcCnb:D[L].fxSrcEcb;
-}
-async function fxSave(o){
- try{const r=await api("/api/config",o);
-  if(r.ok){CFG=await(await fetch("/api/config")).json();fxFill();msg(D[L].autoSaved,"ok");}
-  else if(r.status!=403)msg(D[L].failed,"err");}catch(e){msg(D[L].failed,"err")}
-}
-$("fxHome").addEventListener("change",()=>fxSave({fxHome:$("fxHome").value}));
 
 // The admin password has its own endpoint and its own button: it is never
 // sent with Save, so a typo in the field that unlocks a reset cannot end up
@@ -1506,18 +1129,6 @@ function haInfo(){
   S("MPR Nejblizsi letadlo","value_json.aircraft.callsign | default('-', true)",null,null,
    "        json_attributes_path: "+q+"$.aircraft"+q+"\n        json_attributes:\n"+
    ["distance_km","altitude_m","speed_kmh","type","kind","bearing","in_window"].map(a=>"          - "+a+"\n").join(""))+
-  S("MPR Cena elektriny","value_json.price_czk_kwh","CZK/kWh",null,
-   "        availability: "+q+"{{ value_json.price_czk_kwh is defined }}"+q+"\n")+
-  (CFG.printOn?
-   S("MPR Tisk stav","value_json.print.state | default('off', true)")+
-   S("MPR Tisk prubeh","value_json.print.progress","%",null,
-    "        availability: "+q+"{{ value_json.print is defined and value_json.print.progress is not none }}"+q+"\n")+
-   S("MPR Tisk zbyva","value_json.print.remaining_s","s","duration",
-    "        availability: "+q+"{{ value_json.print is defined and value_json.print.remaining_s is not none }}"+q+"\n")+
-   S("MPR Tryska","value_json.print.nozzle_c","°C","temperature",
-    "        availability: "+q+"{{ value_json.print is defined and value_json.print.nozzle_c is not none }}"+q+"\n")+
-   S("MPR Podlozka","value_json.print.bed_c","°C","temperature",
-    "        availability: "+q+"{{ value_json.print is defined and value_json.print.bed_c is not none }}"+q+"\n"):"")+
   "    binary_sensor:\n"+
   "      - name: "+q+"MPR Bourka"+q+"\n        unique_id: mpr_bourka\n        value_template: "+q+"{{ 'on' if value_json.storm.active else 'off' }}"+q+"\n        device_class: safety\n"+
   "      - name: "+q+"MPR Letadlo nablizku"+q+"\n        unique_id: mpr_letadlo_nablizku\n        value_template: "+q+"{{ 'on' if value_json.aircraft.alert else 'off' }}"+q+"\n";
@@ -1571,15 +1182,6 @@ async function geo(){
  pickCity();msg("");}catch(e){$("geoRow").classList.add("hide");msg(D[L].failed,"err")}
 }
 function pickCity(){const v=$("geoSel").value.split(",");$("lat").value=(+v[0]).toFixed(4);$("lon").value=(+v[1]).toFixed(4);saveLoc();}
-// With the printer's secrets included the export goes through POST behind the
-// admin password, and the file is put together here; otherwise a plain link.
-async function exportCfg(){
- if(!CFG.printExport){location="/api/export";return;}
- try{const r=await api("/api/export",{password:$("adminPass").value});if(!r.ok){if(r.status!=403)msg(D[L].failed,"err");return;}
-  const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");
-  a.href=u;a.download="meteoplaneradar.json";document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(u),1000);}catch(e){msg(D[L].failed,"err")}
-}
 async function importCfg(el){
  const f=el.files[0];if(!f)return;const t=await f.text();
  el.value="";

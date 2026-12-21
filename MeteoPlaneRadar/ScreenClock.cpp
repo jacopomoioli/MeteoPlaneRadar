@@ -79,8 +79,7 @@ static uint16_t dim(uint16_t c, uint8_t num, uint8_t den) {
 // One line above the date: "Svátek: Martin" / "Meniny: Martin, Maroš", or a
 // public holiday on its own ("Svátek práce"). Nothing in English. It goes above
 // the date rather than below the time because that is where the calendar part
-// of the screen is, and the bottom already has the day/night hint and the
-// "missed print alert" dot.
+// of the screen is. The bottom has the day/night hint.
 //
 // The chord is narrow up there, so a long list first loses the label and only
 // then names from the end, until it fits.
@@ -447,10 +446,6 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   }
 }
 
-// 0.9.0: see ScreenClock_SetBadge(). Below the footer line, above the rim.
-#define BADGE_Y (LY_FOOTER + 26)
-static uint16_t s_badge = 0;
-
 void ScreenClock_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
@@ -665,12 +660,4 @@ void ScreenClock_Draw() {
                                        : LT("den", "den", "day", "den", "deň");
     UI_TextCentered(m, LY_FOOTER, C_DKGRAY, 1);
   }
-
-  // 0.9.0: a print alert that timed out unanswered leaves a dot here.
-  if (s_badge) {
-    gfx->fillCircle(CX, BADGE_Y, 7, s_badge);
-    gfx->drawCircle(CX, BADGE_Y, 9, C_DKGRAY);
-  }
 }
-
-void ScreenClock_SetBadge(uint16_t color) { s_badge = color; }

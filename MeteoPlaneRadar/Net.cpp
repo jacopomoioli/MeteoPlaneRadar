@@ -53,11 +53,6 @@ static bool txtReserve(size_t need) {
   return true;
 }
 
-// 0.9.7: the HTTP status of the last Net_GetString(), negative for a
-// connection error (HTTPClient's codes), 0 before the first.
-static int s_lastCode = 0;
-int Net_LastCode() { return s_lastCode; }
-
 bool Net_GetString(const char* url, String& out, const char* tag) {
   out = "";
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -83,7 +78,6 @@ bool Net_GetString(const char* url, String& out, const char* tag) {
   http.collectHeaders(DATE_HDR, 1);
 
   int code = http.GET();
-  s_lastCode = code;
   if (code != HTTP_CODE_OK) {
     Serial.printf("%s: HTTP %d\n", tag, code);
     // Say what was asked and what the server said about it. A bare "HTTP 404"

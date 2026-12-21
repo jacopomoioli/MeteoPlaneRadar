@@ -83,6 +83,9 @@ extern esp_lcd_panel_handle_t panel_handle;
 // Initialise the ST7701 (reset, SPI init sequence, RGB panel). Call after TCA9554_Init.
 bool ST7701_Init();   // false = panel could not be brought up (see serial log)
 
+// Keep RGB scanout synchronized while the panel is streaming.
+void LCD_Tick();
+
 // Blit a colour rectangle straight to the panel (x2/y2 inclusive).
 
 // --- Double buffering (zero copy) -------------------------------------------

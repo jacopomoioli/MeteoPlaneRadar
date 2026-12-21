@@ -12,17 +12,12 @@
 //           - CST820 capacitive touch (I2C)
 //           - TCA9554 I/O expander (LCD reset / CS / power control)
 //
-//  Screens (cycled by a LONG press; each can be switched off in the web UI):
+//  Screens (cycled by a long press):
 //    1) Clock       - time, date, current temperature, seconds ring
 //    2) Aircraft    - adsb.fi, tap an aircraft for details and its route
 //    3) Weather     - animated precipitation, CHMU or RainViewer
 //    4) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    5) Price       - spot electricity price as a 24-hour dial (OTE)
-//    6) Generation  - what the Czech grid is running on right now (ENTSO-E)
-//    7) Settings    - always reachable, and shows the web address
-//
-//  The two energy screens are OFF on a device that is updated rather than newly
-//  set up - see the note above the screen indices in Config.h.
+//    5) Settings    - always reachable, and shows the web address
 //
 //  Configuration lives in a browser. The device serves its own settings page
 //  permanently at http://meteoplaneradar.local/ once it is on the home network,
@@ -57,8 +52,6 @@
 //    - Precip. CZ:  CHMU, https://opendata.chmi.cz
 //    - Precip. EU:  RainViewer, https://www.rainviewer.com
 //    - Weather:     Open-Meteo, https://open-meteo.com
-//    - Price:       OTE-CR via https://spotovaelektrina.cz
-//    - Generation:  ENTSO-E via https://api.energy-charts.info (Fraunhofer ISE)
 //    - Location:    ip-api.com
 //    - Map:         Natural Earth (public domain), GeoNames (CC BY 4.0)
 //    - Clock:       the "Date" header of the responses above. No NTP client.
@@ -96,11 +89,8 @@
 #include "ScreenWeather.h"
 #include "ScreenClock.h"
 #include "ScreenForecast.h"
-#include "ScreenPrice.h"
-#include "ScreenMix.h"
 #include "ScreenSettings.h"
 #include "Forecast.h"
-#include "Energy.h"
 #include "NightMode.h"
 #include "NetSink.h"     // Net_Activity() for the stuck-loop guard
 #include "TimeZone.h"
@@ -109,12 +99,6 @@
 #include "Route.h"
 #include "StormWatch.h"
 #include "PlaneWatch.h"
-#include "PrintWatch.h"   // 0.9.0
-#include "ScreenPrint.h"
-#include "ScreenFx.h"     // 0.9.6
-#include "Fx.h"
-#include "ScreenCrypto.h" // 0.9.7
-#include "Crypto.h"
 #include "ADSB.h"
 
 // gfx = single off-screen canvas in PSRAM. Everything is drawn here, then
@@ -267,28 +251,10 @@ static void checkBootReset() {
 // =============================================================================
 static int s_screen = SCREEN_PLANES_I;
 
-// 0.9.0: the order the user steps through. Indices stay what NVS stores;
-// this is only the sequence (Print sits before Settings although its index
-// is higher - see SCREEN_ORDER_INIT in Config.h).
-static const int SCREEN_ORDER[SCREEN_N] = SCREEN_ORDER_INIT;
-static int orderPos(int idx) {
-  for (int p = 0; p < SCREEN_N; p++) if (SCREEN_ORDER[p] == idx) return p;
-  return 0;
-}
-// The screen dir steps from idx in the user's order, wrapping around.
+// Step in display order, wrapping at either end.
 static int orderStep(int idx, int dir) {
-  return SCREEN_ORDER[(orderPos(idx) + dir + SCREEN_N) % SCREEN_N];
+  return (idx + dir + SCREEN_N) % SCREEN_N;
 }
-
-// --- Print alert state (0.9.0) ---
-// Finished / failed / paused. Takes the Print screen and holds it until the
-// glass is touched, or for PRINT_ALERT_MAX_MS - then the screen it interrupted
-// comes back and a small dot on the clock remembers that something happened.
-static bool          s_pAlertOn = false;
-static unsigned long s_pAlertSince = 0;
-static int           s_pAlertReturn = -1;
-static bool          s_pAlertFullBri = false;
-static void printAlertEnd(bool back);
 
 // --- Aircraft-nearby alert state (0.8.0) ---
 // While it runs, the aircraft screen is on display for a few seconds with the
@@ -302,7 +268,6 @@ static int           s_alertReturn = -1;
 // at boot), not the automatic cycling or an alert.
 int  MPR_CurrentScreen() { return s_screen; }
 bool MPR_AlertActive()   { return s_alertOn; }          // the aircraft alert
-bool MPR_PrintAlertActive() { return s_pAlertOn; }   // 0.9.0
 
 // Reachable at all: has a dot, a long press stops on it. 0.8.0 adds two ways
 // for a screen that is switched off to turn up anyway - the weather radar
@@ -312,15 +277,7 @@ static bool screenVisible(int i) {
   if (Settings_ScreenEnabled((uint8_t)i)) return true;
   if (i == SCREEN_METEO_I && Settings_StormOnly() && StormWatch_Active()) return true;
   if (i == SCREEN_PLANES_I && s_alertOn) return true;
-  if (i == SCREEN_PRINT_I && s_pAlertOn) return true;
   return false;
-}
-
-// 0.9.0: is a print going on? The Print screen joins the cycling only then -
-// a screen saying "printer not reachable" every round would be noise.
-static bool printActive() {
-  PrintInfo pi;
-  return PrintWatch_Get(&pi) && PrintState_Active(pi.state);
 }
 
 // Part of the AUTOMATIC cycling. Narrower than visible: with "radar only when
@@ -331,14 +288,13 @@ static bool inRotation(int i) {
   if (i == SCREEN_SETTINGS_I) return false;
   if (i == SCREEN_METEO_I && Settings_StormOnly()) return StormWatch_Active();
   if (i == SCREEN_PLANES_I && Settings_PlaneAlert()) return false;
-  if (i == SCREEN_PRINT_I) return Settings_ScreenEnabled((uint8_t)i) && printActive();
   return Settings_ScreenEnabled((uint8_t)i);
 }
 
 // The visible screens in order, used for the dots and for stepping.
 static int visibleList(int* out) {
   int n = 0;
-  for (int p = 0; p < SCREEN_N; p++) if (screenVisible(SCREEN_ORDER[p])) out[n++] = SCREEN_ORDER[p];
+  for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) out[n++] = p;
   return n;
 }
 
@@ -348,7 +304,7 @@ static int visibleList(int* out) {
 // the band under the dots, so hiding them is simply drawing without them - no
 // partial repaint, nothing for a screen to fill in.
 //   - the Settings screen keeps them: that is where the user finds their way
-//   - an alert (aircraft, print) brings its screen up without them
+//   - an aircraft alert brings up the radar without dots
 //   - at night the automatic cycling switches without them; a long press, the
 //     web remote or a touch still shows them
 static bool          s_dotsOn = true;     // shown since s_dotsSince
@@ -406,12 +362,7 @@ static void drawActive() {
     case SCREEN_PLANES_I:   ScreenPlanes_Draw();   break;
     case SCREEN_METEO_I:    ScreenWeather_Draw();  break;
     case SCREEN_FORECAST_I: ScreenForecast_Draw(); break;
-    case SCREEN_PRICE_I:    ScreenPrice_Draw();    break;
-    case SCREEN_MIX_I:      ScreenMix_Draw();      break;
     case SCREEN_SETTINGS_I: ScreenSettings_Draw(); break;
-    case SCREEN_PRINT_I:    ScreenPrint_Draw();    break;
-    case SCREEN_FX_I:       ScreenFx_Draw();       break;
-    case SCREEN_CRYPTO_I:   ScreenCrypto_Draw();   break;
   }
   drawScreenDots();
   gfx->flush();    // hand the framebuffer over; Canvas16 switches to the other
@@ -426,12 +377,7 @@ static void enterActive() {
     case SCREEN_PLANES_I:   ScreenPlanes_Enter();   break;
     case SCREEN_METEO_I:    ScreenWeather_Enter();  break;
     case SCREEN_FORECAST_I: ScreenForecast_Enter(); break;
-    case SCREEN_PRICE_I:    ScreenPrice_Enter();    break;
-    case SCREEN_MIX_I:      ScreenMix_Enter();      break;
     case SCREEN_SETTINGS_I: ScreenSettings_Enter(); break;
-    case SCREEN_PRINT_I:    ScreenPrint_Enter();    break;
-    case SCREEN_FX_I:       ScreenFx_Enter();       break;
-    case SCREEN_CRYPTO_I:   ScreenCrypto_Enter();   break;
   }
   drawActive();
 }
@@ -469,12 +415,7 @@ static bool activeTick() {
     case SCREEN_PLANES_I:   return ScreenPlanes_Tick();
     case SCREEN_METEO_I:    return ScreenWeather_Tick();
     case SCREEN_FORECAST_I: return ScreenForecast_Tick();
-    case SCREEN_PRICE_I:    return ScreenPrice_Tick();
-    case SCREEN_MIX_I:      return ScreenMix_Tick();
     case SCREEN_SETTINGS_I: return ScreenSettings_Tick();
-    case SCREEN_PRINT_I:    return ScreenPrint_Tick();
-    case SCREEN_FX_I:       return ScreenFx_Tick();
-    case SCREEN_CRYPTO_I:   return ScreenCrypto_Tick();
   }
   return false;
 }
@@ -483,10 +424,6 @@ static void activeChangeRange(int dir) {
   switch (s_screen) {
     case SCREEN_PLANES_I: ScreenPlanes_ChangeRange(dir);  break;
     case SCREEN_METEO_I:  ScreenWeather_ChangeRange(dir); break;
-    // The price screen has no range in kilometres, but a swipe there means the
-    // same thing it means everywhere else - show me the other one - so it is
-    // wired to the same gesture rather than inventing a second one.
-    case SCREEN_PRICE_I:  ScreenPrice_ChangeRange(dir);   break;
     default: break;   // the other screens have no range
   }
 }
@@ -495,7 +432,6 @@ static bool activeTap(int x, int y) {
   switch (s_screen) {
     case SCREEN_CLOCK_I:    return ScreenClock_HandleTap(x, y);
     case SCREEN_PLANES_I:   return ScreenPlanes_HandleTap(x, y);
-    case SCREEN_PRICE_I:    return ScreenPrice_HandleTap(x, y);
     case SCREEN_SETTINGS_I: return ScreenSettings_HandleTap(x, y);
     default: return false;
   }
@@ -530,17 +466,7 @@ static void dispatchTouch() {
   if (NightMode_ScreenOff()) { NightMode_Wake(DARK_WAKE_MS); return; }
   if (NightMode_InDarkWindow()) NightMode_Wake(DARK_WAKE_MS);
 
-  // Any touch also clears the "something happened" dot on the clock, and
-  // brings the screen dots back for a while (0.9.1). A tap that changes
-  // nothing else gets its redraw from dotsTick().
-  ScreenClock_SetBadge(0);
   dotsShow(true);
-  if (s_pAlertOn) {
-    // The print alert is acknowledged: the banner goes, the Print screen stays
-    // - whoever touched it is now looking at the printer. A tap stops there.
-    printAlertEnd(false);
-    if (kind == PEND_TAP) { drawActive(); return; }
-  }
   if (s_alertOn) {
     alertTakenOver();
     // A tap during an alert only closes the panel the alert opened - it must
@@ -585,7 +511,7 @@ static void autoRotateTick() {
   unsigned long now = millis();
 
   // The alert runs its own clock and hands back to the cycling when done.
-  if (s_alertOn || s_pAlertOn) { s_lastRotate = now; return; }
+  if (s_alertOn) { s_lastRotate = now; return; }
 
   // An open aircraft detail holds the cycling: the user is reading it. The
   // timer is kept fresh rather than stopped, so when the panel closes - by a
@@ -630,7 +556,7 @@ static void endAlert() {
       // The screen we came from is gone (switched off meanwhile) - take the
       // first one that is still there.
       r = SCREEN_SETTINGS_I;
-      for (int p = 0; p < SCREEN_N; p++) if (screenVisible(SCREEN_ORDER[p])) { r = SCREEN_ORDER[p]; break; }
+      for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) { r = p; break; }
     }
     s_screen = r;
     s_dotsAuto = true;                   // nobody asked for it - like the cycling
@@ -650,7 +576,6 @@ static void planeAlertTick() {
     if ((long)(now - s_alertUntil) >= 0) endAlert();
     return;
   }
-  if (s_pAlertOn) return;               // the print alert has the screen
   // 0.9.2: display switched off for the night and alerts not allowed to light
   // it - an aircraft nobody can see is not worth taking the screen for.
   if (NightMode_InDarkWindow() && !Settings_DarkAlerts()) return;
@@ -673,85 +598,6 @@ static void planeAlertTick() {
   ScreenPlanes_Enter();
   ScreenPlanes_AlertBegin(hex, km, win);
   dotsShow(false);                       // the alert's screen, not a choice
-  drawActive();
-}
-
-// --- Print alert (0.9.0) --------------------------------------------------------
-// back = go back to the screen the alert interrupted (it timed out unanswered);
-// otherwise stay - the user touched the glass and is looking at the printer.
-static void printAlertEnd(bool back) {
-  if (!s_pAlertOn) return;
-  s_pAlertOn = false;
-  ScreenPrint_AlertEnd();
-  if (s_pAlertFullBri) { s_pAlertFullBri = false; NightMode_SetBoost(false); }
-  if (back && s_screen == SCREEN_PRINT_I) {
-    int r = s_pAlertReturn;
-    if (r < 0 || r >= SCREEN_N || !screenVisible(r) || r == SCREEN_PRINT_I) {
-      r = SCREEN_SETTINGS_I;
-      for (int p = 0; p < SCREEN_N; p++) if (screenVisible(SCREEN_ORDER[p])) { r = SCREEN_ORDER[p]; break; }
-    }
-    s_screen = r;
-    s_dotsAuto = back;                   // timed out: nobody asked for it
-    enterActive();
-  } else if (s_screen == SCREEN_PRINT_I) {
-    drawActive();
-  }
-  s_lastRotate = millis();
-}
-
-static void printAlertTick() {
-  const unsigned long now = millis();
-  if (s_pAlertOn) {
-    if (now - s_pAlertSince >= PRINT_ALERT_MAX_MS) {
-      // Nobody came. Leave a dot on the clock so it is not lost entirely.
-      PrintInfo pi; PrintWatch_Get(&pi);
-      ScreenClock_SetBadge(pi.state == PS_FINISHED ? C_GREEN : pi.state == PS_FAILED ? C_RED : C_ORANGE);
-      printAlertEnd(true);
-    }
-    return;
-  }
-  // An event that arrives while someone is on the settings screen waits
-  // there (for up to the alert's own lifetime) instead of being lost.
-  static PrintEvent    pend = PE_NONE;
-  static char          pendMsg[64] = "";
-  static unsigned long pendAt = 0;
-  char msg[64];
-  const PrintEvent got = PrintWatch_TakeEvent(msg, sizeof(msg));
-  if (got != PE_NONE) {
-    if ((got == PE_FINISHED && Settings_PrintAlertFinish()) ||
-        (got == PE_FAILED && Settings_PrintAlertError()) ||
-        (got == PE_PAUSED && Settings_PrintAlertPause())) {
-      pend = got; strncpy(pendMsg, msg, sizeof(pendMsg) - 1); pendAt = now;
-    }
-  }
-  if (pend == PE_NONE) return;
-  if (now - pendAt >= PRINT_ALERT_MAX_MS) { pend = PE_NONE; return; }
-  // Never on top of the settings screen - someone is using it.
-  if (s_screen == SCREEN_SETTINGS_I) return;
-  const PrintEvent e = pend;
-  strncpy(msg, pendMsg, sizeof(msg) - 1); msg[sizeof(msg) - 1] = '\0';
-  pend = PE_NONE;
-  Serial.printf("Tisk: udalost %d (%s)\n", (int)e, msg);
-
-  // It outranks the aircraft alert: a failed print matters more than a plane.
-  if (s_alertOn) { ScreenPlanes_AlertEnd(); s_alertOn = false; }
-  if (activeModalOpen()) ScreenPlanes_CloseDetail();
-
-  const bool night = Settings_IsNight();
-  const uint8_t mode = Settings_PrintNight();
-  const bool blink = !(night && mode == PRINT_NIGHT_CALM);
-  // NightMode owns the backlight (0.9.2): it also knows whether the display is
-  // switched off for the night and whether an alert may light it.
-  if (night && mode == PRINT_NIGHT_FULL) { NightMode_SetBoost(true); s_pAlertFullBri = true; }
-
-  s_pAlertReturn = (s_screen == SCREEN_PRINT_I) ? -1 : s_screen;
-  s_pAlertOn = true;
-  s_pAlertSince = now;
-  s_screen = SCREEN_PRINT_I;
-  ScreenPrint_Enter();
-  ScreenPrint_AlertBegin(e, msg, blink);
-  ScreenClock_SetBadge(0);
-  dotsShow(false);
   drawActive();
 }
 
@@ -848,16 +694,12 @@ void setup() {
     GeoIP_DetectIfNeeded();   // fill in the location by IP if none is stored
   }
 
-  // Its own task on core 0; does nothing until a printer is set up. Started
-  // in AP mode too - it simply waits there for WiFi.
-  PrintWatch_Begin();
-
   s_screen = Settings_Screen();
   if (s_screen >= SCREEN_N || !screenVisible(s_screen)) {
     // The stored screen was switched off since the last run - start on the
     // first one that is actually enabled.
     s_screen = SCREEN_SETTINGS_I;
-    for (int p = 0; p < SCREEN_N; p++) if (screenVisible(SCREEN_ORDER[p])) { s_screen = SCREEN_ORDER[p]; break; }
+    for (int p = 0; p < SCREEN_N; p++) if (screenVisible(p)) { s_screen = p; break; }
   }
   // In access-point mode the QR screen owns the display and must stay up until a
   // network is entered. Drawing a data screen here would paint straight over it
@@ -921,6 +763,8 @@ void loop() {
     return;
   }
 
+  LCD_Tick();
+
   // Touch: sample and act. During a download the sampling also happens inside
   // netPoll(), so by the time we get back here the gesture is already waiting.
   touchPump();
@@ -977,7 +821,6 @@ void loop() {
   {
     const int scr = WebConfig_TakeScreen();
     if (scr >= 0) {
-      printAlertEnd(false);
       alertTakenOver();
       if (activeModalOpen()) ScreenPlanes_CloseDetail();
       gotoScreen(scr);
@@ -985,7 +828,6 @@ void loop() {
     }
     const int step = WebConfig_TakeScreenStep();
     if (step) {
-      printAlertEnd(false);
       alertTakenOver();
       if (activeModalOpen()) ScreenPlanes_CloseDetail();
       switchScreen(step);
@@ -1029,7 +871,6 @@ void loop() {
   }
 
   autoRotateTick();
-  printAlertTick();
   planeAlertTick();
   dotsTick();                            // the screen dots time out (0.9.1)
 
@@ -1044,13 +885,9 @@ void loop() {
   displayWatchdog();
   Outside_Tick();     // outside temperature and the clock safety net
   Forecast_Tick();    // forecast, sun times and air quality
-  Energy_Tick();      // spot price and generation mix (only if those screens are on)
-  Fx_Tick();          // 0.9.6: exchange rates (only with that screen on)
-  Crypto_Tick();      // 0.9.7: cryptocurrencies (only with that screen on)
   StormWatch_Tick();  // newest radar frame near us (only when something wants it)
   PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);   // small poll for the alert / HA
-  PrintWatch_Tick(s_screen == SCREEN_PRINT_I);     // settings to the print task
-  NightMode_SetAlert(s_alertOn || s_pAlertOn);   // 0.9.2: may light a dark display
+  NightMode_SetAlert(s_alertOn);   // 0.9.2: may light a dark display
   NightMode_Tick();   // day/night brightness, display off at night
   Route_Tick();       // pending "where is it flying from/to" lookup
   Settings_Tick();    // debounced persist of UI state to NVS

@@ -46,6 +46,3 @@ void NightMode_Wake(uint32_t ms);
 // An alert has the screen. With Settings_DarkAlerts() it lights the display for
 // as long as the alert lasts; without, the display stays dark.
 void NightMode_SetAlert(bool on);
-// The print alert's "full brightness at night" (PRINT_NIGHT_FULL): the day
-// level while it is on. NightMode owns the backlight, so this goes through it.
-void NightMode_SetBoost(bool on);

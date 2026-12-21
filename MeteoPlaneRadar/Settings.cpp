@@ -47,30 +47,17 @@ static uint8_t  s_clockLay = CLOCK_LAYOUT_BASIC;
 static bool    s_metric = false;
 static uint8_t s_lang   = LANG_CZ;
 
-// Bit per data screen (bit 0 = clock ... bit 5 = generation mix). The default
-// leaves the two energy screens OFF, which is the same courtesy the forecast
-// screen got when it was new: an updated device looks exactly as it did, and
-// the new screens are found in the web UI rather than sprung on the user.
-//
-// It also means Energy_Tick() makes no requests at all on a device whose owner
-// never asked for them - the enabled bits are what that decision is read from.
-// 0.9.6: 16 bits - the low byte stays in "scrM", bit 8 and up in "scrM2".
-static uint16_t s_scrMask = (1 << SCREEN_CLOCK_I) | (1 << SCREEN_PLANES_I) |
-                            (1 << SCREEN_METEO_I) | (1 << SCREEN_FORECAST_I);
+// The data-screen bits in NVS keep their existing indices.
+static constexpr uint8_t DATA_SCREEN_MASK = (1u << SCREEN_SETTINGS_I) - 1;
+static uint8_t  s_scrMask = DATA_SCREEN_MASK;
+// Keep the stored Settings index stable across firmware versions.
+static constexpr uint8_t SETTINGS_STORAGE_INDEX = 6;
 static uint16_t s_autoRot = 0;
 static uint8_t  s_dotsHide = 0;               // 0.9.1: seconds, 0 = always shown
 static uint8_t s_radarSrc = RADAR_SRC_CHMU;
 static bool    s_mtLegend = true;
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
 
-// --- Energy ---
-static uint16_t s_priceFee = 0;     // CZK/MWh on top of the spot price
-static uint8_t  s_priceVat = 0;     // per cent, 0 = none
-static char     s_mixCC[4] = MIX_COUNTRY_DEFAULT;
-static char     s_fxHome[4] = "";     // 0.9.6: "" = automatic
-static char     s_fxList[FX_MAX * 4] = "";   // "EUR,USD,..." or "" = default
-static char     s_crList[CR_MAX * 5 + 1] = "";  // "BTC,ETH,..." or "" = default
-static char     s_cgKey[72] = "";               // CoinGecko Demo key, optional
 static uint8_t  s_routeSrc = ROUTE_SRC_LOL;     // 0.9.8: route source asked first
 
 // --- Clock appearance ---
@@ -134,29 +121,6 @@ static void putStr(const char* k, const char* v) {
   if (prefs.begin(NS, false)) { prefs.putString(k, v); prefs.end(); }
 }
 
-// --- 3D printer (0.9.0) ------------------------------------------------------
-static bool     s_prOn = false;
-static uint8_t  s_prType = PRINT_TYPE_PRUSA;
-static char     s_prHost[64] = "";
-static char     s_prUser[32] = "maker";        // PrusaLink's default user
-static char     s_prKey[64] = "";              // kept in NVS
-static char     s_prPass[64] = "";
-static bool     s_prExp = false;               // secrets go into the export/import
-static bool     s_prAFin = true, s_prAErr = true, s_prAPau = true;
-static uint8_t  s_prNight = PRINT_NIGHT_BLINK;
-static uint32_t s_prGen = 1;     // loop task only
-
-// Printable ASCII only, trimmed: these end up in an HTTP header or URL.
-static void copyClean(char* dst, size_t cap, const char* src) {
-  size_t n = 0;
-  if (src) {
-    while (*src == ' ') src++;
-    for (; *src && n + 1 < cap; src++)
-      if ((uint8_t)*src >= 0x21 && (uint8_t)*src <= 0x7E) dst[n++] = *src;
-  }
-  dst[n] = '\0';
-}
-
 void Settings_Begin() {
   bool migrateRotate = false;
   if (prefs.begin(NS, true)) {
@@ -183,8 +147,8 @@ void Settings_Begin() {
     s_metric = prefs.getBool("metric", false);
     s_lang   = prefs.getUChar("lang", LANG_CZ);
     if (s_lang >= LANG_N) s_lang = LANG_CZ;
-    s_scrMask = (uint16_t)(prefs.getUChar("scrM", (uint8_t)s_scrMask) |
-                           ((uint16_t)prefs.getUChar("scrM2", 0) << 8));
+    s_scrMask = prefs.getUChar("scrM", DATA_SCREEN_MASK) & DATA_SCREEN_MASK;
+    if (s_scrMask == 0) s_scrMask = DATA_SCREEN_MASK;
     // Cycling interval moved from minutes to seconds - see Settings.h. The old
     // key is converted exactly once, so an updated device keeps its setting.
     if (prefs.isKey("autoRS")) {
@@ -198,14 +162,6 @@ void Settings_Begin() {
     s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
     s_mtLegend = prefs.getBool("mtLeg", true);
     s_route    = prefs.getBool("route", true);
-    s_priceFee = prefs.getUShort("priceFee", 0);
-    s_priceVat = prefs.getUChar("priceVat", 0);
-    if (prefs.getString("mixCC", s_mixCC, sizeof(s_mixCC)) == 0)
-      strncpy(s_mixCC, MIX_COUNTRY_DEFAULT, sizeof(s_mixCC) - 1);
-    if (prefs.isKey("fxHome")) prefs.getString("fxHome", s_fxHome, sizeof(s_fxHome));
-    if (prefs.isKey("fxList")) prefs.getString("fxList", s_fxList, sizeof(s_fxList));
-    if (prefs.isKey("crList")) prefs.getString("crList", s_crList, sizeof(s_crList));
-    if (prefs.isKey("cgKey"))  prefs.getString("cgKey", s_cgKey, sizeof(s_cgKey));
     s_routeSrc = prefs.getUChar("rtSrc", ROUTE_SRC_LOL) == ROUTE_SRC_DB ? ROUTE_SRC_DB : ROUTE_SRC_LOL;
     s_secStyle = prefs.getUChar("secSt", SEC_STYLE_DOTS);
     s_clockCol = prefs.getUShort("clkC", 0xFFFF);
@@ -230,19 +186,6 @@ void Settings_Begin() {
     s_winW   = prefs.getUShort("winW", WINDOW_WIDTH_DEFAULT);
     s_winKm  = prefs.getUShort("winKm", WINDOW_KM_DEFAULT);
     s_haOn   = prefs.getBool("haOn", HA_DEFAULT_ON);
-    s_prOn   = prefs.getBool("prOn", false);
-    s_prType = prefs.getUChar("prType", PRINT_TYPE_PRUSA);
-    if (s_prType > PRINT_TYPE_KLIPPER) s_prType = PRINT_TYPE_PRUSA;
-    if (prefs.isKey("prHost")) prefs.getString("prHost", s_prHost, sizeof(s_prHost));
-    if (prefs.isKey("prUser")) prefs.getString("prUser", s_prUser, sizeof(s_prUser));
-    s_prExp  = prefs.getBool("prExp", false);
-    if (prefs.isKey("prKey"))  prefs.getString("prKey", s_prKey, sizeof(s_prKey));
-    if (prefs.isKey("prPass")) prefs.getString("prPass", s_prPass, sizeof(s_prPass));
-    s_prAFin = prefs.getBool("prAFin", true);
-    s_prAErr = prefs.getBool("prAErr", true);
-    s_prAPau = prefs.getBool("prAPau", true);
-    s_prNight = prefs.getUChar("prNight", PRINT_NIGHT_BLINK);
-    if (s_prNight > PRINT_NIGHT_CALM) s_prNight = PRINT_NIGHT_BLINK;
     s_altMin = prefs.getUShort("altLo", 0);
     s_altMax = prefs.getUShort("altHi", 60000);
     s_onlyCs = prefs.getBool("onlyCs", false);
@@ -250,7 +193,12 @@ void Settings_Begin() {
     prefs.getString("watch", s_watch, sizeof(s_watch));
     s_rngP   = prefs.getUChar("rngP", 1);
     s_rngM   = prefs.getUChar("rngM", 1);
-    s_scr    = prefs.getUChar("scr", SCREEN_PLANES_I);
+    const uint8_t storedScreen = prefs.getUChar("scr", SCREEN_PLANES_I);
+    if (storedScreen == SETTINGS_STORAGE_INDEX) {
+      s_scr = SCREEN_SETTINGS_I;
+    } else {
+      s_scr = storedScreen < SCREEN_SETTINGS_I ? storedScreen : SCREEN_N;
+    }
     s_top    = prefs.getUShort("topb", 0);
     prefs.getString("pw", s_pw, sizeof(s_pw));
     for (int i = 0; i < WIFI_SLOTS; i++) {
@@ -448,15 +396,13 @@ bool Settings_ScreenEnabled(uint8_t idx) {
 
 void Settings_SetScreenEnabled(uint8_t idx, bool on) {
   if (idx == SCREEN_SETTINGS_I || idx >= SCREEN_N) return;
-  uint16_t next = on ? (uint16_t)(s_scrMask | (1u << idx))
-                     : (uint16_t)(s_scrMask & ~(1u << idx));
+  const uint8_t next = on ? s_scrMask | (1u << idx) : s_scrMask & ~(1u << idx);
   // Never allow the last data screen to be turned off. With all of them gone
   // the device would boot into Settings and show nothing else - technically
   // recoverable, but it looks broken.
   if (next == 0) return;
   s_scrMask = next;
-  putU8("scrM", (uint8_t)(s_scrMask & 0xFF));
-  putU8("scrM2", (uint8_t)(s_scrMask >> 8));
+  putU8("scrM", s_scrMask);
 }
 
 uint16_t Settings_AutoRotateSec() { return s_autoRot; }
@@ -539,79 +485,6 @@ void     Settings_SetWindowKm(uint16_t km) {
 }
 
 // --- Home Assistant ---------------------------------------------------------
-// --- 3D printer (0.9.0) ------------------------------------------------------
-bool        Settings_PrintOn()   { return s_prOn; }
-void        Settings_SetPrintOn(bool on) { s_prOn = on; putBool("prOn", on); s_prGen++; }
-uint8_t     Settings_PrintType() { return s_prType; }
-void        Settings_SetPrintType(uint8_t t) {
-  if (t > PRINT_TYPE_KLIPPER) return;
-  s_prType = t; putU8("prType", t); s_prGen++;
-}
-const char* Settings_PrintHost() { return s_prHost; }
-void        Settings_SetPrintHost(const char* h) {
-  // A pasted "http://192.168.1.5/" is accepted and cut down to the host.
-  char tmp[64];
-  if (h && !strncmp(h, "http://", 7)) h += 7;
-  copyClean(tmp, sizeof(tmp), h);
-  char* slash = strchr(tmp, '/');
-  if (slash) *slash = '\0';
-  strcpy(s_prHost, tmp); putStr("prHost", s_prHost); s_prGen++;
-}
-const char* Settings_PrintUser() { return s_prUser; }
-void        Settings_SetPrintUser(const char* u) {
-  copyClean(s_prUser, sizeof(s_prUser), u); putStr("prUser", s_prUser); s_prGen++;
-}
-const char* Settings_PrintKey()  { return s_prKey; }
-const char* Settings_PrintPass() { return s_prPass; }
-// The secrets live in NVS like the rest, so they survive a restart. NVS is not
-// encrypted - whoever holds the board can read them. An empty one is removed
-// rather than stored as "".
-static void storeSecrets() {
-  if (!prefs.begin(NS, false)) return;
-  if (s_prKey[0])  prefs.putString("prKey", s_prKey);
-  else if (prefs.isKey("prKey"))  prefs.remove("prKey");
-  if (s_prPass[0]) prefs.putString("prPass", s_prPass);
-  else if (prefs.isKey("prPass")) prefs.remove("prPass");
-  prefs.end();
-}
-void Settings_SetPrintKey(const char* k) {
-  if (!k || !*k) return;
-  copyClean(s_prKey, sizeof(s_prKey), k); storeSecrets(); s_prGen++;
-}
-void Settings_SetPrintPass(const char* p) {
-  if (!p || !*p) return;
-  // A password may contain anything printable, spaces included.
-  size_t n = 0;
-  for (; p[n] && n + 1 < sizeof(s_prPass); n++) s_prPass[n] = p[n];
-  s_prPass[n] = '\0';
-  storeSecrets(); s_prGen++;
-}
-void Settings_ForgetPrintSecrets() {
-  memset(s_prKey, 0, sizeof(s_prKey));
-  memset(s_prPass, 0, sizeof(s_prPass));
-  storeSecrets(); s_prGen++;
-}
-bool Settings_PrintExport() { return s_prExp; }
-void Settings_SetPrintExport(bool on) {
-  if (on == s_prExp) return;
-  s_prExp = on; putBool("prExp", on);
-}
-bool Settings_PrintAlertFinish() { return s_prAFin; }
-bool Settings_PrintAlertError()  { return s_prAErr; }
-bool Settings_PrintAlertPause()  { return s_prAPau; }
-void Settings_SetPrintAlerts(bool f, bool e, bool p) {
-  s_prAFin = f; s_prAErr = e; s_prAPau = p;
-  if (prefs.begin(NS, false)) {
-    prefs.putBool("prAFin", f); prefs.putBool("prAErr", e); prefs.putBool("prAPau", p); prefs.end();
-  }
-}
-uint8_t Settings_PrintNight() { return s_prNight; }
-void    Settings_SetPrintNight(uint8_t m) {
-  if (m > PRINT_NIGHT_CALM) return;
-  s_prNight = m; putU8("prNight", m);
-}
-uint32_t Settings_PrintGen() { return s_prGen; }
-
 bool Settings_HaEnabled() { return s_haOn; }
 void Settings_SetHaEnabled(bool on) { s_haOn = on; putBool("haOn", on); }
 
@@ -620,127 +493,6 @@ void Settings_SetMeteoLegend(bool on) { s_mtLegend = on; putBool("mtLeg", on); }
 bool Settings_ShowRoute() { return s_route; }
 void Settings_SetShowRoute(bool on) { if (on != s_route) { s_route = on; putBool("route", on); } }
 
-// --- Energy -----------------------------------------------------------------
-uint16_t Settings_PriceFee() { return s_priceFee; }
-void     Settings_SetPriceFee(uint16_t czkPerMwh) {
-  // A surcharge larger than the highest spot price ever recorded is a typo -
-  // almost always CZK/kWh typed into a CZK/MWh field. Clamping keeps it from
-  // turning the whole ring one colour without silently discarding the value.
-  if (czkPerMwh > 20000) czkPerMwh = 20000;
-  s_priceFee = czkPerMwh;
-  putU16("priceFee", czkPerMwh);
-}
-uint8_t Settings_PriceVat() { return s_priceVat; }
-void    Settings_SetPriceVat(uint8_t pct) {
-  if (pct > 100) pct = 100;
-  s_priceVat = pct;
-  putU8("priceVat", pct);
-}
-
-const char* Settings_MixCountry() { return s_mixCC; }
-void Settings_SetMixCountry(const char* code) {
-  // Exactly two letters, lower cased. Anything else is refused rather than
-  // stored: a bad code would turn into a 404 every fifteen minutes and the
-  // screen would look broken with no clue why.
-  if (!code) return;
-  char c[4] = {0};
-  int n = 0;
-  for (const char* p = code; *p && n < 2; p++) {
-    if (*p >= 'A' && *p <= 'Z')      c[n++] = (char)(*p - 'A' + 'a');
-    else if (*p >= 'a' && *p <= 'z') c[n++] = *p;
-    else return;
-  }
-  if (n != 2) return;
-  strncpy(s_mixCC, c, sizeof(s_mixCC) - 1);
-  s_mixCC[sizeof(s_mixCC) - 1] = '\0';
-  putStr("mixCC", s_mixCC);
-}
-
-// --- Exchange rates (0.9.6) -------------------------------------------------
-// Is code (three letters, any case) one of the space-separated list? Writes the
-// upper-case form to out.
-static bool fxKnown(const char* list, const char* code, char out[4]) {
-  if (!code) return false;
-  char c[4] = {0};
-  for (int i = 0; i < 3; i++) {
-    char ch = code[i];
-    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-    if (ch < 'A' || ch > 'Z') return false;
-    c[i] = ch;
-  }
-  if (code[3] != '\0') return false;
-  for (const char* p = list; *p; p += (p[3] ? 4 : 3)) {
-    if (!strncmp(p, c, 3)) { memcpy(out, c, 4); return true; }
-    if (!p[3]) break;
-  }
-  return false;
-}
-
-void Settings_SetFxHome(const char* code) {
-  char c[4];
-  if (code && fxKnown(FX_HOMES, code, c)) strcpy(s_fxHome, c);
-  else s_fxHome[0] = '\0';
-  putStr("fxHome", s_fxHome);
-}
-
-// What "automatic" means right now - also sent to the web page, which shows it
-// next to the "Automatic" choice.
-static const char* fxHomeAuto() {
-  if (s_lang == LANG_CZ) return "CZK";
-  if (s_lang == LANG_SK) return "EUR";
-  // English: whatever the country of the mix pays with, if the sources know it.
-  static const struct { const char cc[3]; const char cur[4]; } M[] = {
-    {"cz", "CZK"}, {"pl", "PLN"}, {"hu", "HUF"}, {"ch", "CHF"}, {"uk", "GBP"},
-    {"dk", "DKK"}, {"se", "SEK"}, {"no", "NOK"}, {"ro", "RON"} };
-  for (const auto& m : M) if (!strcmp(m.cc, s_mixCC)) return m.cur;
-  return "EUR";
-}
-
-const char* Settings_FxHomeEff() { return s_fxHome[0] ? s_fxHome : fxHomeAuto(); }
-
-void Settings_SetFxList(const char* csv) {
-  char out[sizeof(s_fxList)] = "";
-  int n = 0;
-  if (csv) {
-    const char* p = csv;
-    while (*p && n < FX_MAX) {
-      while (*p == ',' || *p == ' ') p++;
-      char tok[8] = {0}; int k = 0;
-      while (*p && *p != ',' && *p != ' ') { if (k < 7) tok[k++] = *p; p++; }
-      char c[4];
-      if (k && fxKnown(FX_CODES, tok, c) && !strstr(out, c)) {
-        if (n) strcat(out, ",");
-        strcat(out, c);
-        n++;
-      }
-    }
-  }
-  strcpy(s_fxList, out);
-  putStr("fxList", s_fxList);
-}
-
-int Settings_FxCodesEff(char out[][4], int max) {
-  const char* home = Settings_FxHomeEff();
-  const char* src = s_fxList;
-  // Defaults (an empty stored list): the currencies people in that country
-  // actually look up - the second pass below.
-  int n = 0;
-  for (int pass = 0; pass < 2 && n == 0; pass++) {
-    // Second pass: the stored list held nothing but the home currency (it was
-    // "EUR" and the home currency became EUR) - the defaults, not a blank screen.
-    if (pass == 1) src = !strcmp(home, "CZK") ? "EUR,USD,GBP,PLN"
-                       : !strcmp(home, "EUR") ? "USD,GBP,CHF,CZK" : "EUR,USD,GBP,CHF";
-    for (const char* p = src; *p && n < max; ) {
-      if (strlen(p) < 3) break;
-      char c[4] = { p[0], p[1], p[2], 0 };
-      if (strcmp(c, home)) { memcpy(out[n], c, 4); n++; }
-      p += 3;
-      if (*p == ',') p++;
-    }
-  }
-  return n;
-}
-
 // --- Flight route source (0.9.8) ---------------------------------------------
 uint8_t Settings_RouteSrc() { return s_routeSrc; }
 void Settings_SetRouteSrc(uint8_t src) {
@@ -748,74 +500,6 @@ void Settings_SetRouteSrc(uint8_t src) {
   if (src == s_routeSrc) return;           // NVS is written only on a change
   s_routeSrc = src;
   putU8("rtSrc", s_routeSrc);
-}
-
-// --- Cryptocurrencies (0.9.7) -----------------------------------------------
-static const struct { const char* sym; const char* id; } CR_IDS[] = {
-  {"BTC", "bitcoin"},  {"ETH", "ethereum"}, {"SOL", "solana"},   {"XRP", "ripple"},
-  {"BNB", "binancecoin"}, {"ADA", "cardano"}, {"DOGE", "dogecoin"}, {"TRX", "tron"},
-  {"LTC", "litecoin"}, {"DOT", "polkadot"}, {"LINK", "chainlink"}, {"USDT", "tether"} };
-
-const char* Settings_CryptoId(const char* sym) {
-  for (const auto& c : CR_IDS) if (!strcmp(c.sym, sym)) return c.id;
-  return nullptr;
-}
-
-void Settings_SetCryptoList(const char* csv) {
-  char out[sizeof(s_crList)] = "";
-  int n = 0;
-  for (const char* p = csv ? csv : ""; *p && n < CR_MAX; ) {
-    while (*p == ',' || *p == ' ') p++;
-    char tok[8] = {0}; int k = 0;
-    while (*p && *p != ',' && *p != ' ') {
-      char ch = *p++;
-      if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
-      if (k < 7) tok[k++] = ch;
-    }
-    if (!k || !Settings_CryptoId(tok)) continue;
-    // Whole-token duplicate check ("ETH" must not match inside "ETHX").
-    bool dup = false;
-    for (const char* q = out; *q && !dup; ) {
-      const char* e = strchr(q, ',');
-      const size_t l = e ? (size_t)(e - q) : strlen(q);
-      if (l == strlen(tok) && !strncmp(q, tok, l)) dup = true;
-      q = e ? e + 1 : q + l;
-    }
-    if (dup) continue;
-    if (n) strcat(out, ",");
-    strcat(out, tok);
-    n++;
-  }
-  strcpy(s_crList, out);
-  putStr("crList", s_crList);
-}
-
-int Settings_CryptoCodesEff(char out[][6], int max) {
-  const char* src = s_crList[0] ? s_crList : "BTC,ETH,SOL,XRP";
-  int n = 0;
-  for (const char* p = src; *p && n < max; ) {
-    const char* e = strchr(p, ',');
-    const size_t l = e ? (size_t)(e - p) : strlen(p);
-    if (l >= 2 && l <= 5) { memcpy(out[n], p, l); out[n][l] = '\0'; n++; }
-    if (!e) break;
-    p = e + 1;
-  }
-  return n;
-}
-
-const char* Settings_CgKey() { return s_cgKey; }
-void Settings_SetCgKey(const char* key) {
-  // Letters, digits, '-' and '_' only - it goes into a URL as it is.
-  char k[sizeof(s_cgKey)] = "";
-  size_t n = 0;
-  for (const char* p = key ? key : ""; *p && n < sizeof(k) - 1; p++) {
-    const char c = *p;
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
-      k[n++] = c;
-  }
-  k[n] = '\0';
-  strcpy(s_cgKey, k);
-  putStr("cgKey", s_cgKey);
 }
 
 // --- Clock appearance -------------------------------------------------------
@@ -941,39 +625,6 @@ void Settings_ToJson(JsonObject o) {
   o["radarSrc"] = s_radarSrc;
   o["meteoLegend"] = s_mtLegend;
   o["showRoute"]   = s_route;
-  o["priceFee"] = s_priceFee;
-  o["priceVat"] = s_priceVat;
-  o["mixCountry"] = s_mixCC;
-  o["fxHome"] = s_fxHome;                 // 0.9.6: "" = automatic
-  o["fxHomeAuto"] = fxHomeAuto();         // what "automatic" is right now
-  {
-    JsonArray fl = o["fxList"].to<JsonArray>();   // stored, empty = default
-    char c[FX_MAX][4];
-    if (s_fxList[0]) {
-      for (const char* p = s_fxList; strlen(p) >= 3; ) {
-        char t[4] = { p[0], p[1], p[2], 0 }; fl.add(t); p += 3; if (*p == ',') p++; else break;
-      }
-    }
-    JsonArray fe = o["fxListEff"].to<JsonArray>(); // what the screen shows
-    const int n = Settings_FxCodesEff(c, FX_MAX);
-    for (int i = 0; i < n; i++) fe.add(c[i]);
-  }
-  {
-    // 0.9.7: cryptocurrencies - stored list, what is shown, whether a key is set.
-    JsonArray cl = o["crList"].to<JsonArray>();
-    for (const char* p = s_crList; *p; ) {
-      const char* e = strchr(p, ',');
-      const size_t l = e ? (size_t)(e - p) : strlen(p);
-      char t[8] = {0}; memcpy(t, p, l < 7 ? l : 7); cl.add(t);
-      if (!e) break;
-      p = e + 1;
-    }
-    char c[CR_MAX][6];
-    JsonArray ce = o["crListEff"].to<JsonArray>();
-    const int n = Settings_CryptoCodesEff(c, CR_MAX);
-    for (int i = 0; i < n; i++) ce.add(c[i]);
-    o["cgHasKey"] = s_cgKey[0] != '\0';
-  }
   o["autoRotate"] = s_autoRot;   // seconds
   o["dotsHide"]   = s_dotsHide;  // seconds, 0 = always shown
   o["topBearing"] = s_top;
@@ -998,18 +649,6 @@ void Settings_ToJson(JsonObject o) {
   o["windowWidth"] = s_winW;
   o["windowKm"]    = s_winKm;
   o["haEnabled"]   = s_haOn;
-  // Printer: everything but the secrets, of which only "is one set" leaves.
-  o["printOn"]       = s_prOn;
-  o["printType"]     = s_prType;
-  o["printHost"]     = s_prHost;
-  o["printUser"]     = s_prUser;
-  o["printExport"]   = s_prExp;
-  o["printHasKey"]   = s_prKey[0] != '\0';
-  o["printHasPass"]  = s_prPass[0] != '\0';
-  o["printAlertFinish"] = s_prAFin;
-  o["printAlertError"]  = s_prAErr;
-  o["printAlertPause"]  = s_prAPau;
-  o["printNight"]    = s_prNight;
   o["altMin"] = s_altMin;
   o["altMax"] = s_altMax;
   o["onlyCallsign"] = s_onlyCs;
@@ -1021,11 +660,6 @@ void Settings_ToJson(JsonObject o) {
   scr["planes"]   = Settings_ScreenEnabled(SCREEN_PLANES_I);
   scr["meteo"]    = Settings_ScreenEnabled(SCREEN_METEO_I);
   scr["forecast"] = Settings_ScreenEnabled(SCREEN_FORECAST_I);
-  scr["price"]    = Settings_ScreenEnabled(SCREEN_PRICE_I);
-  scr["mix"]      = Settings_ScreenEnabled(SCREEN_MIX_I);
-  scr["print"]    = Settings_ScreenEnabled(SCREEN_PRINT_I);
-  scr["fx"]       = Settings_ScreenEnabled(SCREEN_FX_I);
-  scr["crypto"]   = Settings_ScreenEnabled(SCREEN_CRYPTO_I);
 }
 
 bool Settings_FromJson(JsonObjectConst in) {
@@ -1062,40 +696,6 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
-  setIf("priceFee",     [](JsonVariantConst v){ Settings_SetPriceFee(v.as<uint16_t>()); });
-  setIf("priceVat",     [](JsonVariantConst v){ Settings_SetPriceVat(v.as<uint8_t>()); });
-  setIf("mixCountry",   [](JsonVariantConst v){ Settings_SetMixCountry(v.as<const char*>()); });
-  setIf("fxHome",       [](JsonVariantConst v){ Settings_SetFxHome(v.as<const char*>()); });
-  setIf("cgKey",        [](JsonVariantConst v){ Settings_SetCgKey(v | ""); });
-  setIf("crList",       [](JsonVariantConst v){
-    if (v.is<JsonArrayConst>()) {
-      char csv[64] = "";
-      for (JsonVariantConst e : v.as<JsonArrayConst>()) {
-        const char* c = e | "";
-        if (strlen(csv) + strlen(c) + 2 >= sizeof(csv)) break;
-        if (csv[0]) strcat(csv, ",");
-        strcat(csv, c);
-      }
-      Settings_SetCryptoList(csv);
-    } else {
-      Settings_SetCryptoList(v | "");
-    }
-  });
-  setIf("fxList",       [](JsonVariantConst v){
-    // An array of codes (the page, an export) or a comma-separated string.
-    if (v.is<JsonArrayConst>()) {
-      char csv[64] = "";
-      for (JsonVariantConst e : v.as<JsonArrayConst>()) {
-        const char* c = e | "";
-        if (strlen(csv) + strlen(c) + 2 >= sizeof(csv)) break;
-        if (csv[0]) strcat(csv, ",");
-        strcat(csv, c);
-      }
-      Settings_SetFxList(csv);
-    } else {
-      Settings_SetFxList(v | "");
-    }
-  });
   setIf("autoRotate",   [](JsonVariantConst v){ Settings_SetAutoRotateSec(v.as<uint16_t>()); });
   setIf("dotsHide",     [](JsonVariantConst v){ Settings_SetDotsHideSec(v.as<uint8_t>()); });
   setIf("topBearing",   [](JsonVariantConst v){ Settings_SetTopBearing(v.as<uint16_t>()); });
@@ -1117,20 +717,6 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("windowWidth",  [](JsonVariantConst v){ Settings_SetWindowWidth(v.as<uint16_t>()); });
   setIf("windowKm",     [](JsonVariantConst v){ Settings_SetWindowKm(v.as<uint16_t>()); });
   setIf("haEnabled",    [](JsonVariantConst v){ Settings_SetHaEnabled(v.as<bool>()); });
-  // Printer. The secrets ("printKey", "printPass") are NOT taken here - the
-  // config POST handler and the import (only with printExport) apply them.
-  // "printHasKey"/"printHasPass" from an export are ignored.
-  setIf("printOn",      [](JsonVariantConst v){ Settings_SetPrintOn(v.as<bool>()); });
-  setIf("printType",    [](JsonVariantConst v){ Settings_SetPrintType(v.as<uint8_t>()); });
-  setIf("printHost",    [](JsonVariantConst v){ Settings_SetPrintHost(v.as<const char*>()); });
-  setIf("printUser",    [](JsonVariantConst v){ Settings_SetPrintUser(v.as<const char*>()); });
-  setIf("printExport",  [](JsonVariantConst v){ Settings_SetPrintExport(v.as<bool>()); });
-  setIf("printNight",   [](JsonVariantConst v){ Settings_SetPrintNight(v.as<uint8_t>()); });
-  if (!in["printAlertFinish"].isNull() || !in["printAlertError"].isNull() || !in["printAlertPause"].isNull()) {
-    Settings_SetPrintAlerts(in["printAlertFinish"] | s_prAFin, in["printAlertError"] | s_prAErr,
-                            in["printAlertPause"] | s_prAPau);
-    changed = true;
-  }
 
   // Altitude bands go in as a set of three, for the same reason the filter
   // range goes in as a pair: applied one at a time they would pass through an
@@ -1165,11 +751,6 @@ bool Settings_FromJson(JsonObjectConst in) {
       { "planes",   SCREEN_PLANES_I },
       { "meteo",    SCREEN_METEO_I },
       { "forecast", SCREEN_FORECAST_I },
-      { "price",    SCREEN_PRICE_I },
-      { "mix",      SCREEN_MIX_I },
-      { "print",    SCREEN_PRINT_I },
-      { "fx",       SCREEN_FX_I },
-      { "crypto",   SCREEN_CRYPTO_I },
     };
     for (auto& m : M) {
       JsonVariantConst v = scr[m.key];
@@ -1186,7 +767,9 @@ void Settings_Tick() {
   if (prefs.begin(NS, false)) {
     prefs.putUChar("rngP", s_rngP);
     prefs.putUChar("rngM", s_rngM);
-    prefs.putUChar("scr",  s_scr);
+    if (s_scr < SCREEN_N) {
+      prefs.putUChar("scr", s_scr == SCREEN_SETTINGS_I ? SETTINGS_STORAGE_INDEX : s_scr);
+    }
     prefs.putUShort("topb", s_top);
     prefs.putUChar("bl",   s_briDay);
     prefs.putUChar("blN",  s_briNight);
@@ -1203,12 +786,8 @@ void Settings_ClearAll() {
   s_darkOn = false; s_darkFrom = 23 * 60; s_darkTo = 6 * 60; s_darkAlerts = true;
   s_nameDay = true; s_clockLay = CLOCK_LAYOUT_BASIC;
   s_metric = false; s_lang = LANG_CZ; Lang_Set(s_lang);
-  s_scrMask = (1 << SCREEN_CLOCK_I) | (1 << SCREEN_PLANES_I) |
-              (1 << SCREEN_METEO_I) | (1 << SCREEN_FORECAST_I);
+  s_scrMask = DATA_SCREEN_MASK;
   s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
-  s_priceFee = 0; s_priceVat = 0;
-  strncpy(s_mixCC, MIX_COUNTRY_DEFAULT, sizeof(s_mixCC) - 1);
-  s_fxHome[0] = '\0'; s_fxList[0] = '\0'; s_crList[0] = '\0'; s_cgKey[0] = '\0';
   s_routeSrc = ROUTE_SRC_LOL;
   s_secStyle = SEC_STYLE_DOTS; s_clockCol = 0xFFFF; s_secCol = 0x05FF;
   s_clkFont = CLOCK_FONT_DEFAULT;
@@ -1219,9 +798,6 @@ void Settings_ClearAll() {
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;
   s_winOn = false; s_winW = WINDOW_WIDTH_DEFAULT; s_winKm = WINDOW_KM_DEFAULT;
   s_haOn = HA_DEFAULT_ON;
-  s_prOn = false; s_prType = PRINT_TYPE_PRUSA; s_prHost[0] = '\0'; strcpy(s_prUser, "maker");
-  memset(s_prKey, 0, sizeof(s_prKey)); memset(s_prPass, 0, sizeof(s_prPass)); s_prExp = false;
-  s_prAFin = s_prAErr = s_prAPau = true; s_prNight = PRINT_NIGHT_BLINK; s_prGen++;
   s_altMin = 0; s_altMax = 60000; s_onlyCs = false; s_sqAlert = true; s_watch[0] = '\0';
   s_rngP = 1; s_rngM = 1; s_scr = SCREEN_PLANES_I; s_top = 0;
   s_pw[0] = '\0';
