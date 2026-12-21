@@ -26,6 +26,7 @@
 //
 //  Controls:
 //    - swipe left/right             = change the range (radar screens)
+//    - swipe up/down                = switch aircraft feeds (aircraft radar)
 //    - short tap                    = aircraft detail / day-night toggle
 //    - long press LEFT half         = previous screen
 //    - long press RIGHT half        = next screen
@@ -121,7 +122,8 @@ Arduino_GFX* gfx = nullptr;
 //
 //  The action still waits for the fetch to end, but fires the instant it does.
 // =============================================================================
-enum PendKind : uint8_t { PEND_NONE = 0, PEND_SWIPE, PEND_LONG, PEND_TAP };
+static int s_screen = SCREEN_PLANES_I;
+enum PendKind : uint8_t { PEND_NONE = 0, PEND_SWIPE, PEND_PLANE_SOURCE, PEND_LONG, PEND_TAP };
 static PendKind s_pendKind = PEND_NONE;
 static int      s_pendA = 0, s_pendB = 0;
 
@@ -187,11 +189,14 @@ static void touchPump() {
   const int dy = s_lastY - s_startY;
   const unsigned long dur = s_lastSeenMs - s_startMs;
   const bool smallMove = (abs(dx) < 60 && abs(dy) < 60);
+  const bool sourceSwipe = s_screen == SCREEN_PLANES_I && dur <= 700 &&
+                           abs(dy) >= 70 && abs(dx) <= 90 && abs(dy) > abs(dx);
+  const bool rangeSwipe = abs(dx) >= 70 && abs(dy) <= 90 && dur <= 700;
 
 #if TOUCH_DEBUG
   Serial.printf("TOUCH: start=(%d,%d) end=(%d,%d) dx=%d dy=%d %lums -> %s\n",
                 s_startX, s_startY, s_lastX, s_lastY, dx, dy, (unsigned long)dur,
-                (abs(dx) >= 70 && abs(dy) <= 90 && dur <= 700) ? "swipe"
+                sourceSwipe ? "source swipe" : rangeSwipe ? "range swipe"
                   : (smallMove && dur >= 500) ? "long press"
                   : (smallMove) ? "tap" : "ignored");
 #endif
@@ -199,7 +204,9 @@ static void touchPump() {
   // The most recent gesture wins. If one is still queued behind a long download
   // the user has changed their mind since, and acting on the stale one would be
   // the wrong answer arriving late.
-  if (abs(dx) >= 70 && abs(dy) <= 90 && dur <= 700) {
+  if (sourceSwipe) {
+    s_pendKind = PEND_PLANE_SOURCE;
+  } else if (rangeSwipe) {
     s_pendKind = PEND_SWIPE;
     s_pendA = (dx < 0) ? +1 : -1;
   } else if (smallMove && dur >= 500) {
@@ -248,7 +255,6 @@ static void checkBootReset() {
 //  actually do. Settings can never be switched off, or a device with everything
 //  else disabled would have no way back to the web UI.
 // =============================================================================
-static int s_screen = SCREEN_PLANES_I;
 
 // Step in display order, wrapping at either end.
 static int orderStep(int idx, int dir) {
@@ -458,6 +464,7 @@ static void dispatchTouch() {
   const PendKind kind = s_pendKind;
   const int a = s_pendA, b = s_pendB;
   s_pendKind = PEND_NONE;
+  if (kind == PEND_PLANE_SOURCE && s_screen != SCREEN_PLANES_I) return;
 
   // 0.9.2: the display is switched off for the night. The touch only lights it
   // - it must not also switch a screen or select an aircraft in the dark - and
@@ -475,11 +482,15 @@ static void dispatchTouch() {
   }
 
   switch (kind) {
+    case PEND_PLANE_SOURCE:
     case PEND_SWIPE:
-      // With the detail open a swipe just closes it, so you cannot accidentally
-      // re-scale the map behind the panel.
-      if (activeModalOpen()) { ScreenPlanes_CloseDetail(); drawActive(); }
-      else                   { activeChangeRange(a); drawActive(); }
+      // A swipe closes an open detail before a later swipe can change the map.
+      if (activeModalOpen()) ScreenPlanes_CloseDetail();
+      else if (kind == PEND_PLANE_SOURCE) {
+        ADSB_ToggleSource();
+        ScreenPlanes_SourceChanged();
+      } else activeChangeRange(a);
+      drawActive();
       s_touchPauseUntil = millis() + autoRotatePauseMs();
       break;
     case PEND_LONG:
@@ -625,6 +636,7 @@ void setup() {
   Serial.printf("Free heap: %u B\n", (unsigned)ESP.getFreeHeap());
 
   Settings_Begin();
+  ADSB_ApplySettings();
   CHMU_SetMasked(Settings_RadarSource() == RADAR_SRC_CHMU_MASKED);
   TimeZone_Begin();      // compiled-in default; the forecast may correct it
   Layout_SelfTest();         // no-op unless LAYOUT_DEBUG is on
@@ -839,6 +851,11 @@ void loop() {
 
   WiFi_Loop();
   WebConfig_Loop();
+  if (ADSB_ApplySettings()) {
+    alertTakenOver();
+    ScreenPlanes_SourceChanged();
+    if (s_screen == SCREEN_PLANES_I) drawActive();
+  }
 
   // The user asked to forget the network from the settings screen.
   if (ScreenSettings_WantsWifiReset()) {

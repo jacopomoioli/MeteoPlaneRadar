@@ -120,6 +120,10 @@ uint16_t Settings_StormKm();
 void     Settings_SetStormKm(uint16_t km);
 
 // --- Aircraft nearby (0.8.0) ------------------------------------------------
+PlaneSource Settings_DefaultPlaneSource();
+const char* Settings_Tar1090Url();
+bool Settings_ValidTar1090Url(const char* url);  // empty clears the endpoint
+
 // With PlaneAlert on, the aircraft screen is left out of the cycling and jumps
 // in for PlaneAlertSec seconds whenever an aircraft comes within PlaneAlertKm -
 // or flies through the window view, which takes priority even when further.

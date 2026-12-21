@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Screen 1: aircraft radar (adsb.fi) + aircraft detail.
+//  Screen 1: aircraft radar + aircraft detail.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -58,7 +58,6 @@ static unsigned long basePeriodMs() {
 
 static unsigned long s_nextFetch = 0;
 static bool  s_dataOk = false;
-static String s_status = "...";
 static uint8_t s_drawnPlaneMap = 0;
 static bool s_drawnPhoto = false;
 static bool s_drawnExpandedPhoto = false;
@@ -304,10 +303,7 @@ static bool photoNeedsRedraw() {
 
 bool ScreenPlanes_Tick() {
   if (Settings_PlaneMapFlags() != s_drawnPlaneMap) return true;
-  if (WiFi.status() != WL_CONNECTED) {
-    s_status = T(S_WIFI_WAIT);
-    return photoNeedsRedraw();
-  }
+  if (WiFi.status() != WL_CONNECTED) return photoNeedsRedraw();
   PlanePhoto_Tick();
 
   // Odpoved na trasu prijde nezavisle na stahovani letadel, obvykle do vteriny
@@ -330,9 +326,7 @@ bool ScreenPlanes_Tick() {
   // rest is a signed difference so the millis() wrap after 49.7 days does not
   // stop the downloads for weeks (0.9.2).
   if (s_nextFetch == 0 || (long)(millis() - s_nextFetch) >= 0) {
-    s_status = T(S_DOWNLOADING);
     s_dataOk = ADSB_Fetch(Settings_Lat(), Settings_Lon(), currentRange());
-    s_status = s_dataOk ? T(S_OK) : T(S_ERROR);
     // Normal cadence depends on range; after a failure back off to double the
     // interval rather than hammering the API at the normal rate.
     unsigned long period = basePeriodMs();
@@ -419,6 +413,12 @@ void ScreenPlanes_ChangeRange(int dir) {
   s_rangeIdx = (s_rangeIdx + dir + RANGE_COUNT) % RANGE_COUNT;
   Settings_SetPlaneRange(s_rangeIdx);   // remember across restarts (debounced)
   Serial.printf("ADSB range: %.0f km\n", currentRange());
+  s_nextFetch = 0;
+}
+
+void ScreenPlanes_SourceChanged() {
+  if (ScreenPlanes_DetailOpen()) selectNone("aircraft source changed");
+  s_dataOk = false;
   s_nextFetch = 0;
 }
 
@@ -578,7 +578,7 @@ void ScreenPlanes_Draw() {
   // fraction of the base silhouette size. 1.0 = the icons as drawn before the
   // slider existed.
   const float iconScale = Settings_PlaneIconScalePct() / 100.0f;
-  // 0.8.4: when adsb.fi has not answered for a while, the last aircraft are
+  // When the feed has not answered for a while, the last aircraft are
   // shown grey, and after ADSB_HIDE_MS not at all - see Config.h.
   const bool stale = ADSB_DataStale();
   if (ADSB_DataHidden()) n = 0;
@@ -726,29 +726,18 @@ void ScreenPlanes_Draw() {
     int tw = Layout_TextW(sub, 2);
     gfx->fillRect(LCD_WIDTH / 2 - tw / 2 - 6, LY_SUB - 4, tw + 12, 20, C_RED);
     UI_TextCentered(sub, LY_SUB - 1, C_WHITE, 2);
-  } else if (WiFi.status() == WL_CONNECTED && stale && ADSB_DataAgeMs() != 0xFFFFFFFFUL) {
-    // How old the grey aircraft are, and how long until the next attempt.
-    const unsigned long ageMin = ADSB_DataAgeMs() / 60000UL;
-    const unsigned long pause = ADSB_PauseLeftMs() / 1000UL;
-    if (ADSB_DataHidden()) snprintf(sub, sizeof(sub), "%s", T(S_NO_PLANE_DATA));
-    else                   snprintf(sub, sizeof(sub), "%s: %lu %s", T(S_OLD_PLANES), ageMin ? ageMin : 1, T(S_MIN));
-    if (pause) {
-      const size_t l = strlen(sub);
-      snprintf(sub + l, sizeof(sub) - l, " (%s %lu s)", T(S_PAUSE), pause);
-    }
-    UI_TextCentered(sub, LY_SUB, C_YELLOW, 1);
-  } else if (WiFi.status() != WL_CONNECTED || !s_dataOk) {
-    UI_TextCentered(s_status.c_str(), LY_SUB, C_YELLOW, 1);
-  } else if (alertMarkSeen && !ScreenPlanes_DetailOpen()) {
+  } else if (alertMarkSeen && !ScreenPlanes_DetailOpen() && !stale && s_dataOk &&
+             WiFi.status() == WL_CONNECTED) {
     // 0.9.8: why the screen came up, where the detail panel would have said it.
     snprintf(sub, sizeof(sub), "%s  %.1f km",
              s_alertWindow ? "in the window"
                            : "nearby", alertMarkKm);
     UI_TextCentered(sub, LY_SUB, C_CYAN, 1);
   } else {
-    snprintf(sub, sizeof(sub), "%s: %d%s", T(S_AIRCRAFT), shown,
+    snprintf(sub, sizeof(sub), "%s: %d Aircrafts%s", ADSB_SourceName(), shown,
              watchedSeen ? " *" : "");
-    UI_TextCentered(sub, LY_SUB, watchedSeen ? C_GREEN : C_CYAN, 1);
+    const bool feedOk = s_dataOk && !stale && WiFi.status() == WL_CONNECTED;
+    UI_TextCentered(sub, LY_SUB, !feedOk ? C_YELLOW : watchedSeen ? C_GREEN : C_CYAN, 1);
   }
 
   // --- Altitude legend ---

@@ -20,6 +20,7 @@ bool ScreenPlanes_HandlePhotoTap(int x, int y);  // true if the photo used the t
 
 // Swipe - change the range (dir = +1 / -1).
 void ScreenPlanes_ChangeRange(int dir);
+void ScreenPlanes_SourceChanged();   // discard detail and schedule a fetch
 
 // The current range as text ("25 km"), for the web UI.
 void ScreenPlanes_RangeText(char* out, size_t cap);

@@ -48,6 +48,9 @@ struct Aircraft {
 };
 
 void   ADSB_SetPollFn(void (*fn)());
+const char* ADSB_SourceName();
+void   ADSB_ToggleSource();
+bool   ADSB_ApplySettings();  // true when the active feed changed
 
 // Fetch aircraft within radiusKm of the location. Returns true on success.
 bool   ADSB_Fetch(double lat, double lon, float radiusKm);

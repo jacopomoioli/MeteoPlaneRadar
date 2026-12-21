@@ -39,7 +39,7 @@ nav.tabs button.on{background:var(--acc);color:#08202a;border-color:var(--acc);f
 .card h2{font-size:15px;margin:0 0 10px;color:var(--acc)}
 .row{display:flex;align-items:center;gap:10px;margin:8px 0;flex-wrap:wrap}
 .row label{flex:1 1 200px;min-width:150px}
-input[type=text],input[type=password],input[type=number],select{background:#0e1218;color:var(--fg);
+input[type=text],input[type=password],input[type=number],input[type=url],select{background:#0e1218;color:var(--fg);
  border:1px solid var(--line);border-radius:6px;padding:8px 9px;min-width:110px;font-size:15px}
 input[type=time]{background:#0e1218;color:var(--fg);border:1px solid var(--line);border-radius:6px;
  padding:7px 8px;font-size:15px;color-scheme:dark}
@@ -313,6 +313,20 @@ td:first-child{color:var(--mut);width:50%}
 
 <!-- ================= AIRCRAFT ================= -->
 <section id="tPlanes" class="tab hide">
+  <div class="card">
+    <h2>Aircraft source</h2>
+    <div class="row"><label for="planeSource">Default source</label>
+      <select id="planeSource">
+        <option value="0">adsb.fi</option>
+        <option value="1">tar1090</option>
+      </select>
+    </div>
+    <div class="row"><label for="tar1090Url">tar1090 endpoint</label>
+      <input type="url" id="tar1090Url" maxlength="255" spellcheck="false"
+             placeholder="http://192.168.1.10/tar1090/data/aircraft.json">
+    </div>
+    <p class="hint">Enter the full aircraft.json URL. Swipe up or down on the aircraft radar to switch sources until the device restarts.</p>
+  </div>
   <div class="card">
     <h2 data-copy="planes">Aircraft</h2>
     <div class="row"><label data-copy="altMin">Minimum altitude</label><input type="number" id="altMin" min="0" max="60000"></div>
@@ -911,6 +925,8 @@ const AUTO = [
  ["stormOnly","change","stormOnly",e=>e.checked],
  ["stormDbz","change","stormDbz",e=>+e.value],
  ["stormKm","change","stormKm",e=>+e.value],
+ ["planeSource","change","planeSource",e=>+e.value],
+ ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
  ["planeAlert","change","planeAlert",e=>e.checked],
  ["planeAlertKm","change","planeAlertKm",e=>+e.value],
  ["planeAlertSec","change","planeAlertSec",e=>+e.value],
@@ -1017,6 +1033,7 @@ async function load(){
  BANDS_M=(CFG.altBands||[2000,6000,10000]).slice();
  (CFG.altColors||[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));
  $("stormOnly").checked=!!CFG.stormOnly;$("stormDbz").value=CFG.stormDbz||20;$("stormKm").value=CFG.stormKm||50;
+ $("planeSource").value=CFG.planeSource||0;$("tar1090Url").value=CFG.tar1090Url||"";
  $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("planeAlertMode").value=CFG.planeAlertMode||0;
  $("windowOn").checked=!!CFG.windowOn;
  $("windowWidth").value=CFG.windowWidth||90;$("windowKm").value=CFG.windowKm||15;

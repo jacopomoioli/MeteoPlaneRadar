@@ -95,6 +95,20 @@ static bool readBody(JsonDocument& doc) {
   return deserializeJson(doc, s_srv.arg("plain")) == DeserializationError::Ok;
 }
 
+static bool validPlaneSourceConfig(JsonObjectConst cfg) {
+  JsonVariantConst source = cfg["planeSource"];
+  if (!source.isNull() && (!source.is<uint8_t>() || source.as<uint8_t>() > PLANE_SRC_TAR1090)) {
+    s_srv.send(400, "application/json", "{\"error\":\"planeSource\"}");
+    return false;
+  }
+  JsonVariantConst url = cfg["tar1090Url"];
+  if (!url.isNull() && !Settings_ValidTar1090Url(url.as<const char*>())) {
+    s_srv.send(400, "application/json", "{\"error\":\"tar1090Url\"}");
+    return false;
+  }
+  return true;
+}
+
 // The screens by the names the page and the JSON use.
 static const struct { const char* key; uint8_t idx; } SCR_KEYS[] = {
   { "clock",    SCREEN_CLOCK_I },  { "planes", SCREEN_PLANES_I }, { "meteo", SCREEN_METEO_I },
@@ -284,6 +298,7 @@ static void handleGetConfig() {
 static void handlePostConfig() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  if (!validPlaneSourceConfig(doc.as<JsonObjectConst>())) return;
 
   // 0.8.6: the admin password is NOT changed here any more - see
   // handlePassword(). A "newPassword" or "password" key in the body is ignored.
@@ -544,6 +559,7 @@ static void handleImport() {
   if (!authed(doc)) return;
   JsonObjectConst cfg = doc["config"];
   if (cfg.isNull()) { s_srv.send(400, "application/json", "{\"error\":\"config\"}"); return; }
+  if (!validPlaneSourceConfig(cfg)) return;
   Settings_FromJson(cfg);
   NightMode_Apply();
   s_pend.clear(); s_pendOn = false;      // the import is the newer word

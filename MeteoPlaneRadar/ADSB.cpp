@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  ADS-B client - fetching aircraft data from adsb.fi.
+//  ADS-B client - fetching aircraft data from adsb.fi or tar1090.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -21,6 +21,8 @@
 #include "Config.h"          // SQUAWK_*
 #include "NetSink.h"        // chunked-safe body reader
 #include "PlaneIcon.h"      // icon kind from the type code
+#include "Geo.h"
+#include "Settings.h"
 
 static const float KM_PER_NM = 1.852f;
 
@@ -38,42 +40,79 @@ void ADSB_SetPollFn(void (*fn)()) { s_poll = fn; }
 // --- Overload protection ---------------------------------------------------
 static bool          s_everOk     = false;
 static unsigned long s_lastOkMs   = 0;
-static unsigned long s_blockUntil = 0;     // gate: no request before this
-static bool          s_blocked    = false;
-static uint8_t       s_failCount  = 0;
-static int           s_lastCode   = 0;
+struct RetryState {
+  unsigned long blockUntil;
+  bool blocked;
+  uint8_t failCount;
+};
+static RetryState s_retry[2] = {};
+static PlaneSource s_source = PLANE_SRC_ADSBFI;
+static PlaneSource s_defaultSource = PLANE_SRC_ADSBFI;
+static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
+
+const char* ADSB_SourceName() { return s_source == PLANE_SRC_TAR1090 ? "tar1090" : "adsb.fi"; }
+
+static void resetSnapshot() {
+  s_count = 0;
+  s_everOk = false;
+  Status_Set(ST_ADSB, "waiting for aircraft data");
+}
+
+void ADSB_ToggleSource() {
+  s_source = s_source == PLANE_SRC_ADSBFI ? PLANE_SRC_TAR1090 : PLANE_SRC_ADSBFI;
+  resetSnapshot();
+}
+
+bool ADSB_ApplySettings() {
+  const PlaneSource previous = s_source;
+  const PlaneSource configured = Settings_DefaultPlaneSource();
+  if (configured != s_defaultSource) {
+    s_defaultSource = configured;
+    s_source = configured;
+  }
+  const char* url = Settings_Tar1090Url();
+  const bool endpointChanged = strcmp(s_tar1090Url, url) != 0;
+  if (endpointChanged) {
+    strcpy(s_tar1090Url, url);
+    s_retry[PLANE_SRC_TAR1090] = {};
+  }
+  if (s_source == previous && !(endpointChanged && s_source == PLANE_SRC_TAR1090)) return false;
+  resetSnapshot();
+  return true;
+}
 
 unsigned long ADSB_DataAgeMs() { return s_everOk ? millis() - s_lastOkMs : 0xFFFFFFFFUL; }
 bool ADSB_DataStale()  { return ADSB_DataAgeMs() > ADSB_STALE_MS; }
 bool ADSB_DataHidden() { return ADSB_DataAgeMs() > ADSB_HIDE_MS; }
 unsigned long ADSB_PauseLeftMs() {
-  if (!s_blocked) return 0;
-  const long left = (long)(s_blockUntil - millis());
-  if (left <= 0) { s_blocked = false; return 0; }
+  RetryState& retry = s_retry[s_source];
+  if (!retry.blocked) return 0;
+  const long left = (long)(retry.blockUntil - millis());
+  if (left <= 0) { retry.blocked = false; return 0; }
   return (unsigned long)left;
 }
 
 // One failed poll (after its attempts). retryAfterS > 0 = the server said so.
-static void noteFailure(long retryAfterS) {
-  if (s_failCount < 10) s_failCount++;
-  unsigned long pause = ADSB_BACKOFF_BASE_MS << (s_failCount - 1);
+static void noteFailure(long retryAfterS, int code = 0) {
+  RetryState& retry = s_retry[s_source];
+  if (retry.failCount < 10) retry.failCount++;
+  unsigned long pause = ADSB_BACKOFF_BASE_MS << (retry.failCount - 1);
   if (pause > ADSB_BACKOFF_MAX_MS) pause = ADSB_BACKOFF_MAX_MS;
   if (retryAfterS > 0) {
     if (retryAfterS > ADSB_RETRY_AFTER_MAX_S) retryAfterS = ADSB_RETRY_AFTER_MAX_S;
     if ((unsigned long)retryAfterS * 1000UL > pause) pause = (unsigned long)retryAfterS * 1000UL;
   }
-  s_blockUntil = millis() + pause;
-  s_blocked = true;
+  retry.blockUntil = millis() + pause;
+  retry.blocked = true;
   Serial.printf("ADSB: error %d, %u consecutive failures, retry in %lu s\n",
-                s_lastCode, (unsigned)s_failCount, pause / 1000UL);
-  Status_Set(ST_ADSB, "error %d, retry in %lu s", s_lastCode, pause / 1000UL);
+                code, (unsigned)retry.failCount, pause / 1000UL);
+  Status_Set(ST_ADSB, "error %d, retry in %lu s", code, pause / 1000UL);
 }
 
 static void noteSuccess() {
   s_everOk = true;
   s_lastOkMs = millis();
-  s_failCount = 0;
-  s_blocked = false;
+  s_retry[s_source] = {};
 }
 int  ADSB_Count() { return s_count; }
 const Aircraft* ADSB_List() { return s_list; }
@@ -214,7 +253,7 @@ static void fillFields(JsonObject o) {
   o["category"]     = true;   // emitter category - icon fallback
 }
 
-static void buildFilter(JsonDocument& filter) {
+static void buildFilter(JsonDocument& filter, bool local) {
   // Fill each object through a fresh reference. Copying one filter entry into
   // the other with set() looked tidier but silently produced an empty filter,
   // because adding the second key can invalidate the JsonObject handle taken
@@ -226,6 +265,10 @@ static void buildFilter(JsonDocument& filter) {
   // endpoint sends "ac"; ADSBexchange-derived servers send "aircraft". Taking
   // both means a rename upstream costs nothing instead of blanking the radar.
   fillFields(filter["aircraft"].add<JsonObject>());
+  if (local) {
+    filter["ac"][0]["seen_pos"] = true;
+    filter["aircraft"][0]["seen_pos"] = true;
+  }
 
   // Not payload - diagnostics. adsb.fi puts its status text in "msg" ("No
   // error" on success). The filter used to drop it, so when the shape was
@@ -246,11 +289,19 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   if (ADSB_PauseLeftMs() > 0) return false;
   long retryAfter = 0;
 
-  float distNm = radiusKm / KM_PER_NM;
-  char url[128];
-  snprintf(url, sizeof(url), "%s%.5f/lon/%.5f/dist/%.1f",
-           ADSB_API_BASE, lat, lon, distNm);
-  Serial.printf("ADSB: %s\n", url);
+  const bool local = s_source == PLANE_SRC_TAR1090;
+  if (local && !*s_tar1090Url) {
+    Status_Set(ST_ADSB, "tar1090 endpoint is empty");
+    return false;
+  }
+  char adsbFiUrl[128];
+  if (!local) {
+    snprintf(adsbFiUrl, sizeof(adsbFiUrl), "%s%.5f/lon/%.5f/dist/%.1f",
+             ADSB_API_BASE, lat, lon, radiusKm / KM_PER_NM);
+    Serial.printf("ADSB: %s\n", adsbFiUrl);
+  }
+  const char* url = local ? s_tar1090Url : adsbFiUrl;
+  const bool tls = strncmp(url, "https://", 8) == 0;
 
   // Up to two attempts. A single transient hiccup (dropped TLS, truncated body)
   // no longer skips a whole poll cycle; two failures fall through and the
@@ -258,15 +309,18 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   const int MAX_ATTEMPTS = 2;
   for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     poll();
-    WiFiClientSecure client;
-    client.setInsecure();
-    client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
+    WiFiClient plainClient;
+    WiFiClientSecure tlsClient;
+    if (tls) {
+      tlsClient.setInsecure();
+      tlsClient.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
+    }
 
     HTTPClient http;
     http.setConnectTimeout(8000);   // ms - TCP connect only, NOT the handshake
     http.setTimeout(12000);         // ms - per-read timeout
     http.setReuse(false);           // clean close, do not pool the socket
-    if (!http.begin(client, url)) {
+    if (!(tls ? http.begin(tlsClient, url) : http.begin(plainClient, url))) {
       Serial.println("ADSB: begin failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
       noteFailure(0);
@@ -287,8 +341,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
 
     int code = http.GET();
     // Seed the clock even from a non-OK answer - the header is there either way.
-    if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
-    s_lastCode = code > 0 ? code : 0;
+    if (!local && http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
     if (code != HTTP_CODE_OK) {
       Serial.printf("ADSB: HTTP %d (attempt %d)\n", code, attempt);
       if (http.hasHeader("Retry-After")) retryAfter = http.header("Retry-After").toInt();
@@ -298,7 +351,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       // stray 4xx is still worth the one quick retry.
       const bool overloaded = (code == 429 || code >= 500);
       if (!overloaded && attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(retryAfter);
+      noteFailure(retryAfter, code > 0 ? code : 0);
       return false;   // keep last good data
     }
 
@@ -309,13 +362,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     if (len < 0) {
       Serial.println("ADSB: body read failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0);
+      noteFailure(0, code);
       return false;
     }
     if (len < 8) {   // empty / nonsense
       Serial.printf("ADSB: short body %ld (attempt %d)\n", len, attempt);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0);
+      noteFailure(0, code);
       return false;
     }
 
@@ -326,14 +379,14 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     while (*head == ' ' || *head == '\r' || *head == '\n' || *head == '\t') head++;
     if (*head != '{') {
       Serial.printf("ADSB: expected a JSON object, body[0..120]: %.120s\n", s_body);
-      noteFailure(0);
+      noteFailure(0, code);
       Status_Set(ST_ADSB, "unexpected response");
       return false;
     }
 
     // Filtered parse of the complete in-memory buffer.
     JsonDocument filter;
-    buildFilter(filter);
+    buildFilter(filter, local);
     JsonDocument doc;
     DeserializationError err =
         deserializeJson(doc, s_body, (size_t)len, DeserializationOption::Filter(filter));
@@ -341,7 +394,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       Serial.printf("ADSB: JSON %s (attempt %d) - keeping last %d\n",
                     err.c_str(), attempt, s_count);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0);
+      noteFailure(0, code);
       return false;
     }
 
@@ -360,7 +413,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       const char* msg = doc["msg"] | "(no message)";
       Serial.printf("ADSB: missing aircraft array, message: %s\n", msg);
       Serial.printf("ADSB: body[0..200]: %.200s\n", s_body);
-      noteFailure(0);
+      noteFailure(0, code);
       Status_Set(ST_ADSB, "unexpected response");
       return false;   // valid JSON but wrong shape; a retry would not help
     }
@@ -370,6 +423,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     for (JsonObjectConst plane : ac) {
       float plat, plon;
       if (!readFloat(plane, "lat", &plat) || !readFloat(plane, "lon", &plon)) continue;
+      if (local) {
+        float age, distanceKm;
+        if (readFloat(plane, "seen_pos", &age) && age > TAR1090_POSITION_MAX_AGE_S) continue;
+        if (!isfinite(plat) || !isfinite(plon) || fabsf(plat) > 90 || fabsf(plon) > 180) continue;
+        Geo_DistBearing(lat, lon, plat, plon, &distanceKm, nullptr);
+        if (distanceKm > radiusKm) continue;
+      }
 
       // Aircraft on the ground are dropped here so they never take a slot from
       // an airborne target (near an airport they could otherwise fill ADSB_MAX).

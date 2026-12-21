@@ -89,6 +89,8 @@ static const char* const ALT_COL_KEY[4]  = { "acol0", "acol1", "acol2", "acol3" 
 static bool     s_stOnly = false;
 static uint8_t  s_stDbz  = STORM_DBZ_DEFAULT;
 static uint16_t s_stKm   = STORM_KM_DEFAULT;
+static PlaneSource s_planeSource = PLANE_SRC_ADSBFI;
+static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
 static bool     s_paOn   = false;
 static uint16_t s_paKm   = PLANE_ALERT_KM_DEFAULT;
 static uint16_t s_paSec  = PLANE_ALERT_SEC_DEFAULT;
@@ -185,6 +187,9 @@ void Settings_Begin() {
     s_stOnly = prefs.getBool("stOnly", false);
     s_stDbz  = prefs.getUChar("stDbz", STORM_DBZ_DEFAULT);
     s_stKm   = prefs.getUShort("stKm", STORM_KM_DEFAULT);
+    s_planeSource = prefs.getUChar("planeSrc", PLANE_SRC_ADSBFI) == PLANE_SRC_TAR1090
+                    ? PLANE_SRC_TAR1090 : PLANE_SRC_ADSBFI;
+    if (prefs.isKey("tar1090Url")) prefs.getString("tar1090Url", s_tar1090Url, sizeof(s_tar1090Url));
     s_paOn   = prefs.getBool("paOn", false);
     s_paKm   = prefs.getUShort("paKm", PLANE_ALERT_KM_DEFAULT);
     s_paSec  = prefs.getUShort("paSec", PLANE_ALERT_SEC_DEFAULT);
@@ -450,6 +455,24 @@ void     Settings_SetStormKm(uint16_t km) {
 }
 
 // --- Aircraft nearby, window ------------------------------------------------
+PlaneSource Settings_DefaultPlaneSource() { return s_planeSource; }
+const char* Settings_Tar1090Url() { return s_tar1090Url; }
+
+bool Settings_ValidTar1090Url(const char* url) {
+  if (!url || strlen(url) > TAR1090_URL_MAX) return false;
+  if (!*url) return true;
+  const char* host = nullptr;
+  if (strncmp(url, "http://", 7) == 0) host = url + 7;
+  if (strncmp(url, "https://", 8) == 0) host = url + 8;
+  if (!host) return false;
+  const size_t authorityLen = strcspn(host, "/?");
+  if (!authorityLen || host[0] == ':' || memchr(host, '@', authorityLen)) return false;
+  for (const char* p = host; *p; ++p) {
+    if ((unsigned char)*p <= ' ' || *p == '#' || *p == '\\' || *p == '\x7f') return false;
+  }
+  return true;
+}
+
 bool     Settings_PlaneAlert() { return s_paOn; }
 void     Settings_SetPlaneAlert(bool on) { s_paOn = on; putBool("paOn", on); }
 uint16_t Settings_PlaneAlertKm() { return s_paKm; }
@@ -656,6 +679,8 @@ void Settings_ToJson(JsonObject o) {
   o["stormOnly"] = s_stOnly;
   o["stormDbz"]  = s_stDbz;
   o["stormKm"]   = s_stKm;
+  o["planeSource"]   = s_planeSource;
+  o["tar1090Url"]    = s_tar1090Url;
   o["planeAlert"]    = s_paOn;
   o["planeAlertKm"]  = s_paKm;
   o["planeAlertSec"] = s_paSec;
@@ -734,6 +759,18 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("stormOnly",    [](JsonVariantConst v){ Settings_SetStormOnly(v.as<bool>()); });
   setIf("stormDbz",     [](JsonVariantConst v){ Settings_SetStormDbz(v.as<uint8_t>()); });
   setIf("stormKm",      [](JsonVariantConst v){ Settings_SetStormKm(v.as<uint16_t>()); });
+  if (in["planeSource"].is<uint8_t>()) {
+    const uint8_t source = in["planeSource"].as<uint8_t>();
+    if (source <= PLANE_SRC_TAR1090 && source != s_planeSource) {
+      s_planeSource = static_cast<PlaneSource>(source);
+      putU8("planeSrc", source);
+    }
+  }
+  const char* tar1090Url = in["tar1090Url"].as<const char*>();
+  if (Settings_ValidTar1090Url(tar1090Url) && strcmp(s_tar1090Url, tar1090Url) != 0) {
+    strcpy(s_tar1090Url, tar1090Url);
+    putStr("tar1090Url", s_tar1090Url);
+  }
   setIf("planeAlert",   [](JsonVariantConst v){ Settings_SetPlaneAlert(v.as<bool>()); });
   setIf("planeAlertKm", [](JsonVariantConst v){ Settings_SetPlaneAlertKm(v.as<uint16_t>()); });
   setIf("planeAlertSec",[](JsonVariantConst v){ Settings_SetPlaneAlertSec(v.as<uint16_t>()); });
@@ -824,6 +861,7 @@ void Settings_ClearAll() {
   s_altCol[0] = ALT_COL0_DEFAULT; s_altCol[1] = ALT_COL1_DEFAULT;
   s_altCol[2] = ALT_COL2_DEFAULT; s_altCol[3] = ALT_COL3_DEFAULT;
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
+  s_planeSource = PLANE_SRC_ADSBFI; s_tar1090Url[0] = '\0';
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;
   s_winOn = false; s_winW = WINDOW_WIDTH_DEFAULT; s_winKm = WINDOW_KM_DEFAULT;
   s_altMin = 0; s_altMax = 60000; s_onlyCs = false; s_sqAlert = true; s_watch[0] = '\0';

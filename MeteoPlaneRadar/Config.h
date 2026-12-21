@@ -14,6 +14,7 @@
 //           (both round 480x480, ST7701; told apart at boot - see BOARD_FORCE)
 // =============================================================================
 #pragma once
+#include <stdint.h>
 #include "Version.h"   // FW_VERSION - jde do hlavicky User-Agent nize
 
 // ---------------------------------------------------------------------------
@@ -70,9 +71,12 @@
 #define AP_PASSWORD ""     // "" = open network
 
 // ---------------------------------------------------------------------------
-//  Aircraft radar (adsb.fi)
+//  Aircraft radar
 // ---------------------------------------------------------------------------
 #define ADSB_MAX 100       // max aircraft held/drawn (airborne only)
+enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
+#define TAR1090_URL_MAX 255
+#define TAR1090_POSITION_MAX_AGE_S 30.0f
 
 // Selectable ranges in km. Keep them ascending; the count is derived.
 #define PLANE_RANGES_KM { 10.0f, 25.0f, 50.0f, 100.0f }
