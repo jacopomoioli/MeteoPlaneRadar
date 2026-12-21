@@ -165,6 +165,15 @@ void    Settings_SetMeteoLegend(bool on);
 bool    Settings_ShowRoute();
 void    Settings_SetShowRoute(bool on);
 
+// Aircraft radar map layers and airport label format.
+enum PlaneMapFlag : uint8_t {
+  PLANE_MAP_LAKES = 1u << 0,
+  PLANE_MAP_AIRPORTS = 1u << 1,
+  PLANE_MAP_CITY_NAMES = 1u << 2,
+  PLANE_MAP_IATA = 1u << 3,
+};
+uint8_t Settings_PlaneMapFlags();
+
 // Flight route source asked first (0.9.8): the one that last worked. Device
 // state, not a setting - not in the web page or the export.
 #define ROUTE_SRC_LOL 0

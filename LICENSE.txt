@@ -95,7 +95,7 @@ Map data (EuMapData.h, CzCitiesData.h and EuAirMapData.h) is derived from:
   outlines, including the European supplement, 1:10m. Public domain.
 
 - OurAirports (https://ourairports.com/data/) - airport coordinates and ICAO
-  identifiers. Public domain.
+  and IATA identifiers. Public domain.
 
 - GeoNames (https://www.geonames.org/) - city locations and population.
   Licensed under Creative Commons Attribution 4.0 (CC BY 4.0):

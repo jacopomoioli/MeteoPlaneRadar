@@ -58,6 +58,14 @@ static uint8_t s_radarSrc = RADAR_SRC_CHMU;
 static bool    s_mtLegend = true;
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
 
+static constexpr uint8_t PLANE_MAP_DEFAULT = PLANE_MAP_LAKES | PLANE_MAP_AIRPORTS | PLANE_MAP_CITY_NAMES;
+static uint8_t s_planeMap = PLANE_MAP_DEFAULT;
+static constexpr struct { const char* key; PlaneMapFlag flag; } PLANE_MAP_TOGGLES[] = {
+  {"planeLakes", PLANE_MAP_LAKES},
+  {"planeAirports", PLANE_MAP_AIRPORTS},
+  {"planeCityNames", PLANE_MAP_CITY_NAMES},
+};
+
 static uint8_t  s_routeSrc = ROUTE_SRC_LOL;     // 0.9.8: route source asked first
 
 // --- Clock appearance ---
@@ -162,6 +170,7 @@ void Settings_Begin() {
     s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
     s_mtLegend = prefs.getBool("mtLeg", true);
     s_route    = prefs.getBool("route", true);
+    s_planeMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT) & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
     s_routeSrc = prefs.getUChar("rtSrc", ROUTE_SRC_LOL) == ROUTE_SRC_DB ? ROUTE_SRC_DB : ROUTE_SRC_LOL;
     s_secStyle = prefs.getUChar("secSt", SEC_STYLE_DOTS);
     s_clockCol = prefs.getUShort("clkC", 0xFFFF);
@@ -492,6 +501,7 @@ bool Settings_MeteoLegend() { return s_mtLegend; }
 void Settings_SetMeteoLegend(bool on) { s_mtLegend = on; putBool("mtLeg", on); }
 bool Settings_ShowRoute() { return s_route; }
 void Settings_SetShowRoute(bool on) { if (on != s_route) { s_route = on; putBool("route", on); } }
+uint8_t Settings_PlaneMapFlags() { return s_planeMap; }
 
 // --- Flight route source (0.9.8) ---------------------------------------------
 uint8_t Settings_RouteSrc() { return s_routeSrc; }
@@ -625,6 +635,10 @@ void Settings_ToJson(JsonObject o) {
   o["radarSrc"] = s_radarSrc;
   o["meteoLegend"] = s_mtLegend;
   o["showRoute"]   = s_route;
+  for (const auto& layer : PLANE_MAP_TOGGLES) {
+    o[layer.key] = (s_planeMap & layer.flag) != 0;
+  }
+  o["airportCodeFormat"] = (s_planeMap & PLANE_MAP_IATA) ? "iata" : "icao";
   o["autoRotate"] = s_autoRot;   // seconds
   o["dotsHide"]   = s_dotsHide;  // seconds, 0 = always shown
   o["topBearing"] = s_top;
@@ -696,6 +710,21 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
+  uint8_t planeMap = s_planeMap;
+  for (const auto& layer : PLANE_MAP_TOGGLES) {
+    JsonVariantConst enabled = in[layer.key];
+    if (enabled.is<bool>()) {
+      planeMap = enabled.as<bool>() ? planeMap | layer.flag : planeMap & ~layer.flag;
+    }
+  }
+  const char* airportCodeFormat = in["airportCodeFormat"] | "";
+  if (!strcmp(airportCodeFormat, "iata")) planeMap |= PLANE_MAP_IATA;
+  else if (!strcmp(airportCodeFormat, "icao")) planeMap &= ~PLANE_MAP_IATA;
+  if (planeMap != s_planeMap) {
+    s_planeMap = planeMap;
+    putU8("planeMap", s_planeMap);
+    changed = true;
+  }
   setIf("autoRotate",   [](JsonVariantConst v){ Settings_SetAutoRotateSec(v.as<uint16_t>()); });
   setIf("dotsHide",     [](JsonVariantConst v){ Settings_SetDotsHideSec(v.as<uint8_t>()); });
   setIf("topBearing",   [](JsonVariantConst v){ Settings_SetTopBearing(v.as<uint16_t>()); });
@@ -788,6 +817,7 @@ void Settings_ClearAll() {
   s_metric = false; s_lang = LANG_CZ; Lang_Set(s_lang);
   s_scrMask = DATA_SCREEN_MASK;
   s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
+  s_planeMap = PLANE_MAP_DEFAULT;
   s_routeSrc = ROUTE_SRC_LOL;
   s_secStyle = SEC_STYLE_DOTS; s_clockCol = 0xFFFF; s_secCol = 0x05FF;
   s_clkFont = CLOCK_FONT_DEFAULT;

@@ -54,6 +54,7 @@ static unsigned long basePeriodMs() {
 static unsigned long s_nextFetch = 0;
 static bool  s_dataOk = false;
 static String s_status = "...";
+static uint8_t s_drawnPlaneMap = 0;
 
 // Aircraft detail - the selected aircraft is remembered by its ICAO hex address,
 // NOT by its index in the list.
@@ -279,6 +280,7 @@ void ScreenPlanes_AlertEnd() {
 }
 
 bool ScreenPlanes_Tick() {
+  if (Settings_PlaneMapFlags() != s_drawnPlaneMap) return true;
   if (WiFi.status() != WL_CONNECTED) { s_status = T(S_WIFI_WAIT); return false; }
 
   // Odpoved na trasu prijde nezavisle na stahovani letadel, obvykle do vteriny
@@ -379,6 +381,7 @@ void ScreenPlanes_Draw() {
   Layout_Begin();
   refreshRotation();           // pick up a changed rotation setting
   float range = currentRange();
+  s_drawnPlaneMap = Settings_PlaneMapFlags();
 
   // Reserve the chrome BEFORE the map is drawn. City labels and callsigns are
   // placed by data rather than by design, so they have to lose the argument -
@@ -413,7 +416,9 @@ void ScreenPlanes_Draw() {
 
   EuBorder_Draw(cityProject, C_GRAY, lat0, lat1, lon0, lon1);
   constexpr uint16_t lakeOutlineColor = 0x03B5;  // muted blue
-  EuBorder_DrawLakes(cityProject, lakeOutlineColor, lat0, lat1, lon0, lon1);
+  if (s_drawnPlaneMap & PLANE_MAP_LAKES) {
+    EuBorder_DrawLakes(cityProject, lakeOutlineColor, lat0, lat1, lon0, lon1);
+  }
 
   // Range rings and centre marker (2 circles, white cross).
   gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 2 - 2, C_DKGRAY);
@@ -547,11 +552,16 @@ void ScreenPlanes_Draw() {
   // Place labels after the aircraft have claimed their callsigns and icons.
   Layout_Reserve(R_CX - 8, R_CY - 8, 17, 17);
   const int mapRadius = LCD_WIDTH / 2 - 4;
-  const uint8_t airportTier = range <= 25.0f ? 3 : 2;
-  const uint8_t cityTier = range <= 50.0f ? 3 : 2;
-  EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier, lat0, lat1, lon0, lon1);
-  EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius, C_DKGRAY, C_GRAY,
-                      true, cityTier, lat0, lat1, lon0, lon1);
+  if (s_drawnPlaneMap & PLANE_MAP_AIRPORTS) {
+    const uint8_t airportTier = range <= 25.0f ? 3 : 2;
+    EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier,
+                          (s_drawnPlaneMap & PLANE_MAP_IATA) != 0, lat0, lat1, lon0, lon1);
+  }
+  if (s_drawnPlaneMap & PLANE_MAP_CITY_NAMES) {
+    const uint8_t cityTier = range <= 50.0f ? 3 : 2;
+    EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius, C_DKGRAY, C_GRAY,
+                        true, cityTier, lat0, lat1, lon0, lon1);
+  }
 
   // Top of the screen, under the screen-selector dots at y=18:
   //   y 30..45  clock + outside temperature (size 2, the same as the range)

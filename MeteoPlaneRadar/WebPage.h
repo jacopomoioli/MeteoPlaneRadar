@@ -304,6 +304,21 @@ td:first-child{color:var(--mut);width:50%}
   </div>
 
   <div class="card">
+    <h2 data-i18n="planeMapLayers">Vrstvy mapy</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-i18n="planeLakes">Obrysy jezer</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-i18n="planeAirports">Letiště</span></label></div>
+    <div class="dep" data-dep="planeAirports">
+      <div class="row"><label for="airportCodeFormat" data-i18n="airportCodeFormat">Kódy letišť</label>
+        <select id="airportCodeFormat">
+          <option value="icao">ICAO</option>
+          <option value="iata">IATA</option>
+        </select></div>
+      <p class="hint" data-i18n="airportCodeHint"></p>
+    </div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-i18n="planeCityNames">Názvy měst</span></label></div>
+  </div>
+
+  <div class="card">
     <h2 data-i18n="altHdr">Barvy podle výšky</h2>
     <div class="abgrid">
       <label><span data-i18n="altB1">1. hranice</span><input type="number" id="ab0" min="100" max="20000" step="100"></label>
@@ -496,6 +511,8 @@ const D={
   sqAlert:"Upozornit na nouzové squawky (7500/7600/7700)",watch:"Sledovaný callsign nebo ICAO",
   planesHint:"Filtry se týkají jen kreslení. Nouzový squawk ani sledované letadlo neschovají.",
   planesView:"Zobrazení radaru",
+  planeMapLayers:"Vrstvy mapy",planeLakes:"Obrysy jezer",planeAirports:"Letiště",planeCityNames:"Názvy měst",
+  airportCodeFormat:"Kódy letišť",airportCodeHint:"Letiště bez kódu IATA se zobrazí s kódem ICAO.",
   showRoute:"Zobrazit trasu (odkud – kam) v detailu letadla",
   showRouteHint:"Trasa se dohledává podle callsignu ve veřejných databázích (adsb.lol a adsbdb; když jedna nefunguje, zařízení přejde na druhou) a občas nesedí. Letecké společnosti používají stejný callsign na různých linkách a databáze to nemusí stihnout. Vypnuté se trasa nezobrazí ani nedohledává.",
   planesViewHint:"Radar se natočí tak, aby směr, kterým se díváte z okna, byl nahoře. Stejný směr používá i výhled z okna níže. Mění se i tlačítky − a + na obrazovce Nastavení. Meteoradar se záměrně neotáčí, srážková mapa se čte severem nahoru. Jednotky platí pro detail letadla.",
@@ -598,6 +615,8 @@ const D={
   watch:"Watched callsign or ICAO",
   planesHint:"Filters affect drawing only. They never hide an emergency squawk or a watched aircraft.",
   planesView:"Radar view",
+  planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
+  airportCodeFormat:"Airport codes",airportCodeHint:"Airports without an IATA code display their ICAO code.",
   showRoute:"Show the route (from – to) in the aircraft detail",
   showRouteHint:"The route is looked up by callsign in public databases (adsb.lol and adsbdb; when one is down the device switches to the other) and is sometimes wrong. Airlines use the same callsign on different legs and the database does not always keep up. Switched off, the route is neither shown nor looked up.",
   planesViewHint:"The radar is turned so that the direction you look out of the window is at the top. The window view below uses the same direction. The - and + buttons on the Settings screen change it too. The weather radar deliberately does not turn; a rain map is read with north up. Units apply to the aircraft detail.",
@@ -699,6 +718,8 @@ const D={
   sqAlert:"Upozorniť na núdzové squawky (7500/7600/7700)",watch:"Sledovaný callsign alebo ICAO",
   planesHint:"Filtre sa týkajú len kreslenia. Núdzový squawk ani sledované lietadlo neskryjú.",
   planesView:"Zobrazenie radaru",
+  planeMapLayers:"Vrstvy mapy",planeLakes:"Obrysy jazier",planeAirports:"Letiská",planeCityNames:"Názvy miest",
+  airportCodeFormat:"Kódy letísk",airportCodeHint:"Letiská bez kódu IATA sa zobrazia s kódom ICAO.",
   showRoute:"Zobraziť trasu (odkiaľ – kam) v detaile lietadla",
   showRouteHint:"Trasa sa dohľadáva podľa callsignu vo verejných databázach (adsb.lol a adsbdb; keď jedna nefunguje, zariadenie prejde na druhú) a občas nesedí. Letecké spoločnosti používajú rovnaký callsign na rôznych linkách a databáza to nemusí stihnúť. Vypnutá sa trasa nezobrazí ani nedohľadáva.",
   planesViewHint:"Radar sa natočí tak, aby smer, ktorým sa pozeráte z okna, bol hore. Rovnaký smer používa aj výhľad z okna nižšie. Mení sa aj tlačidlami − a + na obrazovke Nastavenia. Meteoradar sa zámerne neotáča, zrážková mapa sa číta severom hore. Jednotky platia pre detail lietadla.",
@@ -932,6 +953,10 @@ const AUTO = [
  ["meteoLegend","change","meteoLegend",e=>e.checked],
  ["radarSrc","change","radarSrc",e=>+e.value],
  ["showRoute","change","showRoute",e=>e.checked],
+ ["planeLakes","change","planeLakes",e=>e.checked],
+ ["planeAirports","change","planeAirports",e=>e.checked],
+ ["planeCityNames","change","planeCityNames",e=>e.checked],
+ ["airportCodeFormat","change","airportCodeFormat",e=>e.value],
  ["watch","change","watch",e=>e.value],
  ["autoRotate","change","autoRotate",e=>+e.value],
  ["dotsHide","change","dotsHide",e=>+e.value],
@@ -1020,6 +1045,10 @@ async function load(){
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
  $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);$("radarSrc").value=CFG.radarSrc;
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
+ $("planeLakes").checked=CFG.planeLakes!==false;
+ $("planeAirports").checked=CFG.planeAirports!==false;
+ $("planeCityNames").checked=CFG.planeCityNames!==false;
+ $("airportCodeFormat").value=CFG.airportCodeFormat==="iata"?"iata":"icao";
  $("briDay").value=CFG.briDay;$("briNight").value=CFG.briNight;
  $("nightMode").value=String(nmVal());$("nightOffset").value=CFG.nightOffset;
  $("nightFrom").value=tStr(CFG.nightFrom??1320);$("nightTo").value=tStr(CFG.nightTo??360);

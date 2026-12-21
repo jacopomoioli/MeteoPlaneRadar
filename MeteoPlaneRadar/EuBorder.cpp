@@ -206,14 +206,15 @@ void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
 }
 
 void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
-                           float lat0, float lat1, float lon0, float lon1) {
+                           bool useIata, float lat0, float lat1, float lon0, float lon1) {
   constexpr uint16_t airportColor = 0x7E9F;  // light blue
   const long r2 = (long)radius * radius;
   for (const auto& airport : EU_AIRPORTS) {
     if (airport.tier > maxTier) break;
     const float lat = ptLat(airport.lat), lon = ptLon(airport.lon);
     if (lat < lat0 || lat > lat1 || lon < lon0 || lon > lon1) continue;
-    drawMapLabel(airport.icao, project, lat, lon, cx, cy, r2,
+    const char* label = useIata && airport.iata[0] ? airport.iata : airport.icao;
+    drawMapLabel(label, project, lat, lon, cx, cy, r2,
                  airportColor, airportColor, true);
   }
 }

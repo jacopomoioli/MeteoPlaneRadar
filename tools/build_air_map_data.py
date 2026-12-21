@@ -101,9 +101,12 @@ def airports(path):
             if LON_ORIGIN <= lon <= LON_MAX and LAT_ORIGIN <= lat <= LAT_MAX:
                 # When nearby fields compete for a label, prefer scheduled
                 # service and then an IATA-assigned airport within each tier.
-                entries.append((tier, row["scheduled_service"] != "yes", not row["iata_code"],
-                                code, *quantize(lon, lat)))
-    assert len({code for _, _, _, code, _, _ in entries}) == len(entries), "Duplicate ICAO codes"
+                iata = row["iata_code"]
+                if not re.fullmatch(r"[A-Z]{3}", iata):
+                    iata = ""
+                entries.append((tier, row["scheduled_service"] != "yes", not iata,
+                                code, iata, *quantize(lon, lat)))
+    assert len({code for _, _, _, code, _, _, _ in entries}) == len(entries), "Duplicate ICAO codes"
     return sorted(entries)
 
 
@@ -148,12 +151,13 @@ static constexpr uint16_t EU_LAKE_POINTS[][2] = {""")
 struct EuAirport {
   uint16_t lon, lat;
   char icao[5];
+  char iata[4];
   uint8_t tier;
 };
 
 static constexpr EuAirport EU_AIRPORTS[] = {""")
-    for tier, _, _, code, lon, lat in features:
-        print(f'  {{{lon}, {lat}, "{code}", {tier}}},')
+    for tier, _, _, code, iata, lon, lat in features:
+        print(f'  {{{lon}, {lat}, "{code}", "{iata}", {tier}}},')
     print("};")
 
 
