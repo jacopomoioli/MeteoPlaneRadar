@@ -579,6 +579,12 @@
 #define WINDOW_WIDTH_DEFAULT      90
 #define WINDOW_KM_DEFAULT         15
 
+// The size of the aircraft icons on the radar, as a percentage of the base
+// silhouette size. The web UI slider (Aircraft > Aircraft icons) adjusts it.
+#define PLANE_ICON_SCALE_DEFAULT  100
+#define PLANE_ICON_SCALE_MIN      50
+#define PLANE_ICON_SCALE_MAX     200
+
 // ---------------------------------------------------------------------------
 //  WiFi - up to three remembered networks
 // ---------------------------------------------------------------------------

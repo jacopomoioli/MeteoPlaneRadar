@@ -61,6 +61,8 @@ static constexpr uint8_t PLANE_MAP_DEFAULT = PLANE_MAP_LAKES | PLANE_MAP_AIRPORT
 // from a new preference byte in which both airline options were turned off.
 static constexpr uint8_t PLANE_MAP_AIRLINE_SETTINGS_SAVED = 1u << 7;
 static uint8_t s_planeMap = PLANE_MAP_DEFAULT;
+// Icon size on the radar, in percent of the base silhouette size.
+static uint16_t s_iconScale = PLANE_ICON_SCALE_DEFAULT;
 static constexpr struct { const char* key; PlaneMapFlag flag; } PLANE_MAP_TOGGLES[] = {
   {"planeLakes", PLANE_MAP_LAKES},
   {"planeAirports", PLANE_MAP_AIRPORTS},
@@ -172,6 +174,7 @@ void Settings_Begin() {
     const uint8_t savedPlaneMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT);
     s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
     if (!(savedPlaneMap & PLANE_MAP_AIRLINE_SETTINGS_SAVED)) s_planeMap |= AIRLINE_DISPLAY_DEFAULT;
+    s_iconScale = prefs.getUShort("icSc", PLANE_ICON_SCALE_DEFAULT);
     s_routeSrc = prefs.getUChar("rtSrc", ROUTE_SRC_LOL) == ROUTE_SRC_DB ? ROUTE_SRC_DB : ROUTE_SRC_LOL;
     s_secStyle = prefs.getUChar("secSt", SEC_STYLE_DOTS);
     s_clockCol = prefs.getUShort("clkC", 0xFFFF);
@@ -236,6 +239,8 @@ void Settings_Begin() {
   if (s_altMax == 0) s_altMax = 60000;
   if (s_autoRot > 3600) s_autoRot = 3600;
   if (s_radarSrc > RADAR_SRC_MAX) s_radarSrc = RADAR_SRC_CHMU;
+  if (s_iconScale < PLANE_ICON_SCALE_MIN) s_iconScale = PLANE_ICON_SCALE_MIN;
+  if (s_iconScale > PLANE_ICON_SCALE_MAX) s_iconScale = PLANE_ICON_SCALE_MAX;
   if (s_clkFont > CLOCK_FONT_MAX) s_clkFont = CLOCK_FONT_DEFAULT;
   if (!(s_altBand[0] < s_altBand[1] && s_altBand[1] < s_altBand[2])) {
     s_altBand[0] = ALT_BAND1_M_DEFAULT; s_altBand[1] = ALT_BAND2_M_DEFAULT; s_altBand[2] = ALT_BAND3_M_DEFAULT;
@@ -487,6 +492,15 @@ void     Settings_SetWindowKm(uint16_t km) {
 
 bool Settings_MeteoLegend() { return s_mtLegend; }
 void Settings_SetMeteoLegend(bool on) { s_mtLegend = on; putBool("mtLeg", on); }
+
+// --- Aircraft icon size -----------------------------------------------------
+uint16_t Settings_PlaneIconScalePct() { return s_iconScale; }
+void Settings_SetPlaneIconScalePct(uint16_t pct) {
+  if (pct < PLANE_ICON_SCALE_MIN) pct = PLANE_ICON_SCALE_MIN;
+  if (pct > PLANE_ICON_SCALE_MAX) pct = PLANE_ICON_SCALE_MAX;
+  if (pct != s_iconScale) { s_iconScale = pct; putU16("icSc", pct); }
+}
+
 bool Settings_ShowRoute() { return s_route; }
 void Settings_SetShowRoute(bool on) { if (on != s_route) { s_route = on; putBool("route", on); } }
 uint8_t Settings_PlaneMapFlags() { return s_planeMap; }
@@ -624,6 +638,7 @@ void Settings_ToJson(JsonObject o) {
   for (const auto& layer : PLANE_MAP_TOGGLES) {
     o[layer.key] = (s_planeMap & layer.flag) != 0;
   }
+  o["planeIconScale"] = s_iconScale;
   o["airportCodeFormat"] = (s_planeMap & PLANE_MAP_IATA) ? "iata" : "icao";
   o["autoRotate"] = s_autoRot;   // seconds
   o["dotsHide"]   = s_dotsHide;  // seconds, 0 = always shown
@@ -693,6 +708,7 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
+  setIf("planeIconScale",[](JsonVariantConst v){ Settings_SetPlaneIconScalePct(v.as<uint16_t>()); });
   uint8_t planeMap = s_planeMap;
   for (const auto& layer : PLANE_MAP_TOGGLES) {
     JsonVariantConst enabled = in[layer.key];
@@ -800,6 +816,7 @@ void Settings_ClearAll() {
   s_scrMask = DATA_SCREEN_MASK;
   s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
   s_planeMap = PLANE_MAP_DEFAULT;
+  s_iconScale = PLANE_ICON_SCALE_DEFAULT;
   s_routeSrc = ROUTE_SRC_LOL;
   s_secStyle = SEC_STYLE_DOTS; s_clockCol = 0xFFFF; s_secCol = 0x05FF;
   s_clkFont = CLOCK_FONT_DEFAULT;

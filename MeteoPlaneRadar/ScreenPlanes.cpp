@@ -457,6 +457,10 @@ void ScreenPlanes_Draw() {
   int shown = 0;
   const Aircraft* list = ADSB_List();
   int n = ADSB_Count();
+  // The icon size multiplier from the web UI (Aircraft > Aircraft icons), in
+  // fraction of the base silhouette size. 1.0 = the icons as drawn before the
+  // slider existed.
+  const float iconScale = Settings_PlaneIconScalePct() / 100.0f;
   // 0.8.4: when adsb.fi has not answered for a while, the last aircraft are
   // shown grey, and after ADSB_HIDE_MS not at all - see Config.h.
   const bool stale = ADSB_DataStale();
@@ -499,7 +503,7 @@ void ScreenPlanes_Draw() {
     s_planeX[i] = sx; s_planeY[i] = sy;
     strncpy(s_planeHex[i], list[i].hex, sizeof(s_planeHex[i]) - 1);
     s_planeHex[i][sizeof(s_planeHex[i]) - 1] = '\0';
-    const int iconRadius = (int)PlaneIcon_Radius(list[i].icon, list[i].hasTrack);
+    const int iconRadius = (int)(PlaneIcon_Radius(list[i].icon, list[i].hasTrack) * iconScale);
     const int selectionRadius = max(16, iconRadius + 1);
     const int priorityRadius = selectionRadius + 5;
     const int alertRadius = priorityRadius + 4;
@@ -532,7 +536,7 @@ void ScreenPlanes_Draw() {
     while (screenTrack < 0.0f) screenTrack += 360.0f;
     // Stale data is drawn grey: the positions are where the aircraft WERE.
     PlaneIcon_Draw(sx, sy, screenTrack, list[i].hasTrack, list[i].icon,
-                   stale ? C_GRAY : altColor(list[i].altFt, altKnown));
+                   stale ? C_GRAY : altColor(list[i].altFt, altKnown), iconScale);
     const int markerRadius = alertMark ? alertRadius : (em || watched) ? priorityRadius
                                              : (i == selIdx) ? selectionRadius : iconRadius;
     // Label under the icon: the callsign, or the ICAO address when the aircraft
@@ -803,11 +807,14 @@ void ScreenPlanes_Draw() {
     // takes only the width the rows have left (a wide typeface or metric units
     // leave less) and is left out when that would make it too small to read.
     {
+      // The user's size multiplier scales the fit as well, so a smaller icon
+      // leaves the panel rows more room and a larger one is capped by the
+      // panel exactly as before.
       const float half  = PlaneIcon_Radius(ac.icon, ac.hasTrack);   // differs by type
       const int   right = px + pw - 22;
       const int   cy    = py + 98;
-      float zoom = (float)(right - (rowsRight + 8)) / (2.0f * half);
-      const float zv = (float)(cy - (py + (airline ? 56 : 42))) / half;
+      float zoom = iconScale * (float)(right - (rowsRight + 8)) / (2.0f * half);
+      const float zv = iconScale * (float)(cy - (py + (airline ? 56 : 42))) / half;
       if (zoom > zv)   zoom = zv;
       if (zoom > 3.0f) zoom = 3.0f;
       if (zoom >= 1.8f) {

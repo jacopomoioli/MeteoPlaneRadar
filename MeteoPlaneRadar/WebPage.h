@@ -387,6 +387,8 @@ td:first-child{color:var(--mut);width:50%}
   <div class="card">
     <h2 data-copy="iconHdr">Aircraft icons</h2>
     <p class="hint" data-copy="iconIntro"></p>
+    <div class="row"><label data-copy="iconScale">Icon size</label><input type="range" id="iconScale" min="50" max="200" step="10"><span id="iconScaleV"></span></div>
+    <p class="hint" data-copy="iconScaleHint"></p>
     <div id="iconLegend" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 14px;margin-top:10px"></div>
     <p class="hint" data-copy="iconCredit"></p>
   </div>
@@ -559,6 +561,7 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   stormSt:"Storm",planeWatchSt:"Aircraft nearby",srcIcons:"aircraft silhouettes from",
   iconHdr:"Aircraft icons",
   iconIntro:"The icon's shape follows the aircraft type and its size the weight. The type comes from the type code (A20N, B738, EC35...), or from the category the transponder sends when the type is unknown. The colour shows the altitude (see Colours by altitude above).",
+  iconScale:"Icon size",iconScaleHint:"Size of the aircraft icons on the radar and in the detail, as a percentage of the default. The selection, watched and alert rings follow the icon size.",
   iconCredit:"Silhouettes adapted from tar1090. C-130 artwork by Peter Lowden.",
   icA319:"Airbus A318 / A319",icA320:"Airbus A320",icA321:"Airbus A321",
   icB737:"Boeing 737 short variants",icB738:"Boeing 737-800 / MAX 8",icB739:"Boeing 737-900 / MAX 9 / MAX 10",
@@ -852,6 +855,7 @@ const AUTO = [
  ["windowOn","change","windowOn",e=>e.checked],
  ["windowWidth","change","windowWidth",e=>+e.value],
  ["windowKm","change","windowKm",e=>+e.value],
+ ["iconScale","input","planeIconScale",e=>+e.value],
 ];
 // The altitude levels and the colours each go as one set - applied one value
 // at a time, the levels would pass through an out-of-order state and be refused.
@@ -953,6 +957,7 @@ async function load(){
  $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("planeAlertMode").value=CFG.planeAlertMode||0;
  $("windowOn").checked=!!CFG.windowOn;
  $("windowWidth").value=CFG.windowWidth||90;$("windowKm").value=CFG.windowKm||15;
+ $("iconScale").value=CFG.planeIconScale||100;iconScaleLbl();
  wifiSlots();
  if(CFG.apMode)$("wifiSlots").classList.add("hide");
  unitFields();deps();bri();wireAutoSave();status();tabVis();rsBar(CFG);
@@ -967,6 +972,8 @@ function pwState(){
 }
 function bri(){$("briDayV").textContent=$("briDay").value+"%";$("briNightV").textContent=$("briNight").value+"%";}
 $("briDay").addEventListener("input",bri);$("briNight").addEventListener("input",bri);
+function iconScaleLbl(){$("iconScaleV").textContent=$("iconScale").value+"%";}
+$("iconScale").addEventListener("input",iconScaleLbl);
 
 async function status(){
  try{const s=await(await fetch("/api/status")).json();

@@ -168,6 +168,12 @@ enum PlaneMapFlag : uint8_t {
 };
 uint8_t Settings_PlaneMapFlags();
 
+// Size of the aircraft icons on the radar, as a percentage of the base
+// silhouette size (PLANE_ICON_SCALE_MIN .. PLANE_ICON_SCALE_MAX, 100 = as
+// before the slider existed). Adjusted in the web UI, Aircraft > Aircraft icons.
+uint16_t Settings_PlaneIconScalePct();
+void     Settings_SetPlaneIconScalePct(uint16_t pct);
+
 // Flight route source asked first (0.9.8): the one that last worked. Device
 // state, not a setting - not in the web page or the export.
 #define ROUTE_SRC_LOL 0
