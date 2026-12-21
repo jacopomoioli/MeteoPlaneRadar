@@ -6,6 +6,8 @@
 // =============================================================================
 #include "PlaneIcon.h"
 #include "UI.h"
+#include "Canvas16.h"
+#include "PlaneIconData.h"
 #include <math.h>
 #include <string.h>
 #include <ctype.h>
@@ -42,14 +44,13 @@ static const char L_FIGHTER[] =
 static const char L_FREIGHT[] = " A124 A225 IL76 C5 C5M C17 AN22 ";
 static const char L_MILTRANS[] = " C130 C130H C130J C130J30 C30J C27J C160 A400 AN12 ";
 static const char L_QUAD[] =
-  " A340 A342 A343 A345 A346 A380 A388 B741 B742 B743 B744 B747 B748 B74D B74S B74R BLCF"
+  " A340 A342 A343 A345 A346 B741 B742 B743 B744 B747 B748 B74D B74S B74R BLCF"
   " BSCA C135 K35R B703 E3TF E3CF IL96 ";
 static const char L_WIDE[] =
-  " A300 A306 A30B A310 A330 A332 A333 A338 A339 A350 A359 A35K A3ST B762 B763 B764 B767"
+  " A300 A306 A30B A310 A3ST B762 B763 B764 B767"
   " B772 B773 B777 B778 B779 B77L B77W B787 B788 B789 B78X MD11 DC10 ";
 static const char L_NARROW[] =
-  " A318 A319 A320 A321 A19N A20N A21N BCS1 BCS3 C919 B727 B731 B732 B733 B734 B735 B736"
-  " B737 B738 B739 B37M B38M B39M B3XM B752 B753 B757 ";
+  " BCS1 BCS3 C919 B727 B752 B753 B757 ";
 static const char L_REGIONAL[] =
   " CRJX CRJ CRJ1 CRJ2 CRJ7 CRJ9 CRJ100 CRJ200 CRJ440 CRJ700 CRJ705 CRJ900 CRJ900ER"
   " CRJ1000 CRJ1000ER E170 E175 E75S E75L E190 E195 E290 E295 ERJ ERJ135 ERJ140 ERJ145"
@@ -77,6 +78,15 @@ struct KindList { const char* list; uint8_t kind; };
 // Order matters only for the few codes on two lists; the more specific kind
 // comes first.
 static const KindList LISTS[] = {
+  { " A318 A319 A19N ", PI_A319 },
+  { " A320 A20N ", PI_A320 },
+  { " A321 A21N ", PI_A321 },
+  { " B731 B732 B733 B735 B736 B737 B37M ", PI_B737 },
+  { " B734 B738 B38M ", PI_B738 },
+  { " B739 B39M B3XM ", PI_B739 },
+  { " A330 A332 A333 A338 A339 ", PI_A330 },
+  { " A350 A359 A35K ", PI_A350 },
+  { " A380 A388 ", PI_A380 },
   { L_HELI, PI_HELI }, { L_TILT, PI_TILTROTOR }, { L_GLIDER, PI_GLIDER },
   { L_FIGHTER, PI_FIGHTER }, { L_FREIGHT, PI_FREIGHTER }, { L_MILTRANS, PI_MILTRANS },
   { L_QUAD, PI_QUAD }, { L_WIDE, PI_WIDE }, { L_NARROW, PI_NARROW },
@@ -148,226 +158,82 @@ uint8_t PlaneIcon_Classify(const char* type, const char* cat) {
   return PI_GENERIC;
 }
 
-const char* PlaneIcon_Name(uint8_t kind) {
-  static const char* const N[PI_KIND_N] = {
-    "aircraft", "light", "turboprop", "business jet", "regional jet", "narrow-body",
-    "wide-body", "four-engine", "military transport", "heavy freighter", "fighter",
-    "helicopter", "tiltrotor", "glider", "balloon", "drone" };
-  return kind < PI_KIND_N ? N[kind] : N[0];
+static const PlaneIconMask& displayedMask(uint8_t kind, bool hasTrack) {
+  if (kind >= PI_UNKNOWN_TRACK) kind = PI_GENERIC;
+  if (!hasTrack && kind != PI_BALLOON && kind != PI_DRONE) kind = PI_UNKNOWN_TRACK;
+  return PLANE_ICON_MASKS[kind];
 }
 
-// -----------------------------------------------------------------------------
-//  Shapes
-//
-//  Each shape is a list of CONVEX parts in local units: x to the right of the
-//  nose, y forward. A part is { count, mirror, x0,y0, x1,y1, ... }; mirror = 1
-//  draws it again flipped to the other side, which is how both wings come from
-//  one entry. The list ends with a 0. Convex parts can be filled as a triangle
-//  fan from their first vertex - no general polygon filler needed.
-// -----------------------------------------------------------------------------
-static const int8_t SH_GENERIC[] = {   // the original arrow, as one star-shaped fan
-  10, 0,  0,12, 3,1, 13,-8, 3,-5, 3,-7, 0,-12, -3,-7, -3,-5, -13,-8, -3,1,
-  0 };
-static const int8_t SH_NARROW[] = {
-  7, 0,  0,14, 2,11, 2,-10, 1,-14, -1,-14, -2,-10, -2,11,   // fuselage
-  4, 1,  2,4, 13,-3, 13,-5, 2,-1,                          // wing
-  4, 1,  4,1, 6,0, 6,-3, 4,-3,                             // engine
-  4, 1,  1,-9, 6,-12, 6,-14, 1,-12,                        // tailplane
-  0 };
-static const int8_t SH_WIDE[] = {
-  7, 0,  0,14, 3,10, 3,-10, 1,-14, -1,-14, -3,-10, -3,10,
-  4, 1,  3,4, 15,-4, 15,-6, 3,-1,
-  4, 1,  5,2, 8,1, 8,-3, 5,-3,
-  4, 1,  1,-9, 7,-12, 7,-14, 1,-12,
-  0 };
-static const int8_t SH_QUAD[] = {
-  7, 0,  0,14, 3,10, 3,-10, 1,-14, -1,-14, -3,-10, -3,10,
-  4, 1,  3,4, 15,-4, 15,-6, 3,-1,
-  4, 1,  5,2, 7,1, 7,-2, 5,-2,
-  4, 1,  9,-1, 11,-2, 11,-5, 9,-5,
-  4, 1,  1,-9, 7,-12, 7,-14, 1,-12,
-  0 };
-static const int8_t SH_REGIONAL[] = {
-  7, 0,  0,13, 2,10, 2,-9, 1,-13, -1,-13, -2,-9, -2,10,
-  4, 1,  2,3, 11,-2, 11,-4, 2,-1,
-  4, 1,  2,-5, 4,-5, 4,-9, 2,-9,                           // rear engines
-  4, 1,  0,-11, 6,-12, 6,-13, 0,-13,                       // T-tail
-  0 };
-static const int8_t SH_BIZJET[] = {
-  7, 0,  0,12, 2,8, 2,-8, 1,-12, -1,-12, -2,-8, -2,8,
-  4, 1,  2,2, 10,-4, 10,-5, 2,-1,
-  4, 1,  2,-5, 4,-5, 4,-8, 2,-8,
-  4, 1,  0,-10, 5,-12, 5,-13, 0,-12,
-  0 };
-static const int8_t SH_TWINPROP[] = {
-  6, 0,  0,13, 2,10, 2,-11, 0,-13, -2,-11, -2,10,
-  4, 1,  2,3, 14,2, 14,-1, 2,-1,                           // straight wing
-  4, 1,  4,6, 6,6, 6,-1, 4,-1,                             // nacelle ahead of the wing
-  4, 1,  1,-9, 6,-10, 6,-12, 1,-12,
-  0 };
-static const int8_t SH_LIGHT[] = {
-  6, 0,  0,10, 2,8, 2,-9, 0,-11, -2,-9, -2,8,
-  4, 1,  2,5, 14,5, 14,2, 2,2,                             // long straight high wing
-  4, 1,  1,-8, 5,-8, 5,-10, 1,-10,
-  0 };
-static const int8_t SH_MILTRANS[] = {
-  6, 0,  0,13, 3,10, 3,-10, 0,-13, -3,-10, -3,10,
-  4, 1,  3,4, 16,3, 16,0, 3,0,
-  4, 1,  5,7, 7,7, 7,0, 5,0,
-  4, 1,  10,6, 12,6, 12,0, 10,0,
-  4, 1,  1,-9, 7,-10, 7,-12, 1,-12,
-  0 };
-static const int8_t SH_FREIGHTER[] = {
-  7, 0,  0,14, 3,10, 3,-10, 1,-14, -1,-14, -3,-10, -3,10,
-  4, 1,  3,5, 16,-1, 16,-3, 3,1,                           // shoulder wing, mild sweep
-  4, 1,  6,3, 8,2, 8,-1, 6,-1,
-  4, 1,  11,1, 13,0, 13,-3, 11,-3,
-  4, 1,  0,-11, 7,-13, 7,-14, 0,-14,
-  0 };
-static const int8_t SH_FIGHTER[] = {
-  6, 0,  0,13, 2,8, 2,-11, 1,-13, -1,-13, -2,-11,
-  3, 1,  1,6, 10,-6, 1,-6,                                 // delta
-  3, 1,  1,-8, 5,-12, 1,-12,
-  0 };
-static const int8_t SH_GLIDER[] = {
-  6, 0,  0,10, 1,8, 1,-10, 0,-11, -1,-10, -1,8,
-  4, 1,  1,3, 17,2, 17,1, 1,1,                             // very long, very thin
-  4, 1,  0,-9, 4,-9, 4,-10, 0,-10,
-  0 };
-static const int8_t SH_TILT[] = {
-  6, 0,  0,12, 2,9, 2,-10, 0,-12, -2,-10, -2,9,
-  4, 1,  2,2, 10,2, 10,-1, 2,-1,
-  4, 1,  1,-8, 5,-9, 5,-11, 1,-11,
-  0 };
-
-static const int8_t* shapeOf(uint8_t k) {
-  switch (k) {
-    case PI_NARROW:    return SH_NARROW;
-    case PI_WIDE:      return SH_WIDE;
-    case PI_QUAD:      return SH_QUAD;
-    case PI_REGIONAL:  return SH_REGIONAL;
-    case PI_BIZJET:    return SH_BIZJET;
-    case PI_TWINPROP:  return SH_TWINPROP;
-    case PI_LIGHT:     return SH_LIGHT;
-    case PI_MILTRANS:  return SH_MILTRANS;
-    case PI_FREIGHTER: return SH_FREIGHTER;
-    case PI_FIGHTER:   return SH_FIGHTER;
-    case PI_GLIDER:    return SH_GLIDER;
-    case PI_TILTROTOR: return SH_TILT;
-    default:           return SH_GENERIC;
-  }
-}
-
-// Size says weight at a glance - the point the adsb-radar.com scheme makes.
-static float scaleOf(uint8_t k) {
-  switch (k) {
-    case PI_LIGHT:     return 0.80f;
-    case PI_GLIDER:    return 0.85f;
-    case PI_BIZJET:    return 0.85f;
-    case PI_FIGHTER:   return 0.90f;
-    case PI_TWINPROP:  return 0.90f;
-    case PI_REGIONAL:  return 0.95f;
-    case PI_WIDE:      return 1.25f;
-    case PI_MILTRANS:  return 1.15f;
-    case PI_QUAD:      return 1.40f;
-    case PI_FREIGHTER: return 1.40f;
-    default:           return 1.00f;
-  }
-}
-
-// Centre to the furthest point of the icon at zoom 1, whichever way it is
-// turned (0.9.9, for fitting the enlarged icon into the detail panel).
 float PlaneIcon_Radius(uint8_t kind, bool hasTrack) {
-  if (kind == PI_BALLOON) return 10.0f;
-  if (kind == PI_DRONE)   return 14.0f;           // 7 px arms on the diagonal + rotors
-  if (!hasTrack)          return 7.0f;
-  if (kind == PI_HELI)    return 14.0f;           // tail boom and its rotor
-  float m = 0;
-  for (const int8_t* p = shapeOf(kind); *p; p += 2 + 2 * p[0]) {
-    const int n = p[0];
-    for (int i = 0; i < n; i++) {
-      const float r = sqrtf((float)p[2 + 2 * i] * p[2 + 2 * i] + (float)p[3 + 2 * i] * p[3 + 2 * i]);
-      if (r > m) m = r;
-    }
-  }
-  return m * scaleOf(kind);
+  return displayedMask(kind, hasTrack).radius;
+}
+
+const uint8_t* PlaneIcon_Legend(size_t& length) {
+  length = sizeof(PLANE_ICON_LEGEND);
+  return PLANE_ICON_LEGEND;
+}
+
+static inline uint16_t blend565(uint16_t bg, uint16_t fg, unsigned alpha) {
+  if (alpha == 0) return bg;
+  if (alpha == 15) return fg;
+  const unsigned back = 15 - alpha;
+  const unsigned r = ((bg >> 11) * back + (fg >> 11) * alpha + 7) / 15;
+  const unsigned g = (((bg >> 5) & 63) * back + ((fg >> 5) & 63) * alpha + 7) / 15;
+  const unsigned b = ((bg & 31) * back + (fg & 31) * alpha + 7) / 15;
+  return (r << 11) | (g << 5) | b;
+}
+
+static inline unsigned interpolate(unsigned a, unsigned b, unsigned c, unsigned d,
+                                   unsigned fx, unsigned fy) {
+  const unsigned top = a * (16 - fx) + b * fx;
+  const unsigned bottom = c * (16 - fx) + d * fx;
+  return (top * (16 - fy) + bottom * fy + 128) >> 8;
 }
 
 void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, uint16_t col,
                     float zoom) {
-  // 0.9.9: the fixed-size shapes below scale with the zoom too.
-  auto Z = [zoom](float v) { return (int)lroundf(v * zoom); };
-  // Balloons and drones have no meaningful nose; draw them upright.
-  if (kind == PI_BALLOON) {
-    gfx->fillCircle(x, y - Z(3), Z(7), col);
-    gfx->drawLine(x - Z(3), y + Z(3), x - Z(2), y + Z(7), col);
-    gfx->drawLine(x + Z(3), y + Z(3), x + Z(2), y + Z(7), col);
-    gfx->fillRect(x - Z(2), y + Z(7), Z(5), Z(3), col);
-    return;
-  }
-  if (kind == PI_DRONE) {
-    const int d = Z(7), r = Z(3), b = Z(2);
-    gfx->drawLine(x - d, y - d, x + d, y + d, col);
-    gfx->drawLine(x - d, y + d, x + d, y - d, col);
-    gfx->drawCircle(x - d, y - d, r, col); gfx->drawCircle(x + d, y - d, r, col);
-    gfx->drawCircle(x - d, y + d, r, col); gfx->drawCircle(x + d, y + d, r, col);
-    gfx->fillRect(x - b, y - b, 2 * b + 1, 2 * b + 1, col);
-    return;
-  }
-  if (!hasTrack) {
-    // Track unknown - circle with a dot (orientation cannot be determined).
-    gfx->drawCircle(x, y, Z(7), col);
-    if (zoom > 1.5f) gfx->drawCircle(x, y, Z(7) - 1, col);
-    gfx->fillCircle(x, y, Z(2), col);
-    return;
-  }
+  if (!(zoom > 0.0f)) return;
+  auto* pixels = static_cast<Canvas16*>(gfx)->getFramebuffer();
+  if (!pixels) return;
+  const int width = gfx->width(), height = gfx->height();
+  const PlaneIconMask& icon = displayedMask(kind, hasTrack);
+  const uint8_t* mask = PLANE_ICON_PIXELS + icon.offset;
+  const bool rotates = hasTrack && kind != PI_BALLOON && kind != PI_DRONE;
+  const float angle = rotates ? trackDeg * 0.0174532925f : 0.0f;
+  const float cosA = cosf(angle), sinA = sinf(angle);
+  const float halfW = (float)icon.width * zoom / (2 * PLANE_ICON_MASK_SCALE);
+  const float halfH = (float)icon.height * zoom / (2 * PLANE_ICON_MASK_SCALE);
+  const int boxX = (int)ceilf(fabsf(cosA) * halfW + fabsf(sinA) * halfH);
+  const int boxY = (int)ceilf(fabsf(sinA) * halfW + fabsf(cosA) * halfH);
+  const int left = max(0, x - boxX), right = min(width - 1, x + boxX);
+  const int top = max(0, y - boxY), bottom = min(height - 1, y + boxY);
 
-  const float a = trackDeg * 0.0174532925f;
-  const float ca = cosf(a), sa = sinf(a);
-
-  if (kind == PI_HELI) {
-    // Rotor disc, cabin, tail boom with a small tail rotor. The disc is what
-    // makes it read as a helicopter even at the size of a thumbnail.
-    gfx->drawCircle(x, y, Z(11), col);
-    if (zoom > 1.5f) gfx->drawCircle(x, y, Z(11) - 1, col);
-    gfx->fillCircle(x, y, Z(4), col);
-    const int tx = x - (int)(Z(13) * sa), ty = y + (int)(Z(13) * ca);
-    const int w = zoom > 1.5f ? 2 : 1;                         // boom thickness
-    for (int k = -w + 1; k <= w; k++) gfx->drawLine(x + k, y, tx + k, ty, col);
-    const int t = Z(3);
-    gfx->drawLine(tx - (int)(t * ca), ty - (int)(t * sa), tx + (int)(t * ca), ty + (int)(t * sa), col);
-    return;
-  }
-
-  const float s = scaleOf(kind) * zoom;
-  // Same mapping as the original arrow: right = to the right of the nose,
-  // fwd = towards it; track 0 points up.
-  auto rot = [&](float right, float fwd, int* ox, int* oy) {
-    right *= s; fwd *= s;
-    *ox = x + (int)lroundf(right * ca + fwd * sa);
-    *oy = y + (int)lroundf(right * sa - fwd * ca);
-  };
-
-  const int8_t* p = shapeOf(kind);
-  while (*p) {
-    const int n = p[0];
-    const bool mirror = p[1] != 0;
-    const int8_t* v = p + 2;
-    for (int side = 0; side < (mirror ? 2 : 1); side++) {
-      const float m = side ? -1.0f : 1.0f;
-      int px[10], py[10];
-      for (int i = 0; i < n && i < 10; i++) rot(m * v[2 * i], v[2 * i + 1], &px[i], &py[i]);
-      if (p == SH_GENERIC) {
-        // The arrow is not convex - fan it from the centre as it always was.
-        for (int i = 0; i < n; i++) {
-          const int j = (i + 1) % n;
-          gfx->fillTriangle(x, y, px[i], py[i], px[j], py[j], col);
-        }
+  // Inverse rotation in 8.8 fixed point. Each screen pixel reads from the
+  // pre-rendered mask, so outline thickness and antialiasing survive rotation.
+  const float sourceScale = (256.0f * PLANE_ICON_MASK_SCALE) / zoom;
+  const int stepCos = (int)lroundf(cosA * sourceScale);
+  const int stepSin = (int)lroundf(sinA * sourceScale);
+  const int centerU = (icon.width - 1) * 128;
+  const int centerV = (icon.height - 1) * 128;
+  const unsigned limitU = (icon.width - 1) * 256;
+  const unsigned limitV = (icon.height - 1) * 256;
+  for (int sy = top; sy <= bottom; ++sy) {
+    int u = centerU + (left - x) * stepCos + (sy - y) * stepSin;
+    int v = centerV - (left - x) * stepSin + (sy - y) * stepCos;
+    uint16_t* out = pixels + sy * width;
+    for (int sx = left; sx <= right; ++sx, u += stepCos, v -= stepSin) {
+      if ((unsigned)u >= limitU || (unsigned)v >= limitV) continue;
+      const uint8_t* sample = mask + (v >> 8) * icon.width + (u >> 8);
+      const uint8_t a = sample[0], b = sample[1], c = sample[icon.width], d = sample[icon.width + 1];
+      if (!(a | b | c | d)) continue;
+      const unsigned fx = (u >> 4) & 15, fy = (v >> 4) & 15;
+      const unsigned fill = interpolate(a & 15, b & 15, c & 15, d & 15, fx, fy);
+      if (fill == 15) {
+        out[sx] = col;
       } else {
-        for (int i = 1; i + 1 < n; i++)
-          gfx->fillTriangle(px[0], py[0], px[i], py[i], px[i + 1], py[i + 1], col);
+        const unsigned outline = interpolate(a >> 4, b >> 4, c >> 4, d >> 4, fx, fy);
+        if (outline) out[sx] = blend565(blend565(out[sx], C_BLACK, outline), col, fill);
       }
     }
-    p += 2 + 2 * n;
   }
 }

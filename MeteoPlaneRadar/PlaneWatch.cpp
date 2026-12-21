@@ -13,10 +13,6 @@
 #include <WiFi.h>
 #include <string.h>
 
-// Home Assistant alone does not need an eight-second cadence - it polls far
-// less often than that itself.
-#define PLANE_WATCH_HA_PERIOD_MS 30000UL
-
 static unsigned long s_next = 15000;      // after the boot settles
 
 struct Seen { char hex[8]; unsigned long at; };
@@ -57,9 +53,7 @@ static bool passes(const Aircraft& a) {
 }
 
 void PlaneWatch_Tick(bool planesShowing) {
-  const bool alert = Settings_PlaneAlert();
-  const bool ha = Settings_HaEnabled();
-  if (!alert && !ha) return;
+  if (!Settings_PlaneAlert()) return;
   if (planesShowing) return;                        // the screen fetches itself
   const unsigned long now = millis();
   if ((long)(now - s_next) < 0) return;
@@ -67,47 +61,9 @@ void PlaneWatch_Tick(bool planesShowing) {
 
   const float r = watchRadiusKm();
   const bool ok = ADSB_Fetch(Settings_Lat(), Settings_Lon(), r);
-  const unsigned long period = alert ? PLANE_WATCH_PERIOD_MS : PLANE_WATCH_HA_PERIOD_MS;
-  s_next = millis() + (ok ? period : period * 2);
-  if (ok) Status_Set(ST_PLANEWATCH, "OK, %d do %.0f km", ADSB_Count(), r);
-  else    Status_Set(ST_PLANEWATCH, "ceka (pauza %lu s)", ADSB_PauseLeftMs() / 1000UL);
-}
-
-int PlaneWatch_Best(float* kmOut, float* brgOut, bool* winOut) {
-  if (ADSB_DataStale()) return -1;
-  const Aircraft* list = ADSB_List();
-  const int n = ADSB_Count();
-  const bool winOn = Settings_WindowOn();
-  const float winKm = (float)Settings_WindowKm();
-  const float winHalf = Settings_WindowWidth() * 0.5f;
-  const float winAz = (float)Settings_WindowAz();
-  const float nearKm = (float)Settings_PlaneAlertKm();
-
-  int bestWin = -1, bestNear = -1;
-  float kWin = 1e9f, kNear = 1e9f, bWin = 0, bNear = 0;
-  for (int i = 0; i < n; i++) {
-    const Aircraft& a = list[i];
-    if (a.onGround || !passes(a)) continue;
-    float km, brg;
-    Geo_DistBearing(Settings_Lat(), Settings_Lon(), a.lat, a.lon, &km, &brg);
-    if (winOn && km <= winKm && Geo_AngleDiff(brg, winAz) <= winHalf && km < kWin) {
-      bestWin = i; kWin = km; bWin = brg;
-    }
-    if (km <= nearKm && km < kNear) { bestNear = i; kNear = km; bNear = brg; }
-  }
-  if (bestWin >= 0) {
-    if (kmOut) *kmOut = kWin;
-    if (brgOut) *brgOut = bWin;
-    if (winOut) *winOut = true;
-    return bestWin;
-  }
-  if (bestNear >= 0) {
-    if (kmOut) *kmOut = kNear;
-    if (brgOut) *brgOut = bNear;
-    if (winOut) *winOut = false;
-    return bestNear;
-  }
-  return -1;
+  s_next = millis() + (ok ? PLANE_WATCH_PERIOD_MS : PLANE_WATCH_PERIOD_MS * 2);
+  if (ok) Status_Set(ST_PLANEWATCH, "OK, %d within %.0f km", ADSB_Count(), r);
+  else    Status_Set(ST_PLANEWATCH, "retry in %lu s", ADSB_PauseLeftMs() / 1000UL);
 }
 
 bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
@@ -123,8 +79,8 @@ bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
   const float winAz = (float)Settings_WindowAz();
   const float nearKm = (float)Settings_PlaneAlertKm();
 
-  // Same priority as PlaneWatch_Best(), but skipping what was already shown -
-  // otherwise one aircraft parked in the window would block every other one.
+  // Skip aircraft already shown so one parked in the window does not
+  // block alerts for everyone else.
   int best = -1; bool bestIsWin = false; float bestKm = 1e9f;
   for (int i = 0; i < n; i++) {
     const Aircraft& a = list[i];

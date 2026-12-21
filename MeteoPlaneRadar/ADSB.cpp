@@ -64,9 +64,9 @@ static void noteFailure(long retryAfterS) {
   }
   s_blockUntil = millis() + pause;
   s_blocked = true;
-  Serial.printf("ADSB: chyba %d, %u. v rade, pauza %lu s\n",
+  Serial.printf("ADSB: error %d, %u consecutive failures, retry in %lu s\n",
                 s_lastCode, (unsigned)s_failCount, pause / 1000UL);
-  Status_Set(ST_ADSB, "chyba %d, pauza %lu s", s_lastCode, pause / 1000UL);
+  Status_Set(ST_ADSB, "error %d, retry in %lu s", s_lastCode, pause / 1000UL);
 }
 
 static void noteSuccess() {
@@ -180,7 +180,7 @@ static long readBody(HTTPClient& http) {
 
   int declared = http.getSize();               // -1 when chunked / unknown
   if (declared > (int)ADSB_MAX_BODY) {
-    Serial.printf("ADSB: hlaseno %d B, strop je %u B\n",
+    Serial.printf("ADSB: reported %d B, limit is %u B\n",
                   declared, (unsigned)ADSB_MAX_BODY);
     return -1;
   }
@@ -237,10 +237,10 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
   // No link -> keep whatever we last drew (do NOT blank the radar).
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("ADSB: no WiFi");
-    Status_Set(ST_ADSB, "bez WiFi");
+    Status_Set(ST_ADSB, "no WiFi");
     return false;
   }
-  if (!Net_HeapOk("ADSB")) { Status_Set(ST_ADSB, "malo pameti"); return false; }
+  if (!Net_HeapOk("ADSB")) { Status_Set(ST_ADSB, "low memory"); return false; }
   // The gate. Returning at once is the point: the caller's screen and the
   // cycling keep running instead of waiting on a server that is not answering.
   if (ADSB_PauseLeftMs() > 0) return false;
@@ -325,9 +325,9 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     const char* head = s_body;
     while (*head == ' ' || *head == '\r' || *head == '\n' || *head == '\t') head++;
     if (*head != '{') {
-      Serial.printf("ADSB: odpoved nezacina JSON objektem, telo[0..120]: %.120s\n", s_body);
+      Serial.printf("ADSB: expected a JSON object, body[0..120]: %.120s\n", s_body);
       noteFailure(0);
-      Status_Set(ST_ADSB, "neocekavana odpoved");
+      Status_Set(ST_ADSB, "unexpected response");
       return false;
     }
 
@@ -357,11 +357,11 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       // Say WHAT came back, not just that it was wrong. "msg" is the server's
       // own status text; the prefix catches responses that were never the
       // shape we expected in the first place.
-      const char* msg = doc["msg"] | "(zadne msg)";
-      Serial.printf("ADSB: chybi pole letadel - msg: %s\n", msg);
-      Serial.printf("ADSB: telo[0..200]: %.200s\n", s_body);
+      const char* msg = doc["msg"] | "(no message)";
+      Serial.printf("ADSB: missing aircraft array, message: %s\n", msg);
+      Serial.printf("ADSB: body[0..200]: %.200s\n", s_body);
       noteFailure(0);
-      Status_Set(ST_ADSB, "neocekavana odpoved");
+      Status_Set(ST_ADSB, "unexpected response");
       return false;   // valid JSON but wrong shape; a retry would not help
     }
 

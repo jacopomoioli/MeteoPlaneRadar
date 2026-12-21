@@ -2,12 +2,8 @@
 //  MeteoPlaneRadar
 //  WiFi - connect, or put up an access point until someone tells us a network.
 //
-//  WiFiManager is gone as of 0.6.0. Two reasons: its portal is English-only and
-//  cannot be translated, and it blocks the whole sketch while it runs - which
-//  meant suspending the watchdog and freezing the display. The replacement is a
-//  plain access point plus the project's own web page, so the portal speaks the
-//  same two languages as the rest of the device and the main loop keeps
-//  running the whole time.
+//  A plain access point and the project's web page let the main loop keep
+//  running during WiFi setup.
 //
 //  On a first run the access point has no timeout: without a network the
 //  device cannot fetch anything, so there is nothing to go back to.

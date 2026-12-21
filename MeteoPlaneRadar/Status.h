@@ -26,5 +26,5 @@ enum StatusSlot : uint8_t {
 // printf-style; the text is truncated to something the page can show.
 void Status_Set(StatusSlot slot, const char* fmt, ...);
 
-// "OK, 12 letadel (pred 4 s)" - the note plus how long ago it was left.
+// Formats the status note with its age, as in "OK, 12 aircraft (4 s ago)".
 void Status_Text(StatusSlot slot, char* out, size_t cap);

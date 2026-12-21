@@ -61,23 +61,15 @@ static int toDbz(uint16_t c) {
 //  State
 // -----------------------------------------------------------------------------
 static bool   s_active = false;
-static bool   s_valid  = false;
 static int    s_clear  = 0;
 static float  s_maxDbz = -1;
 static float  s_nearKm = -1;
 static int    s_pixels = 0;
 static String s_lastName;
-static String s_frameTime;
 static unsigned long s_nextCheck = 20000;     // let the boot settle first
 
 bool   StormWatch_Active()    { return s_active; }
-bool   StormWatch_Valid()     { return s_valid; }
-float  StormWatch_MaxDbz()    { return s_maxDbz; }
-float  StormWatch_NearestKm() { return s_nearKm; }
-int    StormWatch_Pixels()    { return s_pixels; }
-String StormWatch_FrameTime() { return s_frameTime; }
-
-bool StormWatch_InCoverage() {
+static bool inCoverage() {
   const double la = Settings_Lat(), lo = Settings_Lon();
   return lo >= CHMU_LON_LEFT && lo <= CHMU_LON_DATA_RIGHT &&
          la >= CHMU_LAT_BOTTOM && la <= CHMU_LAT_DATA_TOP;
@@ -181,20 +173,19 @@ static bool analyse(uint8_t* data, size_t size) {
 }
 
 void StormWatch_Tick() {
-  const bool wanted = Settings_StormOnly() || Settings_HaEnabled();
-  if (!wanted) { s_active = false; return; }
+  if (!Settings_StormOnly()) { s_active = false; return; }
   const unsigned long now = millis();
   if ((long)(now - s_nextCheck) < 0) return;
   if (WiFi.status() != WL_CONNECTED) { s_nextCheck = now + STORM_RETRY_MS; return; }
 
-  if (!StormWatch_InCoverage()) {
-    s_active = false; s_valid = false;
-    Status_Set(ST_STORM, "mimo pokryti CHMU");
+  if (!inCoverage()) {
+    s_active = false;
+    Status_Set(ST_STORM, "outside CHMI coverage");
     s_nextCheck = now + STORM_PERIOD_MS;
     return;
   }
   if (!ensureBuffers()) {
-    Status_Set(ST_STORM, "malo pameti");
+    Status_Set(ST_STORM, "low memory");
     s_nextCheck = now + STORM_RETRY_MS;
     return;
   }
@@ -213,7 +204,7 @@ void StormWatch_Tick() {
   }
   if (!data) {
     if (!CHMU_FetchLatest(masked, s_buf, CHMU_MAX_PNG, &size, &name)) {
-      Status_Set(ST_STORM, "chyba stahovani");
+      Status_Set(ST_STORM, "download failed");
       s_nextCheck = millis() + STORM_RETRY_MS;
       return;
     }
@@ -221,26 +212,25 @@ void StormWatch_Tick() {
   }
 
   if (!analyse(data, size)) {
-    Status_Set(ST_STORM, "chyba dekodovani");
+    Status_Set(ST_STORM, "decode failed");
     s_nextCheck = millis() + STORM_RETRY_MS;
     return;
   }
   s_lastName  = name;
-  s_frameTime = CHMU_TimeTextFromName(name);
-  s_valid     = true;
+  const String frameTime = CHMU_TimeTextFromName(name);
 
   const bool storm = s_pixels >= STORM_MIN_PIXELS;
   if (storm) { s_active = true; s_clear = 0; }
   else if (s_active && ++s_clear >= STORM_CLEAR_CHECKS) { s_active = false; s_clear = 0; }
 
   if (s_pixels > 0) {
-    Status_Set(ST_STORM, "%s %s: max %d dBZ, %.0f km", s_active ? "BOURKA" : "klid",
-               s_frameTime.c_str(), (int)s_maxDbz, s_nearKm);
+    Status_Set(ST_STORM, "%s %s: max %d dBZ, %.0f km", s_active ? "STORM" : "clear",
+               frameTime.c_str(), (int)s_maxDbz, s_nearKm);
   } else {
-    Status_Set(ST_STORM, "%s %s: max %d dBZ", s_active ? "BOURKA" : "klid",
-               s_frameTime.c_str(), (int)s_maxDbz);
+    Status_Set(ST_STORM, "%s %s: max %d dBZ", s_active ? "STORM" : "clear",
+               frameTime.c_str(), (int)s_maxDbz);
   }
-  Serial.printf("Bourka: %s, max %.0f dBZ, %d px >= %d dBZ do %u km\n",
-                s_active ? "ANO" : "ne", s_maxDbz, s_pixels, s_thr, (unsigned)Settings_StormKm());
+  Serial.printf("Storm: %s, max %.0f dBZ, %d px >= %d dBZ within %u km\n",
+                s_active ? "active" : "clear", s_maxDbz, s_pixels, s_thr, (unsigned)Settings_StormKm());
   s_nextCheck = millis() + STORM_PERIOD_MS;
 }

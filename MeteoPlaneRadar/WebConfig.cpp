@@ -12,12 +12,12 @@
 #include "Status.h"
 #include "Version.h"
 #include "Config.h"
-#include "Lang.h"
 #include "Net.h"
 #include "Forecast.h"
 #include "NightMode.h"
 #include "UI.h"
 #include "Display_ST7701.h"
+#include "PlaneIcon.h"
 #include "Watchdog.h"
 
 #include <WiFi.h>
@@ -27,21 +27,16 @@
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <esp_heap_caps.h>
+#include <lwip/sockets.h>
+#include <errno.h>
 #include "Board.h"
 #include <esp_system.h>
 #include <math.h>
 #include <string.h>
 #include "TimeZone.h"
-#include "StormWatch.h"
-#include "PlaneWatch.h"
-#include "PlaneIcon.h"
-#include "ADSB.h"
-#include "Outside.h"
-#include <time.h>
 
 // Defined in the .ino - the screen actually on the display.
 extern int  MPR_CurrentScreen();
-extern bool MPR_AlertActive();
 
 static WebServer  s_srv(WEB_PORT);
 static DNSServer  s_dns;
@@ -63,6 +58,14 @@ static JsonDocument  s_pend;             // lat, lon, radarSrc, screens{...}
 static bool          s_pendOn = false;
 static unsigned long s_pendAt = 0;       // millis() of the last such change
 static volatile bool s_updating = false;
+
+static constexpr int PREVIEW_WIDTH = LCD_WIDTH / 2;
+static constexpr int PREVIEW_HEIGHT = LCD_HEIGHT / 2;
+static constexpr size_t PREVIEW_BYTES = PREVIEW_WIDTH * PREVIEW_HEIGHT * sizeof(uint16_t);
+static NetworkClient s_previewClient;
+static uint16_t* s_previewFrame = nullptr;
+static size_t s_previewOffset = 0;
+static uint32_t s_previewProgressAt = 0;
 
 // Queued remote-control requests - see the note in WebConfig.h.
 static int s_reqScreen     = -1;
@@ -168,10 +171,80 @@ static bool authed(JsonDocument& body) {
 // --- Endpoints --------------------------------------------------------------
 static void handleRoot() {
   s_srv.sendHeader("Cache-Control", "no-store");
-  // The charset belongs in the HEADER, not only in a meta tag: a browser that
-  // reads the header first would otherwise guess, and the Czech accents on the
-  // page would come out as mojibake.
+  // Declare UTF-8 in the response as well as the document.
   s_srv.send_P(200, "text/html; charset=utf-8", PAGE_HTML);
+}
+
+static void handlePlaneIconLegend() {
+  size_t size;
+  const uint8_t* png = PlaneIcon_Legend(size);
+  s_srv.sendHeader("Cache-Control", "no-store");
+  s_srv.send_P(200, "image/png", reinterpret_cast<const char*>(png), size);
+}
+
+static uint16_t averagePixels(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
+  const unsigned red = ((a >> 11) + (b >> 11) + (c >> 11) + (d >> 11) + 2) / 4;
+  const unsigned green = (((a >> 5) & 63) + ((b >> 5) & 63) + ((c >> 5) & 63) + ((d >> 5) & 63) + 2) / 4;
+  const unsigned blue = ((a & 31) + (b & 31) + (c & 31) + (d & 31) + 2) / 4;
+  return (red << 11) | (green << 5) | blue;
+}
+
+static void handlePreview() {
+  s_srv.sendHeader("Cache-Control", "no-store");
+  const uint16_t* frame = LCD_DisplayedFrame();
+  if (s_updating || s_previewClient.fd() >= 0 || !frame) {
+    s_srv.send(503, "text/plain", "Preview unavailable");
+    return;
+  }
+  if (NightMode_ScreenOff()) {
+    s_srv.send(204);
+    return;
+  }
+  if (!s_previewFrame) {
+    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(PREVIEW_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!s_previewFrame) {
+      s_srv.send(503, "text/plain", "Preview unavailable");
+      return;
+    }
+  }
+
+  // Capture on the drawing loop so it cannot swap buffers halfway through.
+  // Average 2x2 blocks to preserve thin lines and small text in the preview.
+  uint16_t* out = s_previewFrame;
+  for (int y = 0; y < LCD_HEIGHT; y += 2) {
+    const uint16_t* top = frame + y * LCD_WIDTH;
+    const uint16_t* bottom = top + LCD_WIDTH;
+    for (int x = 0; x < LCD_WIDTH; x += 2) {
+      *out++ = averagePixels(top[x], top[x + 1], bottom[x], bottom[x + 1]);
+    }
+  }
+
+  // Keep the shared socket alive after WebServer releases its copy. Send the
+  // snapshot a chunk at a time from the loop, using nonblocking socket writes.
+  s_srv.setContentLength(PREVIEW_BYTES);
+  s_srv.send(200, "application/octet-stream");
+  s_previewClient = s_srv.client();
+  s_previewOffset = 0;
+  s_previewProgressAt = millis();
+}
+
+static void sendPreviewChunk() {
+  const int fd = s_previewClient.fd();
+  if (fd < 0) return;
+  if (s_updating || millis() - s_previewProgressAt >= 3000) {
+    s_previewClient.stop();
+    return;
+  }
+  const auto* bytes = reinterpret_cast<const uint8_t*>(s_previewFrame);
+  const size_t count = min(PREVIEW_BYTES - s_previewOffset, size_t{8192});
+  const int written = ::send(fd, bytes + s_previewOffset, count, MSG_DONTWAIT);
+  if (written > 0) {
+    s_previewOffset += written;
+    s_previewProgressAt = millis();
+    if (s_previewOffset == PREVIEW_BYTES) s_previewClient.stop();
+  } else if (written == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+    s_previewClient.stop();
+  }
 }
 
 static void handleGetConfig() {
@@ -308,7 +381,7 @@ static void handleStatus() {
   // 0.9.2: a watchdog restart the stuck-loop guard caused says what hung.
   if (const char* w = Watchdog_StuckWhat()) {
     static char rb[48];
-    snprintf(rb, sizeof(rb), "WATCHDOG (zaseknute: %s)", w);
+    snprintf(rb, sizeof(rb), "WATCHDOG (stalled: %s)", w);
     rr = rb;
   }
   doc["resetReason"] = rr;
@@ -321,7 +394,7 @@ static void handleStatus() {
     const int off = TimeZone_Offset();
     snprintf(tzb, sizeof(tzb), "%s (UTC%+d:%02d, %s)", TimeZone_Text(),
              off / 3600, (off < 0 ? -off : off) % 3600 / 60,
-             TimeZone_FromNetwork() ? "podle polohy" : "z Config.h");
+             TimeZone_FromNetwork() ? "from location" : "from Config.h");
     doc["timezone"] = tzb;
   }
 
@@ -365,112 +438,6 @@ static void handleWifiList() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
-// --- Home Assistant (0.8.0) ---------------------------------------------------
-// One flat-ish JSON object for Home Assistant's RESTful integration: poll it
-// every minute or so and pull the values out with value_template. Read-only,
-// no password - it says nothing the screen does not already show to anyone in
-// the room. Off unless switched on in the web UI. NOT TESTED against a real
-// Home Assistant: the shape follows the documented REST sensor, but nobody has
-// pointed one at it yet.
-static const char* const SCREEN_KEYS[SCREEN_N] = {
-  "clock", "planes", "meteo", "forecast", "settings" };
-
-static void handleHa() {
-  if (!Settings_HaEnabled()) {
-    s_srv.send(404, "application/json", "{\"error\":\"disabled\"}");
-    return;
-  }
-  JsonDocument doc;
-  doc["version"] = FW_VERSION;
-  doc["uptime_s"] = (uint32_t)(millis() / 1000UL);
-  doc["ip"]   = WiFi.localIP().toString();
-  doc["ssid"] = WiFi.SSID();
-  doc["rssi"] = WiFi.RSSI();
-  doc["lat"]  = Settings_Lat();
-  doc["lon"]  = Settings_Lon();
-
-  const int scr = MPR_CurrentScreen();
-  doc["screen"] = (scr >= 0 && scr < SCREEN_N) ? SCREEN_KEYS[scr] : "?";
-  doc["night"] = Settings_IsNight();
-  doc["brightness"] = Settings_Backlight();
-
-  // Weather. null rather than 0 when not known yet: a 0 degC reading and "no
-  // data" must not look the same in a graph.
-  if (Forecast_CurrentValid()) {
-    doc["temperature"]  = roundf(Forecast_CurrentTemp() * 10) / 10;
-    doc["wind_kmh"]     = roundf(Forecast_CurrentWind() * 10) / 10;
-    doc["precip_mm"]    = roundf(Forecast_CurrentPrecip() * 10) / 10;
-    doc["weather_code"] = Forecast_CurrentCode();
-  } else {
-    doc["temperature"] = nullptr; doc["wind_kmh"] = nullptr;
-    doc["precip_mm"] = nullptr;   doc["weather_code"] = nullptr;
-  }
-  if (Forecast_DayCount() > 0) {
-    const FcDay& d = Forecast_Days()[0];
-    doc["today_min"] = roundf(d.tmin * 10) / 10;
-    doc["today_max"] = roundf(d.tmax * 10) / 10;
-  }
-  time_t rise, set;
-  if (Forecast_SunTimes(&rise, &set)) {
-    char t[8]; struct tm lt;
-    localtime_r(&rise, &lt); snprintf(t, sizeof(t), "%02d:%02d", lt.tm_hour, lt.tm_min); doc["sunrise"] = t;
-    localtime_r(&set, &lt);  snprintf(t, sizeof(t), "%02d:%02d", lt.tm_hour, lt.tm_min); doc["sunset"] = t;
-  }
-  if (AirQuality_Valid()) {
-    if (AirQuality_Aqi() >= 0) doc["aqi"] = AirQuality_Aqi();
-    doc["pm25"] = roundf(AirQuality_Pm25() * 10) / 10;
-  }
-
-  // Storm watch. Runs whenever this endpoint is on, so these are live even with
-  // the "radar only when a storm is coming" option off.
-  {
-    JsonObject st = doc["storm"].to<JsonObject>();
-    st["active"]    = StormWatch_Active();
-    st["valid"]     = StormWatch_Valid();
-    st["coverage"]  = StormWatch_InCoverage();
-    st["threshold_dbz"] = Settings_StormDbz();
-    st["radius_km"] = Settings_StormKm();
-    if (StormWatch_Valid()) {
-      st["max_dbz"] = StormWatch_MaxDbz() >= 0 ? (int)StormWatch_MaxDbz() : 0;
-      if (StormWatch_NearestKm() >= 0) st["nearest_km"] = roundf(StormWatch_NearestKm());
-      else                             st["nearest_km"] = nullptr;
-      st["area_km2"] = StormWatch_Pixels();
-      st["frame"]    = StormWatch_FrameTime();
-    }
-  }
-
-  // Aircraft. The list is whatever was fetched last: the small watch area
-  // while another screen is up, the radar range while the aircraft screen is.
-  {
-    JsonObject ac = doc["aircraft"].to<JsonObject>();
-    ac["count"] = ADSB_DataStale() ? 0 : ADSB_Count();
-    if (ADSB_DataAgeMs() != 0xFFFFFFFFUL) ac["data_age_s"] = ADSB_DataAgeMs() / 1000UL;
-    ac["stale"] = ADSB_DataStale();
-    ac["alert"] = MPR_AlertActive();
-    float km = 0, brg = 0; bool win = false;
-    const int i = PlaneWatch_Best(&km, &brg, &win);
-    if (i >= 0) {
-      const Aircraft& a = ADSB_List()[i];
-      ac["callsign"]    = a.callsign[0] ? a.callsign : a.hex;
-      ac["hex"]         = a.hex;
-      ac["type"]        = a.type;
-      ac["registration"]= a.reg;
-      ac["kind"]        = PlaneIcon_Name(a.icon);
-      ac["distance_km"] = roundf(km * 10) / 10;
-      ac["bearing"]     = (int)lroundf(brg) % 360;
-      ac["altitude_m"]  = (int)lroundf(a.altFt * 0.3048f);
-      ac["speed_kmh"]   = (int)lroundf(a.gsKt * 1.852f);
-      ac["in_window"]   = win;
-      ac["squawk"]      = a.squawk;
-    } else {
-      ac["callsign"] = nullptr;
-      ac["distance_km"] = nullptr;
-    }
-  }
-
-  sendJson(200, doc);
-}
-
 static void handleScan() {
   JsonDocument doc;
   JsonArray arr = doc.to<JsonArray>();
@@ -511,8 +478,8 @@ static void handleGeocode() {
   }
 
   char url[220];
-  snprintf(url, sizeof(url), "%s?name=%s&count=8&language=%s&format=json",
-           GEOCODE_URL, enc.c_str(), Lang_Code());
+  snprintf(url, sizeof(url), "%s?name=%s&count=8&language=en&format=json",
+           GEOCODE_URL, enc.c_str());
 
   String body;
   if (!Net_GetString(url, body, "GEOKOD")) { s_srv.send(502, "application/json", "[]"); return; }
@@ -592,7 +559,7 @@ static void handlePassword() {
 
 static void handleReboot() {
   // 0.9.8: "Restart now" on the page - what was held back goes in first.
-  if (s_pendOn) { applyPending(); Serial.println("Nastaveni zmeneno, restartuji na zadost"); }
+  if (s_pendOn) { applyPending(); Serial.println("Settings changed, restarting on request"); }
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   ESP.restart();
@@ -628,11 +595,9 @@ static void handleNotFound() {
 static void otaStart() {
   s_updating = true;
   gfx->fillScreen(C_BLACK);
-  UI_TextCentered(LT("Probiha aktualizace...", "Probíhá aktualizace...", "Updating firmware...",
-                     "Prebieha aktualizacia...", "Prebieha aktualizácia..."),
+  UI_TextCentered("Updating firmware...",
                   LCD_HEIGHT / 2 - 10, C_WHITE, 2);
-  UI_TextCentered(LT("Neodpojujte napajeni", "Neodpojujte napájení", "Do not disconnect power",
-                     "Neodpajajte napajanie", "Neodpájajte napájanie"),
+  UI_TextCentered("Do not disconnect power",
                   LCD_HEIGHT / 2 + 20, C_GRAY, 1);
   gfx->flush();
   delay(700);
@@ -642,10 +607,8 @@ static void otaStart() {
 static void otaEnd(bool ok) {
   Set_Backlight(Settings_Backlight());
   gfx->fillScreen(C_BLACK);
-  UI_TextCentered(ok ? LT("Hotovo, restartuji...", "Hotovo, restartuji...", "Done, restarting...",
-                          "Hotovo, restartujem...", "Hotovo, reštartujem...")
-                     : LT("Aktualizace selhala", "Aktualizace selhala", "Update failed",
-                          "Aktualizacia zlyhala", "Aktualizácia zlyhala"),
+  UI_TextCentered(ok ? "Done, restarting..."
+                     : "Update failed",
                   LCD_HEIGHT / 2, ok ? C_GREEN : C_RED, 2);
   gfx->flush();
   s_updating = false;
@@ -668,9 +631,9 @@ static bool updateAuthed() {
 }
 
 static const char UPDATE_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
-<html lang="{{LANG}}"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{TITLE}}</title><style>
+<title>Firmware update</title><style>
 body{background:#111;color:#eee;font:16px system-ui,sans-serif;margin:0;padding:24px;
  max-width:520px;margin-inline:auto}
 h1{font-size:20px;margin:0 0 4px}
@@ -684,55 +647,34 @@ progress{width:100%;height:10px;margin-top:16px}
 #s{margin-top:10px;min-height:1.4em;font-weight:600}
 a{color:#5bf}
 </style></head><body>
-<h1>{{TITLE}}</h1>
-<p>{{HINT}}</p>
+<h1>Firmware update</h1>
+<p>Pick the <b>.ino.bin</b> file. The display goes dark while the firmware is written and lights up again when the update finishes.</p>
 <input type="file" id="f" accept=".bin">
-<button id="b">{{SEND}}</button>
+<button id="b">Upload</button>
 <progress id="p" value="0" max="100"></progress>
 <div id="s"></div>
-<p><a href="/">{{BACK}}</a></p>
+<p><a href="/">Back to settings</a></p>
 <script>
 var f=document.getElementById('f'),b=document.getElementById('b'),
     p=document.getElementById('p'),s=document.getElementById('s');
 b.onclick=function(){
- if(!f.files.length){s.textContent='{{PICK}}';return;}
+ if(!f.files.length){s.textContent='Pick a file first.';return;}
  var fd=new FormData();fd.append('update',f.files[0]);
  var x=new XMLHttpRequest();x.open('POST','/update');
  x.upload.onprogress=function(e){if(e.lengthComputable){
    var v=Math.round(e.loaded/e.total*100);p.value=v;s.textContent=v+' %';}};
  x.onload=function(){b.disabled=false;f.disabled=false;
-   if(x.status==200){p.value=100;s.textContent='{{OK}}';}
-   else{s.textContent='{{FAIL}}: '+(x.responseText||x.status);}};
- x.onerror=function(){b.disabled=false;f.disabled=false;s.textContent='{{FAIL}}';};
+   if(x.status==200){p.value=100;s.textContent='Done. The device is restarting.';}
+   else{s.textContent='Update failed: '+(x.responseText||x.status);}};
+ x.onerror=function(){b.disabled=false;f.disabled=false;s.textContent='Update failed';};
  b.disabled=true;f.disabled=true;s.textContent='0 %';
  x.send(fd);};
 </script></body></html>)rawliteral";
 
 static void handleUpdatePage() {
   if (!updateAuthed()) { s_srv.requestAuthentication(); return; }
-  // The page is UTF-8, so Czech and Slovak get their accents here.
-  const uint8_t l = Lang_Get();
-  auto W = [l](const char* cz, const char* en, const char* sk) {
-    return l == LANG_EN ? en : (l == LANG_SK ? sk : cz);
-  };
-  String p = FPSTR(UPDATE_HTML);
-  p.replace("{{LANG}}",  Lang_Code());
-  p.replace("{{TITLE}}", W("Aktualizace firmwaru", "Firmware update", "Aktualizácia firmvéru"));
-  p.replace("{{HINT}}",  W("Vyberte soubor <b>.ino.bin</b> (ten bez <i>merged</i>). "
-                           "Displej po dobu zápisu zhasne a po dokončení se sám rozsvítí.",
-                           "Pick the <b>.ino.bin</b> file (the one without "
-                           "<i>merged</i>). The display goes dark while the "
-                           "flash is written and comes back on when it is done.",
-                           "Vyberte súbor <b>.ino.bin</b> (ten bez <i>merged</i>). "
-                           "Displej počas zápisu zhasne a po dokončení sa sám rozsvieti."));
-  p.replace("{{SEND}}",  W("Nahrát", "Upload", "Nahrať"));
-  p.replace("{{BACK}}",  W("Zpět na nastavení", "Back to settings", "Späť na nastavenia"));
-  p.replace("{{PICK}}",  W("Nejdřív vyberte soubor.", "Pick a file first.", "Najprv vyberte súbor."));
-  p.replace("{{OK}}",    W("Hotovo. Zařízení se restartuje.", "Done. The device is restarting.",
-                           "Hotovo. Zariadenie sa reštartuje."));
-  p.replace("{{FAIL}}",  W("Aktualizace selhala", "Update failed", "Aktualizácia zlyhala"));
   s_srv.sendHeader("Cache-Control", "no-store");
-  s_srv.send(200, "text/html; charset=utf-8", p);
+  s_srv.send_P(200, "text/html; charset=utf-8", UPDATE_HTML);
 }
 
 // Called repeatedly by WebServer as the body arrives. The whole transfer runs
@@ -771,7 +713,7 @@ static void handleUpdateUpload() {
       if (s_updErr.length()) return;
       if (Update.end(true)) {
         s_updOk = true;
-        Serial.printf("OTA: hotovo, %u B\n", (unsigned)up.totalSize);
+        Serial.printf("OTA: complete, %u B\n", (unsigned)up.totalSize);
         otaEnd(true);
       } else {
         s_updErr = Update.errorString();
@@ -819,13 +761,15 @@ void WebConfig_Begin(bool apMode) {
     } else {
       s_dns.stop();
       if (MDNS.begin(WEB_HOSTNAME)) MDNS.addService("http", "tcp", WEB_PORT);
-      Serial.printf("Web: http://%s.local/ nebo http://%s/\n",
+      Serial.printf("Web: http://%s.local/ or http://%s/\n",
                     WEB_HOSTNAME, WiFi.localIP().toString().c_str());
     }
     return;
   }
 
   s_srv.on("/", HTTP_GET, handleRoot);
+  s_srv.on("/aircraft-icons.png", HTTP_GET, handlePlaneIconLegend);
+  s_srv.on("/api/preview", HTTP_GET, handlePreview);
   s_srv.on("/api/config", HTTP_GET, handleGetConfig);
   s_srv.on("/api/config", HTTP_POST, handlePostConfig);
   s_srv.on("/api/status", HTTP_GET, handleStatus);
@@ -834,7 +778,6 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/scan", HTTP_GET, handleScan);
   s_srv.on("/api/wifi", HTTP_POST, handleWifi);
   s_srv.on("/api/wifilist", HTTP_POST, handleWifiList);
-  s_srv.on("/api/ha", HTTP_GET, handleHa);
   s_srv.on("/api/geocode", HTTP_GET, handleGeocode);
   s_srv.on("/api/export", HTTP_GET, handleExport);
   s_srv.on("/api/export", HTTP_POST, handleExportPost);
@@ -854,14 +797,14 @@ void WebConfig_Begin(bool apMode) {
   if (apMode) {
     s_dns.setErrorReplyCode(DNSReplyCode::NoError);
     s_dns.start(53, "*", WiFi.softAPIP());
-    Serial.printf("Web: portal na http://%s/\n", WiFi.softAPIP().toString().c_str());
+    Serial.printf("Web: portal at http://%s/\n", WiFi.softAPIP().toString().c_str());
   } else {
     if (MDNS.begin(WEB_HOSTNAME)) {
       MDNS.addService("http", "tcp", WEB_PORT);
-      Serial.printf("Web: http://%s.local/ nebo http://%s/\n",
+      Serial.printf("Web: http://%s.local/ or http://%s/\n",
                     WEB_HOSTNAME, WiFi.localIP().toString().c_str());
     } else {
-      Serial.printf("Web: http://%s/  (mDNS se nespustilo)\n",
+      Serial.printf("Web: http://%s/  (mDNS startup failed)\n",
                     WiFi.localIP().toString().c_str());
     }
   }
@@ -871,8 +814,9 @@ void WebConfig_Loop() {
   if (!s_running) return;
   if (s_apMode) s_dns.processNextRequest();
   s_srv.handleClient();
+  sendPreviewChunk();
   if (s_pendOn && millis() - s_pendAt >= RESTART_DELAY_MS) {
-    Serial.println("Nastaveni ceka na restart 2 min, restartuji");
+    Serial.println("Settings have been pending for 2 min, restarting");
     applyPending();
   }
 }

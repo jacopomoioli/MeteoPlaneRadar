@@ -6,16 +6,8 @@
 //  network with no internet at all, so markup, style and script all ship inside
 //  the firmware.
 //
-//  The page is split into TABS. Twenty-five controls in one column is a long
-//  scroll on a phone, and most of them are set once and never touched again -
-//  while the remote control and the status are opened repeatedly, so they get
-//  the landing tab. Tabs rather than separate pages because every field stays
-//  in the DOM: one Save button still posts the whole form, with no partial
-//  saves to reconcile.
-//
-//  The page also translates itself. Shipping both languages as data and
-//  switching them in the browser costs a few kilobytes of flash and saves a
-//  second Czech string table in C that would have to be kept in step by hand.
+//  Tabs keep the controls usable on a phone. Settings are saved individually
+//  when each control changes.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -25,7 +17,7 @@
 #include <Arduino.h>
 
 static const char PAGE_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
-<html lang="cs"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>MeteoPlaneRadar</title>
@@ -76,6 +68,7 @@ button:disabled{cursor:default}
 .abgrid input[type=number]{width:100%;min-width:0;flex:none}
 input[type=file]{max-width:100%}
 #iconLegend .chk{flex-wrap:nowrap}
+#iconLegend .chk .plane-symbol{flex:0 0 42px;height:42px;background-image:url('/aircraft-icons.png');background-repeat:no-repeat}
 .row.crow{flex-wrap:nowrap}
 .row.crow label{flex:1 1 auto;min-width:0}
 #iconLegend .chk span{flex:1 1 0;min-width:0}
@@ -96,6 +89,18 @@ td{padding:5px 0;border-bottom:1px solid var(--line)}
 td:first-child{color:var(--mut);width:50%}
 .hide{display:none}
 #scrBtns button{padding:8px 12px;font-size:14px}
+.preview-card{display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px 16px 18px}
+.preview-screen{position:relative;display:grid;place-items:center;width:min(100%,390px);aspect-ratio:1;
+ border:2px solid var(--line);border-radius:50%;overflow:hidden;background:#05080c;color:var(--fg);padding:0}
+.preview-screen:hover,.preview-screen.running{border-color:var(--acc)}
+.preview-screen:focus-visible{outline:2px solid var(--acc);outline-offset:4px}
+.preview-screen canvas{position:absolute;inset:0;display:block;width:100%;height:100%;opacity:.35}
+.preview-screen.running canvas{opacity:1}
+.preview-screen span{position:relative;padding:6px 12px;border-radius:20px;background:#12161c}
+.preview-screen.running span{display:none}
+.preview-options{display:flex;align-items:center;gap:10px;justify-content:center;flex-wrap:wrap}
+.preview-options select{min-width:76px}
+.preview-state{min-height:1.5em;margin:0;text-align:center;color:var(--mut);font-size:13px}
 @media (max-width:520px){
   .row label{flex:1 1 100%}
   .row input[type=text],.row input[type=password],.row input[type=number],.row select{flex:1 1 100%}
@@ -104,476 +109,376 @@ td:first-child{color:var(--mut);width:50%}
 <header>
   <h1>MeteoPlaneRadar</h1><span class="ver" id="ver"></span>
   <span style="flex:1"></span>
-  <select id="uiLang" onchange="setLang(this.value)"><option value="0">Čeština</option><option value="2">Slovenčina</option><option value="1">English</option></select>
 </header>
 
 <nav class="tabs" id="tabs">
-  <button data-tab="tCtl"    class="on" data-i18n="tabCtl">Ovládání</button>
-  <button data-tab="tLoc"    data-i18n="tabLoc">Poloha</button>
-  <button data-tab="tScr"    data-i18n="tabScr">Obrazovky</button>
-  <button data-tab="tLook"   data-i18n="tabLook">Displej</button>
-  <button data-tab="tClock"  data-i18n="tabClock">Hodiny</button>
-  <button data-tab="tPlanes" data-i18n="tabPlanes">Letadla</button>
-  <button data-tab="tMeteo"  data-i18n="tabMeteo">Meteoradar</button>
-  <button data-tab="tHa"     data-i18n="tabHa">Home Assistant</button>
-  <button data-tab="tSys"    data-i18n="tabSys">Systém</button>
+  <button data-tab="tPreview" class="on" data-copy="tabPreview">Preview</button>
+  <button data-tab="tCtl"    data-copy="tabCtl">Control</button>
+  <button data-tab="tLoc"    data-copy="tabLoc">Location</button>
+  <button data-tab="tScr"    data-copy="tabScr">Screens</button>
+  <button data-tab="tLook"   data-copy="tabLook">Display</button>
+  <button data-tab="tClock"  data-copy="tabClock">Clock</button>
+  <button data-tab="tPlanes" data-copy="tabPlanes">Aircraft</button>
+  <button data-tab="tMeteo"  data-copy="tabMeteo">Weather radar</button>
+  <button data-tab="tSys"    data-copy="tabSys">System</button>
 </nav>
 
 <div class="wrap">
 
-<!-- ================= OVLÁDÁNÍ ================= -->
-<section id="tCtl" class="tab">
+<section id="tPreview" class="tab">
+  <div class="card preview-card">
+    <button type="button" class="preview-screen" id="previewScreen" aria-label="Start preview">
+      <canvas id="previewFrame" width="240" height="240" aria-hidden="true"></canvas>
+      <span data-copy="previewStart">Start preview</span>
+    </button>
+    <div class="preview-options">
+      <label for="previewInterval" data-copy="previewInterval">Refresh interval</label>
+      <select id="previewInterval">
+        <option value="1" selected>1 s</option>
+        <option value="2">2 s</option>
+        <option value="3">3 s</option>
+        <option value="5">5 s</option>
+        <option value="10">10 s</option>
+      </select>
+    </div>
+    <p id="previewStatus" class="preview-state" role="status"></p>
+  </div>
+</section>
+
+<!-- ================= CONTROL ================= -->
+<section id="tCtl" class="tab hide">
   <div class="card hide" id="cardWifi">
-    <h2 data-i18n="wifi">WiFi</h2>
+    <h2 data-copy="wifi">WiFi</h2>
     <p class="hint" id="wifiNow"></p>
-    <div class="row"><label data-i18n="network">Síť</label>
+    <div class="row"><label data-copy="network">Network</label>
       <select id="ssid" style="flex:2 1 220px"></select>
-      <button class="sec" onclick="scan()" data-i18n="scan">Vyhledat</button></div>
-    <div class="row"><label data-i18n="password">Heslo</label><input type="password" id="wpass" style="flex:2 1 220px"></div>
+      <button class="sec" onclick="scan()" data-copy="scan">Scan</button></div>
+    <div class="row"><label data-copy="password">Password</label><input type="password" id="wpass" style="flex:2 1 220px"></div>
     <p class="hint" id="wifiHintTxt"></p>
-    <button onclick="saveWifi()" data-i18n="connect">Připojit</button>
+    <button onclick="saveWifi()" data-copy="connect">Connect</button>
 
     <div id="wifiSlots">
-      <h2 style="margin-top:18px" data-i18n="wifiSaved">Uložené sítě</h2>
-      <p class="hint" data-i18n="wifiSavedHint">Zařízení si pamatuje až tři sítě.</p>
+      <h2 style="margin-top:18px" data-copy="wifiSaved">Saved networks</h2>
+      <p class="hint" data-copy="wifiSavedHint">The device remembers up to three networks. They can be typed in even when out of range - set up the office network while still at home. When the link drops, after a minute the device tries the other saved networks, strongest first. An empty password field keeps the stored password. Saving does not disconnect the device.</p>
       <datalist id="ssidList"></datalist>
       <div class="row"><label>1.</label><input type="text" id="ws0" list="ssidList" maxlength="32" style="flex:2 1 160px"><input type="password" id="wp0" maxlength="64" style="flex:2 1 140px"></div>
       <div class="row"><label>2.</label><input type="text" id="ws1" list="ssidList" maxlength="32" style="flex:2 1 160px"><input type="password" id="wp1" maxlength="64" style="flex:2 1 140px"></div>
       <div class="row"><label>3.</label><input type="text" id="ws2" list="ssidList" maxlength="32" style="flex:2 1 160px"><input type="password" id="wp2" maxlength="64" style="flex:2 1 140px"></div>
-      <button class="sec" onclick="saveWifiList()" data-i18n="wifiSaveList">Uložit sítě</button>
+      <button class="sec" onclick="saveWifiList()" data-copy="wifiSaveList">Save networks</button>
     </div>
   </div>
 
   <div class="card" id="cardRemote">
-    <h2 data-i18n="remote">Dálkové ovládání</h2>
+    <h2 data-copy="remote">Remote control</h2>
     <div class="row" id="scrBtns"></div>
     <div class="row">
       <button class="sec" onclick="stepScreen(-1)">&#8592;</button>
       <button class="sec" onclick="stepScreen(1)">&#8594;</button>
       <span style="flex:1"></span>
-      <span data-i18n="rangeLbl">Rozsah</span>
+      <span data-copy="rangeLbl">Range</span>
       <button class="sec" id="rMinus" onclick="stepRange(-1)">&minus;</button>
       <b id="rangeNow" style="min-width:80px;text-align:center">&ndash;</b>
       <button class="sec" id="rPlus" onclick="stepRange(1)">+</button>
     </div>
-    <p class="hint" data-i18n="remoteHint">Rozsah se mění jen na obrazovkách Letadla a Meteoradar. Zásah pozastaví automatické střídání.</p>
+    <p class="hint" data-copy="remoteHint">The range only applies to the Aircraft and Weather screens. Using this pauses the automatic cycling.</p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="statusHdr">Stav zařízení</h2>
+    <h2 data-copy="statusHdr">Device status</h2>
     <table id="statusTab"></table>
   </div>
 </section>
 
-<!-- ================= POLOHA ================= -->
+<!-- ================= LOCATION ================= -->
 <section id="tLoc" class="tab hide">
   <div class="card">
-    <h2 data-i18n="location">Poloha</h2>
-    <div class="row"><label data-i18n="findCity">Najít město</label>
+    <h2 data-copy="location">Location</h2>
+    <div class="row"><label data-copy="findCity">Find a town</label>
       <input type="text" id="q" style="flex:2 1 200px" placeholder="Praha">
-      <button class="sec" onclick="geo()" data-i18n="search">Hledat</button></div>
-    <div class="row hide" id="geoRow"><label data-i18n="found">Nalezeno</label>
+      <button class="sec" onclick="geo()" data-copy="search">Search</button></div>
+    <div class="row hide" id="geoRow"><label data-copy="found">Found</label>
       <select id="geoSel" style="flex:2 1 240px" onchange="pickCity()"></select></div>
-    <div class="row"><label data-i18n="lat">Zeměpisná šířka</label><input type="number" step="0.0001" id="lat"></div>
-    <div class="row"><label data-i18n="lon">Zeměpisná délka</label><input type="number" step="0.0001" id="lon"></div>
-    <p class="hint" data-i18n="restartHint"></p>
+    <div class="row"><label data-copy="lat">Latitude</label><input type="number" step="0.0001" id="lat"></div>
+    <div class="row"><label data-copy="lon">Longitude</label><input type="number" step="0.0001" id="lon"></div>
+    <p class="hint" data-copy="restartHint"></p>
   </div>
 </section>
 
-<!-- ================= OBRAZOVKY ================= -->
+<!-- ================= SCREENS ================= -->
 <section id="tScr" class="tab hide">
   <div class="card">
-    <h2 data-i18n="screens">Obrazovky</h2>
+    <h2 data-copy="screens">Screens</h2>
     <div class="grid">
-      <label class="chk"><input type="checkbox" id="sClock"><span data-i18n="scrClock">Hodiny</span></label>
-      <label class="chk"><input type="checkbox" id="sPlanes"><span data-i18n="scrPlanes">Letadla</span></label>
-      <label class="chk"><input type="checkbox" id="sMeteo"><span data-i18n="scrMeteo">Meteoradar</span></label>
-      <label class="chk"><input type="checkbox" id="sForecast"><span data-i18n="scrForecast">Předpověď</span></label>
+      <label class="chk"><input type="checkbox" id="sClock"><span data-copy="scrClock">Clock</span></label>
+      <label class="chk"><input type="checkbox" id="sPlanes"><span data-copy="scrPlanes">Aircraft</span></label>
+      <label class="chk"><input type="checkbox" id="sMeteo"><span data-copy="scrMeteo">Weather radar</span></label>
+      <label class="chk"><input type="checkbox" id="sForecast"><span data-copy="scrForecast">Forecast</span></label>
     </div>
-    <p class="hint" data-i18n="scrHint"></p>
-    <p class="hint" data-i18n="restartHint"></p>
-    <div class="row"><label data-i18n="autoRotate">Automatické střídání (sekundy, 0 = vypnuto)</label>
+    <p class="hint" data-copy="scrHint"></p>
+    <p class="hint" data-copy="restartHint"></p>
+    <div class="row"><label data-copy="autoRotate">Auto cycling (seconds, 0 = off)</label>
       <input type="number" id="autoRotate" min="0" max="3600" step="5"></div>
-    <p class="hint" data-i18n="rotHint">Střídání pozastaví přejetí prstem, dlouhý stisk nebo přepnutí z prohlížeče — na trojnásobek intervalu, pak pokračuje samo. Obyčejné klepnutí ho nezastaví, otevřený detail letadla ho drží. Na obrazovce Nastavení se nestřídá.</p>
-    <div class="row"><label data-i18n="dotsHide">Tečky obrazovek nahoře</label>
+    <p class="hint" data-copy="rotHint">Cycling is paused by a swipe, a long press or a switch from the browser - for three times the interval, then it resumes on its own. A plain tap does not stop it; an open aircraft detail holds it. It does not run on the Settings screen.</p>
+    <div class="row"><label data-copy="dotsHide">Screen dots at the top</label>
       <select id="dotsHide">
-        <option value="0" data-i18n="dotsAlways">vždy zobrazené</option>
-        <option value="3" data-i18n="dots3">skrýt po 3 s</option>
-        <option value="5" data-i18n="dots5">skrýt po 5 s</option>
-        <option value="10" data-i18n="dots10">skrýt po 10 s</option>
+        <option value="0" data-copy="dotsAlways">always shown</option>
+        <option value="3" data-copy="dots3">hide after 3 s</option>
+        <option value="5" data-copy="dots5">hide after 5 s</option>
+        <option value="10" data-copy="dots10">hide after 10 s</option>
       </select></div>
-    <p class="hint" data-i18n="dotsHint"></p>
+    <p class="hint" data-copy="dotsHint"></p>
   </div>
 </section>
 
-<!-- ================= DISPLEJ (Vzhled before 0.9.8) ================= -->
+<!-- ================= DISPLAY ================= -->
 <section id="tLook" class="tab hide">
   <div class="card">
-    <h2 data-i18n="brightness">Jas</h2>
-    <div class="row"><label data-i18n="briDay">Denní jas</label><input type="range" id="briDay" min="10" max="100"><span id="briDayV"></span></div>
-    <div class="row"><label data-i18n="briNight">Noční jas</label><input type="range" id="briNight" min="5" max="100"><span id="briNightV"></span></div>
-    <div class="row"><label data-i18n="nightMode">Noční jas zapínat</label>
+    <h2 data-copy="brightness">Brightness</h2>
+    <div class="row"><label data-copy="briDay">Day brightness</label><input type="range" id="briDay" min="10" max="100"><span id="briDayV"></span></div>
+    <div class="row"><label data-copy="briNight">Night brightness</label><input type="range" id="briNight" min="5" max="100"><span id="briNightV"></span></div>
+    <div class="row"><label data-copy="nightMode">Night brightness</label>
       <select id="nightMode">
-        <option value="0" data-i18n="nmManual">ručně (klepnutím na hodiny)</option>
-        <option value="1" data-i18n="nmSun">podle slunce</option>
-        <option value="2" data-i18n="nmClock">podle času</option>
+        <option value="0" data-copy="nmManual">by hand (tap the clock)</option>
+        <option value="1" data-copy="nmSun">with the sun</option>
+        <option value="2" data-copy="nmClock">by the clock</option>
       </select></div>
-    <div id="nmSunRow" class="row"><label data-i18n="nightOffset">Posun proti východu/západu (min)</label><input type="number" id="nightOffset" min="-120" max="120"></div>
-    <div id="nmClockRow" class="row"><label data-i18n="nightWindow">Noc od – do</label>
+    <div id="nmSunRow" class="row"><label data-copy="nightOffset">Offset from sunrise/sunset (min)</label><input type="number" id="nightOffset" min="-120" max="120"></div>
+    <div id="nmClockRow" class="row"><label data-copy="nightWindow">Night from – to</label>
       <span class="tpair"><input type="time" id="nightFrom"> – <input type="time" id="nightTo"></span></div>
-    <p class="hint" data-i18n="nightHint"></p>
+    <p class="hint" data-copy="nightHint"></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="darkHdr">Vypnutí displeje v noci</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="darkOn"><span data-i18n="darkOn">Vypínat displej v noci</span></label></div>
+    <h2 data-copy="darkHdr">Display off at night</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="darkOn"><span data-copy="darkOn">Switch the display off at night</span></label></div>
     <div class="dep" data-dep="darkOn">
-      <div class="row"><label data-i18n="darkWindow">Vypnuto od – do</label>
+      <div class="row"><label data-copy="darkWindow">Off from – to</label>
         <span class="tpair"><input type="time" id="darkFrom"> – <input type="time" id="darkTo"></span></div>
-      <div class="row"><label class="chk"><input type="checkbox" id="darkAlerts"><span data-i18n="darkAlerts">Upozornění na letadlo rozsvítí displej</span></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="darkAlerts"><span data-copy="darkAlerts">Aircraft alerts light the display</span></label></div>
     </div>
-    <p class="hint" data-i18n="darkHint"></p>
+    <p class="hint" data-copy="darkHint"></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="fontHdr">Písmo</h2>
-    <div class="row"><label data-i18n="clockFont">Písmo (všechny obrazovky)</label>
+    <h2 data-copy="fontHdr">Typeface</h2>
+    <div class="row"><label data-copy="clockFont">Typeface (all screens)</label>
       <select id="clockFont">
         <option value="1">Inter</option>
         <option value="2">Poppins</option>
-        <option value="3" data-i18n="fontThin">Inter tenké</option>
-        <option value="0" data-i18n="fontPixel">pixelové (původní)</option>
+        <option value="3" data-copy="fontThin">Inter thin</option>
+        <option value="0" data-copy="fontPixel">pixel (original)</option>
       </select></div>
   </div>
 </section>
 
-<!-- ================= HODINY (0.9.8: from Appearance) ================= -->
+<!-- ================= CLOCK ================= -->
 <section id="tClock" class="tab hide">
   <div class="card">
-    <h2 data-i18n="clockHdr">Hodiny</h2>
-    <div class="row"><label data-i18n="secStyle">Vteřinový prstenec</label>
+    <h2 data-copy="clockHdr">Clock</h2>
+    <div class="row"><label data-copy="secStyle">Seconds ring</label>
       <select id="secStyle">
-        <option value="0" data-i18n="secOff">vypnuto</option>
-        <option value="1" data-i18n="secDots">tečky</option>
-        <option value="2" data-i18n="secLine">čára</option>
-        <option value="3" data-i18n="secComet">kometa</option>
+        <option value="0" data-copy="secOff">off</option>
+        <option value="1" data-copy="secDots">dots</option>
+        <option value="2" data-copy="secLine">line</option>
+        <option value="3" data-copy="secComet">comet</option>
       </select></div>
-    <div class="row"><label data-i18n="clockColor">Barva hodin</label><input type="color" id="clockColor"></div>
-    <div class="row"><label data-i18n="secColor">Barva vteřin</label><input type="color" id="secColor"></div>
-    <div class="row"><label data-i18n="clockLayout">Rozložení hodin</label>
+    <div class="row"><label data-copy="clockColor">Clock colour</label><input type="color" id="clockColor"></div>
+    <div class="row"><label data-copy="secColor">Seconds colour</label><input type="color" id="secColor"></div>
+    <div class="row"><label data-copy="clockLayout">Clock layout</label>
       <select id="clockLayout">
-        <option value="0" data-i18n="clA">základní</option>
-        <option value="1" data-i18n="clC">se Sluncem a Měsícem</option>
-        <option value="2" data-i18n="clD">s předpovědí na příští hodiny</option>
+        <option value="0" data-copy="clA">basic</option>
+        <option value="1" data-copy="clC">with the Sun and the Moon</option>
+        <option value="2" data-copy="clD">with the next hours</option>
       </select></div>
-    <p class="hint" data-i18n="clockLayoutHint"></p>
-    <div class="row"><label class="chk"><input type="checkbox" id="nameDay"><span data-i18n="nameDay">Zobrazit svátek nad datem</span></label></div>
-    <p class="hint" data-i18n="nameDayHint"></p>
+    <p class="hint" data-copy="clockLayoutHint"></p>
   </div>
 </section>
 
-<!-- ================= LETADLA ================= -->
+<!-- ================= AIRCRAFT ================= -->
 <section id="tPlanes" class="tab hide">
   <div class="card">
-    <h2 data-i18n="planes">Letadla</h2>
-    <div class="row"><label data-i18n="altMin">Nejnižší výška</label><input type="number" id="altMin" min="0" max="60000"></div>
-    <div class="row"><label data-i18n="altMax">Nejvyšší výška</label><input type="number" id="altMax" min="0" max="60000"></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="onlyCallsign"><span data-i18n="onlyCs">Jen letadla s callsignem</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="squawkAlert"><span data-i18n="sqAlert">Upozornit na nouzové squawky (7500/7600/7700)</span></label></div>
-    <div class="row"><label data-i18n="watch">Sledovaný callsign nebo ICAO</label><input type="text" id="watch" maxlength="9" placeholder="CSA1234"></div>
-    <p class="hint" data-i18n="planesHint">Filtry se týkají jen kreslení. Nouzový squawk ani sledované letadlo neschovají.</p>
+    <h2 data-copy="planes">Aircraft</h2>
+    <div class="row"><label data-copy="altMin">Minimum altitude</label><input type="number" id="altMin" min="0" max="60000"></div>
+    <div class="row"><label data-copy="altMax">Maximum altitude</label><input type="number" id="altMax" min="0" max="60000"></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="onlyCallsign"><span data-copy="onlyCs">Only aircraft with a callsign</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="squawkAlert"><span data-copy="sqAlert">Alert on emergency squawks (7500/7600/7700)</span></label></div>
+    <div class="row"><label data-copy="watch">Watched callsign or ICAO</label><input type="text" id="watch" maxlength="9" placeholder="CSA1234"></div>
+    <p class="hint" data-copy="planesHint">Filters affect drawing only. They never hide an emergency squawk or a watched aircraft.</p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="planesView">Zobrazení radaru</h2>
-    <div class="row"><label data-i18n="topBearing">Okno míří na (nahoře na radaru)</label>
+    <h2 data-copy="planesView">Radar view</h2>
+    <div class="row"><label data-copy="topBearing">Window faces (top of the radar)</label>
       <select id="topBearing">
-        <option value="0" data-i18n="dir0">sever (S)</option>
-        <option value="45" data-i18n="dir45">severovýchod (SV)</option>
-        <option value="90" data-i18n="dir90">východ (V)</option>
-        <option value="135" data-i18n="dir135">jihovýchod (JV)</option>
-        <option value="180" data-i18n="dir180">jih (J)</option>
-        <option value="225" data-i18n="dir225">jihozápad (JZ)</option>
-        <option value="270" data-i18n="dir270">západ (Z)</option>
-        <option value="315" data-i18n="dir315">severozápad (SZ)</option>
+        <option value="0" data-copy="dir0">north (N)</option>
+        <option value="45" data-copy="dir45">north-east (NE)</option>
+        <option value="90" data-copy="dir90">east (E)</option>
+        <option value="135" data-copy="dir135">south-east (SE)</option>
+        <option value="180" data-copy="dir180">south (S)</option>
+        <option value="225" data-copy="dir225">south-west (SW)</option>
+        <option value="270" data-copy="dir270">west (W)</option>
+        <option value="315" data-copy="dir315">north-west (NW)</option>
       </select></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="metric"><span data-i18n="metric">Metrické jednotky (m, km/h)</span></label></div>
-    <p class="hint" data-i18n="planesViewHint"></p>
-    <div class="row"><label class="chk"><input type="checkbox" id="showRoute"><span data-i18n="showRoute">Zobrazit trasu (odkud – kam) v detailu letadla</span></label></div>
-    <p class="hint" data-i18n="showRouteHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="metric"><span data-copy="metric">Metric units (m, km/h)</span></label></div>
+    <p class="hint" data-copy="planesViewHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="showRoute"><span data-copy="showRoute">Show the route (from – to) in the aircraft detail</span></label></div>
+    <p class="hint" data-copy="showRouteHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineName"><span data-copy="planeAirlineName">Airline name in aircraft details</span></label></div>
   </div>
 
   <div class="card">
-    <h2 data-i18n="planeMapLayers">Vrstvy mapy</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-i18n="planeLakes">Obrysy jezer</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-i18n="planeAirports">Letiště</span></label></div>
+    <h2 data-copy="planeMapLayers">Map layers</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-copy="planeAirports">Airports</span></label></div>
     <div class="dep" data-dep="planeAirports">
-      <div class="row"><label for="airportCodeFormat" data-i18n="airportCodeFormat">Kódy letišť</label>
+      <div class="row"><label for="airportCodeFormat" data-copy="airportCodeFormat">Airport codes</label>
         <select id="airportCodeFormat">
           <option value="icao">ICAO</option>
           <option value="iata">IATA</option>
         </select></div>
-      <p class="hint" data-i18n="airportCodeHint"></p>
+      <p class="hint" data-copy="airportCodeHint"></p>
     </div>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-i18n="planeCityNames">Názvy měst</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-copy="planeCityNames">City names</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineLogos"><span data-copy="planeAirlineLogos">Airline logos</span></label></div>
   </div>
 
   <div class="card">
-    <h2 data-i18n="altHdr">Barvy podle výšky</h2>
+    <h2 data-copy="altHdr">Colours by altitude</h2>
     <div class="abgrid">
-      <label><span data-i18n="altB1">1. hranice</span><input type="number" id="ab0" min="100" max="20000" step="100"></label>
-      <label><span data-i18n="altB2">2. hranice</span><input type="number" id="ab1" min="100" max="20000" step="100"></label>
-      <label><span data-i18n="altB3">3. hranice</span><input type="number" id="ab2" min="100" max="20000" step="100"></label>
+      <label><span data-copy="altB1">1. hranice</span><input type="number" id="ab0" min="100" max="20000" step="100"></label>
+      <label><span data-copy="altB2">2. hranice</span><input type="number" id="ab1" min="100" max="20000" step="100"></label>
+      <label><span data-copy="altB3">3. hranice</span><input type="number" id="ab2" min="100" max="20000" step="100"></label>
     </div>
     <div class="row crow"><label id="al0"></label><input type="color" id="ac0"></div>
     <div class="row crow"><label id="al1"></label><input type="color" id="ac1"></div>
     <div class="row crow"><label id="al2"></label><input type="color" id="ac2"></div>
     <div class="row crow"><label id="al3"></label><input type="color" id="ac3"></div>
-    <div class="row"><button class="sec" onclick="altDefaults()" data-i18n="altDef">Výchozí barvy a hranice</button></div>
-    <p class="hint" data-i18n="altHint"></p>
+    <div class="row"><button class="sec" onclick="altDefaults()" data-copy="altDef">Default colours and boundaries</button></div>
+    <p class="hint" data-copy="altHint"></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="winHdr">Výhled z okna</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="windowOn"><span data-i18n="winOn">Používat výhled z okna</span></label></div>
+    <h2 data-copy="winHdr">Window view</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="windowOn"><span data-copy="winOn">Use the window view</span></label></div>
     <div class="dep" data-dep="windowOn">
-      <div class="row"><label data-i18n="winW">Šířka výhledu (°)</label><input type="number" id="windowWidth" min="10" max="300" step="5"></div>
-      <div class="row"><label data-i18n="winKm">Dohled (km)</label><input type="number" id="windowKm" min="1" max="100" step="1"></div>
+      <div class="row"><label data-copy="winW">Width of the view (°)</label><input type="number" id="windowWidth" min="10" max="300" step="5"></div>
+      <div class="row"><label data-copy="winKm">Visibility (km)</label><input type="number" id="windowKm" min="1" max="100" step="1"></div>
     </div>
-    <p class="hint" data-i18n="winHint"></p>
+    <p class="hint" data-copy="winHint"></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="paHdr">Letadlo poblíž</h2>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeAlert"><span data-i18n="planeAlert">Ukázat letadla jen když je letadlo blízko</span></label></div>
+    <h2 data-copy="paHdr">Aircraft nearby</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeAlert"><span data-copy="planeAlert">Show the aircraft only when one is near (or in the window view)</span></label></div>
     <div class="dep" data-dep="planeAlert">
-      <div class="row"><label data-i18n="paKm">Do vzdálenosti (km)</label><input type="number" id="planeAlertKm" min="1" max="50" step="1"></div>
-      <div class="row"><label data-i18n="paSec">Ukázat na (sekundy)</label><input type="number" id="planeAlertSec" min="5" max="300" step="5"></div>
-      <div class="row"><label data-i18n="paMode">Co ukázat</label>
+      <div class="row"><label data-copy="paKm">Within (km)</label><input type="number" id="planeAlertKm" min="1" max="50" step="1"></div>
+      <div class="row"><label data-copy="paSec">Show for (seconds)</label><input type="number" id="planeAlertSec" min="5" max="300" step="5"></div>
+      <div class="row"><label data-copy="paMode">What to show</label>
         <select id="planeAlertMode">
-          <option value="0" data-i18n="paMode0">Hned detail letadla</option>
-          <option value="1" data-i18n="paMode1">Nejdřív radar, pak detail</option>
-          <option value="2" data-i18n="paMode2">Jen radar s označeným letadlem</option>
+          <option value="0" data-copy="paMode0">The aircraft detail at once</option>
+          <option value="1" data-copy="paMode1">The radar first, then the detail</option>
+          <option value="2" data-copy="paMode2">Only the radar with the aircraft marked</option>
         </select></div>
-      <p class="hint" data-i18n="paModeHint"></p>
+      <p class="hint" data-copy="paModeHint"></p>
     </div>
-    <p class="hint" data-i18n="paHint"></p>
+    <p class="hint" data-copy="paHint"></p>
   </div>
 
   <div class="card">
-    <h2 data-i18n="iconHdr">Ikony letadel</h2>
-    <p class="hint" data-i18n="iconIntro"></p>
+    <h2 data-copy="iconHdr">Aircraft icons</h2>
+    <p class="hint" data-copy="iconIntro"></p>
     <div id="iconLegend" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 14px;margin-top:10px"></div>
-    <p class="hint" data-i18n="iconCredit"></p>
+    <p class="hint" data-copy="iconCredit"></p>
   </div>
 </section>
 
-<!-- ================= METEORADAR (0.9.8: from Screens) ================= -->
+<!-- ================= WEATHER RADAR ================= -->
 <section id="tMeteo" class="tab hide">
   <div class="card">
-    <h2 data-i18n="radar">Meteoradar</h2>
-    <div class="row"><label data-i18n="radarSrc">Zdroj dat</label>
+    <h2 data-copy="radar">Weather radar</h2>
+    <div class="row"><label data-copy="radarSrc">Data source</label>
       <select id="radarSrc">
-        <option value="0" data-i18n="srcChmu">ČHMÚ (ostřejší, jen ČR)</option>
-        <option value="2" data-i18n="srcChmuM">ČHMÚ masked (jen srážky dopadající na zem)</option>
-        <option value="1" data-i18n="srcRv">RainViewer (Evropa i svět)</option>
+        <option value="0" data-copy="srcChmu">CHMU (sharper, Czechia only)</option>
+        <option value="2" data-copy="srcChmuM">CHMU masked (only rain reaching the ground)</option>
+        <option value="1" data-copy="srcRv">RainViewer (Europe and beyond)</option>
       </select></div>
-    <p class="hint" data-i18n="srcDiff"></p>
-    <p class="hint" data-i18n="radarHint">Mimo ČR nemá ČHMÚ data a obrazovka zůstane prázdná — použijte RainViewer.</p>
-    <p class="hint" data-i18n="restartHint"></p>
-    <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-i18n="mtLegend">Zobrazit legendu (dBZ / mm/h)</span></label></div>
-    <p class="hint" data-i18n="mtLegendHint">Legenda zabírá levý okraj mapy. Když stupnici znáte, dá se skrýt a je vidět víc území.</p>
+    <p class="hint" data-copy="srcDiff"></p>
+    <p class="hint" data-copy="radarHint">Outside Czechia CHMU has no data and the screen stays blank — use RainViewer.</p>
+    <p class="hint" data-copy="restartHint"></p>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-copy="mtLegend">Show the legend (dBZ / mm/h)</span></label></div>
+    <p class="hint" data-copy="mtLegendHint">The legend takes up the left edge of the map. If you know the scale, hide it and see more ground.</p>
 
-    <h3 data-i18n="stormHdr">Meteoradar jen při bouřce</h3>
-    <div class="row"><label class="chk"><input type="checkbox" id="stormOnly"><span data-i18n="stormOnly">Meteoradar ve střídání jen když se blíží srážky/bouřka</span></label></div>
+    <h3 data-copy="stormHdr">Weather radar only for storms</h3>
+    <div class="row"><label class="chk"><input type="checkbox" id="stormOnly"><span data-copy="stormOnly">Weather radar in the cycling only when rain/a storm is coming</span></label></div>
     <div class="dep" data-dep="stormOnly">
-      <div class="row"><label data-i18n="stormDbz">Odraz aspoň (dBZ)</label><input type="number" id="stormDbz" min="4" max="60" step="1"></div>
-      <div class="row"><label data-i18n="stormKm">Do vzdálenosti (km)</label><input type="number" id="stormKm" min="5" max="250" step="5"></div>
+      <div class="row"><label data-copy="stormDbz">Echo at least (dBZ)</label><input type="number" id="stormDbz" min="4" max="60" step="1"></div>
+      <div class="row"><label data-copy="stormKm">Within (km)</label><input type="number" id="stormKm" min="5" max="250" step="5"></div>
     </div>
-    <p class="hint" data-i18n="stormHint"></p>
+    <p class="hint" data-copy="stormHint"></p>
   </div>
 </section>
 
-<!-- ================= HOME ASSISTANT ================= -->
-<section id="tHa" class="tab hide">
-  <div class="card">
-    <h2>Home Assistant</h2>
-    <p class="hint warn" data-i18n="haUntested"></p>
-    <div class="row"><label class="chk"><input type="checkbox" id="haEnabled"><span data-i18n="haOn">Zpřístupnit data pro Home Assistant</span></label></div>
-    <p class="hint" data-i18n="haHow"></p>
-    <div class="dep" data-dep="haEnabled">
-      <p><b id="haUrl"></b> &nbsp;<a id="haLink" target="_blank" rel="noopener" data-i18n="haOpen">otevřít</a></p>
-      <p class="hint" data-i18n="haYamlHint"></p>
-      <pre id="haYaml" style="background:#0e1218;border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;font-size:12px;white-space:pre"></pre>
-      <button class="sec" onclick="copyHa()" data-i18n="haCopy">Zkopírovat</button>
-    </div>
-  </div>
-</section>
-
-<!-- ================= SYSTÉM ================= -->
+<!-- ================= SYSTEM ================= -->
 <section id="tSys" class="tab hide">
   <div class="card">
-    <h2 data-i18n="system">Systém</h2>
-    <div class="row"><label data-i18n="adminPass">Heslo správce</label>
+    <h2 data-copy="system">System</h2>
+    <div class="row"><label data-copy="adminPass">Admin password</label>
       <input type="password" id="adminPass" placeholder="•••" autocomplete="current-password"></div>
     <p class="hint" id="pwState"></p>
-    <p class="hint" data-i18n="passHint"></p>
+    <p class="hint" data-copy="passHint"></p>
     <div class="row" style="margin-top:12px">
-      <button class="sec" onclick="location='/update'" data-i18n="fwUpdate">Aktualizace firmwaru</button>
-      <button class="sec" onclick="location.href='/api/export'" data-i18n="export">Export nastavení</button>
-      <button class="sec" onclick="document.getElementById('imp').click()" data-i18n="import">Import</button>
+      <button class="sec" onclick="location='/update'" data-copy="fwUpdate">Firmware update</button>
+      <button class="sec" onclick="location.href='/api/export'" data-copy="export">Export settings</button>
+      <button class="sec" onclick="document.getElementById('imp').click()" data-copy="import">Import</button>
       <input type="file" id="imp" class="hide" accept="application/json" onchange="importCfg(this)">
-      <button class="sec" onclick="doReboot()" data-i18n="reboot">Restart</button>
-      <button class="danger" onclick="doReset()" data-i18n="factory">Tovární reset</button>
+      <button class="sec" onclick="doReboot()" data-copy="reboot">Reboot</button>
+      <button class="danger" onclick="doReset()" data-copy="factory">Factory reset</button>
     </div>
   </div>
 
   <div class="card">
-    <h2 data-i18n="pwChangeHdr">Změnit heslo správce</h2>
-    <div class="row"><label data-i18n="pwCur">Současné heslo</label>
+    <h2 data-copy="pwChangeHdr">Change the admin password</h2>
+    <div class="row"><label data-copy="pwCur">Current password</label>
       <input type="password" id="pwCur" placeholder="•••" autocomplete="current-password"></div>
-    <div class="row"><label data-i18n="newPass">Nové heslo</label>
+    <div class="row"><label data-copy="newPass">New password</label>
       <input type="password" id="newPass" autocomplete="new-password"></div>
-    <div class="row"><label data-i18n="newPass2">Nové heslo znovu</label>
+    <div class="row"><label data-copy="newPass2">New password again</label>
       <input type="password" id="newPass2" autocomplete="new-password"></div>
-    <div class="row"><button class="sec" onclick="changePw()" data-i18n="pwChange">Změnit heslo</button></div>
-    <p class="hint" data-i18n="pwChangeHint"></p>
-    <p class="hint" data-i18n="passNote"></p>
+    <div class="row"><button class="sec" onclick="changePw()" data-copy="pwChange">Change password</button></div>
+    <p class="hint" data-copy="pwChangeHint"></p>
+    <p class="hint" data-copy="passNote"></p>
   </div>
 
   <div class="card">
 
     <!-- Data source credits for services used by the firmware. -->
-    <h2 data-i18n="srcTitle">Zdroje dat</h2>
-    <p class="hint" data-i18n="srcIntro">Data pocházejí z těchto služeb. Několik z nich vyžaduje uvedení zdroje, proto jsou uvedeny zde. Podrobnosti a podmínky jsou v souboru LICENSE.txt.</p>
+    <h2 data-copy="srcTitle">Data sources</h2>
+    <p class="hint" data-copy="srcIntro">The data comes from the services below. Several of them require their source to be credited, which is why they are listed here. The full terms are in LICENSE.txt.</p>
     <p class="hint">
       <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a> ·
       <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb</a> ·
-      <a href="https://opendata.chmi.cz" target="_blank" rel="noopener">ČHMÚ</a> ·
+      <a href="https://opendata.chmi.cz" target="_blank" rel="noopener">CHMI</a> ·
       <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a> ·
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
       <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
-      <span data-i18n="srcNameDays">svátky</span>: <a href="https://github.com/OzzyCzech/namedays-cs" target="_blank" rel="noopener">namedays-cs</a> (Roman Ožana, MIT),
-      <a href="https://github.com/jozefgrencik/slovak-name-days" target="_blank" rel="noopener">slovak-name-days</a> (Jozef Grenčík, MIT) ·
-      <span data-i18n="srcIcons">ikony letadel podle</span> <a href="https://adsb-radar.com" target="_blank" rel="noopener">ADS-B Radar</a>
+      <span data-copy="srcIcons">aircraft silhouettes from</span> <a href="https://github.com/wiedehopf/tar1090/blob/5d59b1ba2c5e30eb23f1161940367b7767f10ad5/html/markers.js" target="_blank" rel="noopener">tar1090</a>
     </p>
   </div>
 </section>
 
 </div>
 
-<div class="bar hide" id="rsBar"><span id="rsTxt"></span><button onclick="restartNow()" data-i18n="rsNow">Restartovat teď</button></div>
+<div class="bar hide" id="rsBar"><span id="rsTxt"></span><button onclick="restartNow()" data-copy="rsNow">Restart now</button></div>
 <div id="msg"></div>
 
 <script>
-const D={
- cs:{tabCtl:"Ovládání",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Letadla",
-  tabSys:"Systém",
-  timezone:"Časové pásmo",
-  wifi:"WiFi",network:"Síť",password:"Heslo",scan:"Vyhledat",connect:"Připojit",
-  wifiHint:"Po uložení se zařízení připojí a přístupový bod zmizí.",
-  wifiHintSta:"Změna sítě přeruší spojení s touto stránkou. Když se připojení nepovede, zařízení vytvoří vlastní síť MeteoPlaneRadar a zadáte ji znovu.",
-  wifiNow:"Připojeno k síti",autoSaved:"Uloženo",
-  restartHint:"Změna se uloží hned, projeví se ale až po restartu zařízení. Dole se objeví pruh s tlačítkem Restartovat teď; když ho nepoužijete, zařízení se restartuje samo 2 minuty po poslední takové změně, takže stihnete změnit víc věcí najednou.",
-  rsTxt:"Změny se projeví po restartu. Zařízení se restartuje samo za {t}.",rsNow:"Restartovat teď",rsGoing:"Restartuji, stránka se za chvíli načte znovu…",
-  remote:"Dálkové ovládání",rangeLbl:"Rozsah",statusHdr:"Stav zařízení",
-  remoteHint:"Rozsah se mění jen na obrazovkách Letadla a Meteoradar. Zásah pozastaví automatické střídání.",
-  location:"Poloha",findCity:"Najít město",search:"Hledat",found:"Nalezeno",lat:"Zeměpisná šířka",
-  lon:"Zeměpisná délka",
-  screens:"Obrazovky",scrClock:"Hodiny",scrPlanes:"Letadla",scrMeteo:"Meteoradar",scrForecast:"Předpověď",
-  board:"Deska",scrHint:"Vypnuté obrazovky se přeskakují a jejich záložka tady na webu se skryje. Záložky Letadla a Meteoradar zůstanou vidět, pokud je zapnuté upozornění na letadlo nebo meteoradar při bouřce. Obrazovka Nastavení na displeji je dostupná vždy.",
-  autoRotate:"Automatické střídání (sekundy, 0 = vypnuto)",
-  dotsHide:"Tečky obrazovek nahoře",dotsAlways:"vždy zobrazené",dots3:"skrýt po 3 s",dots5:"skrýt po 5 s",dots10:"skrýt po 10 s",
-  dotsHint:"Tečky ukazují, na které obrazovce jste. Po přepnutí nebo dotyku se ukážou a po zvolené době zmizí. Na obrazovce Nastavení zůstávají vždy, při upozornění na letadlo se neukazují a v noci je nepřinese automatické střídání, jen dotyk, dlouhý stisk nebo přepnutí z prohlížeče.",
-  rotHint:"Střídání pozastaví přejetí prstem, dlouhý stisk nebo přepnutí z prohlížeče — na trojnásobek intervalu, pak pokračuje samo. Obyčejné klepnutí ho nezastaví, otevřený detail letadla ho drží. Na obrazovce Nastavení se nestřídá.",
-  radar:"Meteoradar",radarSrc:"Zdroj dat",srcChmu:"ČHMÚ (ostřejší, jen ČR)",srcRv:"RainViewer (Evropa i svět)",
-  mtLegend:"Zobrazit legendu (dBZ / mm/h)",
-  mtLegendHint:"Legenda zabírá levý okraj mapy. Když stupnici znáte, dá se skrýt a je vidět víc území.",
-  radarHint:"Mimo ČR nemá ČHMÚ data a obrazovka zůstane prázdná — použijte RainViewer.",brightness:"Jas",
-  clockHdr:"Hodiny",briDay:"Denní jas",briNight:"Noční jas",nightAuto:"Přepínat automaticky podle slunce",
-  nightMode:"Noční jas zapínat",nmManual:"ručně (klepnutím na hodiny)",nmSun:"podle slunce",nmClock:"podle času",
-  nightWindow:"Noc od – do",
-  nightHint:"Podle slunce se noc řídí západem a východem slunce v místě zařízení, posun ji prodlouží nebo zkrátí. Podle času platí noc každý den ve zvoleném rozmezí, může přes půlnoc (22:00 – 6:00).",
-  darkHdr:"Vypnutí displeje v noci",darkOn:"Vypínat displej v noci",darkWindow:"Vypnuto od – do",
-  darkAlerts:"Upozornění na letadlo rozsvítí displej",
-  darkHint:"Ve zvoleném čase displej zhasne úplně, zařízení ale běží dál a data stahuje. Dotyk ho rozsvítí na 30 sekund, první dotyk jen rozsvěcí a nic nepřepne. Pokud je tato volba zapnutá, displej rozsvítí i upozornění na blízké letadlo.",
-  nameDay:"Zobrazit svátek nad datem",
-  clockLayout:"Rozložení hodin",clA:"základní",clC:"se Sluncem a Měsícem",clD:"s předpovědí na příští hodiny",
-  clockLayoutHint:"Základní: datum, čas, počasí a vítr rozložené po celém displeji. Se Sluncem a Měsícem: v řádku počasí dnešní max/min, dole východ a západ Slunce a Měsíce; ikona Měsíce ukazuje jeho fázi. S předpovědí: dole počasí za 2, 4 a 6 hodin. U dvou posledních je vítr v řádku s počasím, a když se tam nevejde, vynechá se – srážky mají přednost. Slunce i Měsíc platí pro polohu zařízení z nastavení; Měsíc se počítá přímo v zařízení.",
-  nameDayHint:"Česky český kalendář, slovensky slovenský. V angličtině se svátek nezobrazuje. Ve státní svátek bez jména se ukáže název svátku.",
-  nightOffset:"Posun proti východu/západu (min)",secStyle:"Vteřinový prstenec",secOff:"vypnuto",secDots:"tečky",
-  secLine:"čára",secComet:"kometa",clockColor:"Barva hodin",secColor:"Barva vteřin",
-  metric:"Metrické jednotky (m, km/h)",topBearing:"Okno míří na (nahoře na radaru)",planes:"Letadla",
-  altMin:"Nejnižší výška ({u})",altMax:"Nejvyšší výška ({u})",onlyCs:"Jen letadla s callsignem",
-  sqAlert:"Upozornit na nouzové squawky (7500/7600/7700)",watch:"Sledovaný callsign nebo ICAO",
-  planesHint:"Filtry se týkají jen kreslení. Nouzový squawk ani sledované letadlo neschovají.",
-  planesView:"Zobrazení radaru",
-  planeMapLayers:"Vrstvy mapy",planeLakes:"Obrysy jezer",planeAirports:"Letiště",planeCityNames:"Názvy měst",
-  airportCodeFormat:"Kódy letišť",airportCodeHint:"Letiště bez kódu IATA se zobrazí s kódem ICAO.",
-  showRoute:"Zobrazit trasu (odkud – kam) v detailu letadla",
-  showRouteHint:"Trasa se dohledává podle callsignu ve veřejných databázích (adsb.lol a adsbdb; když jedna nefunguje, zařízení přejde na druhou) a občas nesedí. Letecké společnosti používají stejný callsign na různých linkách a databáze to nemusí stihnout. Vypnuté se trasa nezobrazí ani nedohledává.",
-  planesViewHint:"Radar se natočí tak, aby směr, kterým se díváte z okna, byl nahoře. Stejný směr používá i výhled z okna níže. Mění se i tlačítky − a + na obrazovce Nastavení. Meteoradar se záměrně neotáčí, srážková mapa se čte severem nahoru. Jednotky platí pro detail letadla.",
-  pwNone:"Zatím není nastavené žádné heslo — aktualizace, import a reset jsou otevřené.",
-  pwSet:"Heslo je nastavené.",
-  passNote:"Poznámka: výchozí stav je bez hesla — aktualizace, import i reset jsou pak přístupné komukoli v síti. Heslo se ukládá v čitelné podobě, protože aktualizační stránka používá HTTP Basic, kde otisk použít nelze; chrání tedy před domácností, ne před útočníkem. Zapomenuté heslo jde zrušit jedině podržením tlačítka BOOT při startu (~3 s), což smaže i WiFi a všechna ostatní nastavení.",
-  srcTitle:"Zdroje dat",
-  srcIntro:"Data pocházejí z těchto služeb. Několik z nich vyžaduje uvedení zdroje, proto jsou uvedeny zde. Podrobnosti a podmínky jsou v souboru LICENSE.txt.",
-  system:"Systém",adminPass:"Heslo správce",newPass:"Nové heslo",
-  passHint:"Vyplňte, jen když je heslo nastavené. Potřebuje ho aktualizace firmwaru, import nastavení a tovární reset; samotné ukládání nastavení heslo nevyžaduje a nikdy ho nemění.",
-  fwUpdate:"Aktualizace firmwaru",export:"Export nastavení",import:"Import",reboot:"Restart",
-  factory:"Tovární reset",settings:"Nastavení",saved:"Uloženo",failed:"Nepovedlo se",
-  searching:"Hledám…",nothing:"Nic nenalezeno",disabled:"Obrazovka je vypnutá",
-  confirmReset:"Opravdu smazat všechna nastavení včetně WiFi?",tabHa:"Home Assistant",wifiSaved:"Uložené sítě",
-  wifiSavedHint:"Zařízení si pamatuje až tři sítě. Lze je zapsat ručně i když zrovna nejsou v dosahu — třeba síť v kanceláři ještě doma. Po výpadku spojení zkusí zařízení po minutě ostatní uložené sítě, nejsilnější jako první. Prázdné pole hesla nechá uložené heslo beze změny. Uložení sítí zařízení neodpojí.",
-  wifiSaveList:"Uložit sítě",passStored:"heslo uloženo",passNone:"heslo",ssidPh:"název sítě",
-  stormHdr:"Meteoradar jen při bouřce",stormOnly:"Meteoradar ve střídání jen když se blíží srážky/bouřka",
-  stormDbz:"Odraz aspoň (dBZ)",stormKm:"Do vzdálenosti (km)",
-  stormHint:"Meteoradar se do střídání přidá jen tehdy, když se blíží srážky. Každých 5 minut se zkontroluje nejnovější snímek radaru ČHMÚ; když je v zadané vzdálenosti odraz aspoň zadané síly, meteoradar se přidá do střídání a po dvou klidných snímcích zase vypadne. Funguje i když je obrazovka Meteoradar výše vypnutá. Orientačně: 20 dBZ slabý déšť, 40 dBZ silný déšť, nad 50 dBZ bouřka s možným krupobitím. Data jsou jen z ČHMÚ, takže v ČR a kousek za hranicemi. Potřebuje zapnuté automatické střídání.",
-  paHdr:"Letadlo poblíž",planeAlert:"Ukázat letadla jen když je letadlo blízko (nebo ve výhledu z okna)",
-  paKm:"Do vzdálenosti (km)",paSec:"Ukázat na (sekundy)",
-  paMode:"Co ukázat",paMode0:"Hned detail letadla",paMode1:"Nejdřív radar, pak detail",paMode2:"Jen radar s označeným letadlem",paModeHint:"Na radaru má letadlo tyrkysový kroužek a pod hodinami je vidět, jak je daleko. Při volbě „nejdřív radar“ se radar ukáže zhruba na čtvrtinu nastavené doby (nejméně 5 s, nejvýš 15 s) a zbytek patří detailu.",
-  paHint:"Když se letadlo přiblíží, zařízení na něj na chvíli přepne. Obrazovka Letadla se pak sama neobjevuje ve střídání: jakmile se letadlo přiblíží na zadanou vzdálenost, zařízení na ni přepne, ukáže to letadlo (radar, detail nebo obojí po sobě) a po zadané době se vrátí tam, kde bylo. Každé letadlo se ukáže jen jednou (za 15 minut). Funguje i bez automatického střídání. Výhled z okna (výše) má přednost — letadlo, které z okna vidíte, se ukáže, i když je dál než jiné za domem. Dotyk během ukázky ji ukončí a zůstane se na letadlech.",
-  srcChmuM:"ČHMÚ masked (jen srážky dopadající na zem)",
-  srcDiff:"ČHMÚ ukazuje všechno, co radary vidí, plnou barvou — včetně srážek, které se vypaří dřív, než dopadnou, a kovadlin vzdálených bouřek. ČHMÚ masked je tentýž snímek, ale plnou barvou jen tam, kde podle měření ve výšce 2 km srážky opravdu padají na zem; zbytek je bledší. Pro otázku „bude u nás pršet?“ je masked přesnější, pro sledování bouřek je lepší plný.",
-  clockFont:"Písmo (všechny obrazovky)",fontThin:"Inter tenké",fontPixel:"pixelové (původní)",
-  altHdr:"Barvy podle výšky",altBelow:"pod {a}",altB1:"1. hranice ({u})",altB2:"2. hranice ({u})",
-  altB3:"3. hranice ({u})",altDef:"Výchozí barvy a hranice",
-  altHint:"Tři hranice rozdělují výšky do čtyř pásem a každé pásmo má svou barvu. Výchozí je červená pod 2 km, oranžová 2–6 km, žlutá 6–10 km a modrá nad 10 km. Hranice musí jít vzestupně. Hranice i legenda na displeji jsou v metrech, nebo ve stopách podle volby Metrické jednotky výše.",
-  altBad:"Hranice musí jít vzestupně",winHdr:"Výhled z okna",winOn:"Používat výhled z okna",
-  dir0:"sever (S)",dir45:"severovýchod (SV)",dir90:"východ (V)",dir135:"jihovýchod (JV)",dir180:"jih (J)",
-  dir225:"jihozápad (JZ)",dir270:"západ (Z)",dir315:"severozápad (SZ)",winW:"Šířka výhledu (°)",
-  winKm:"Dohled (km)",
-  winHint:"Výseč oblohy, kterou z okna vidíte. Kam okno míří, se nastavuje výše v Zobrazení radaru; tady jen jak široký úhel oblohy z okna vidíte (výseč je rozložená rovnoměrně kolem směru okna — 90° u okna na SV pokryje sever až východ) a jak daleko letadlo ještě rozeznáte. Na radaru letadel se zakreslí tenkými čarami. Letadlo ve výhledu má při upozornění přednost před bližším letadlem, které z okna vidět není.",
-  haUntested:"Tato funkce zatím nebyla vyzkoušena se skutečným Home Assistantem. Formát odpovídá dokumentaci integrace RESTful, ale pokud něco nesedí, dejte vědět.",
-  haOn:"Zpřístupnit data pro Home Assistant",
-  haHow:"Home Assistant si data sám stahuje (zhruba jednou za minutu) z adresy níže. Nic se nikam neposílá a nepotřebujete MQTT. Data jsou jen ke čtení: teplota, vítr, srážky, bouřka v okolí a nejbližší letadlo. Dokud je to zapnuté, zařízení hlídá i bouřku (jeden snímek ČHMÚ za 5 minut) a letadla poblíž (malý dotaz každých 30 s).",
-  haOpen:"otevřít",
-  haYamlHint:"Do souboru configuration.yaml v Home Assistantu vložte tohle a Home Assistant restartujte:",
-  haCopy:"Zkopírovat",copied:"Zkopírováno",stormSt:"Bouřka",planeWatchSt:"Letadla poblíž",
-  srcNameDays:"svátky",srcIcons:"ikony letadel podle",iconHdr:"Ikony letadel",
-  iconIntro:"Tvar ikony na radaru podle typu letadla, velikost odpovídá hmotnosti. Typ se pozná z kódu typu (A20N, B738, EC35…), u neznámého z kategorie, kterou vysílá transpondér. Barva ikony udává výšku (viz Barvy podle výšky výše).",
-  iconCredit:"Rozdělení typů letadel do ikon vychází ze schématu ADS-B Radar (adsb-radar.com/help/icons.html). Tvary kreslí firmware sám, soubory ikon se nepřebírají.",
-  icNarrow:"úzkotrupé — A320, B737, B757",icWide:"širokotrupé dvoumotorové — A330, A350, B767, B777, B787",
-  icQuad:"čtyřmotorové — A340, A380, B747",icRegional:"regionální — CRJ, Embraer E-Jet, Fokker 100",
-  icBizjet:"business jet — Citation, Learjet, Falcon, Gulfstream",
-  icTwinprop:"turbovrtulové — ATR, Dash 8, King Air, L 410",
-  icLight:"malá letadla — Cessna, Piper, Zlin, ultralighty",
-  icMiltrans:"vojenská transportní — C-130, C-160, A400M",
-  icFreighter:"těžká nákladní — An-124, C-17, C-5, Il-76",icFighter:"stíhačky a cvičné proudové",
-  icGlider:"kluzáky a motorové kluzáky",icTilt:"konvertoplány — V-22, AW609",icHeli:"vrtulníky",
-  icBalloon:"balony a vzducholodě",icDrone:"drony",icGeneric:"nezjištěný typ",icNoTrack:"neznámý směr letu",
-  more:"Více",less:"Méně",pwChangeHdr:"Změnit heslo správce",pwCur:"Současné heslo",newPass2:"Nové heslo znovu",
-  pwChange:"Změnit heslo",
-  pwChangeHint:"Současné heslo vyplňte, jen když už nějaké nastavené je. Prázdné nové heslo ochranu vypne.",
-  pwMismatch:"Nová hesla se neshodují",
-  pwOffConfirm:"Prázdné heslo vypne ochranu aktualizace, importu a resetu. Pokračovat?",
-  pwWrong:"Špatné heslo správce",pwChanged:"Heslo změněno",pwRemoved:"Ochrana heslem je vypnutá",
-  altAbove:"nad {a}",
-  routeSt:"Trasa letu"},
- en:{tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",tabClock:"Clock",tabMeteo:"Weather radar",fontHdr:"Typeface",tabPlanes:"Aircraft",
+const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",tabClock:"Clock",tabMeteo:"Weather radar",fontHdr:"Typeface",tabPlanes:"Aircraft",
+  tabPreview:"Preview",previewStart:"Start preview",previewStop:"Stop preview",previewInterval:"Refresh interval",
+  previewLoading:"Loading preview…",previewLive:"Live preview. Click the display to stop.",
+  previewOff:"The display is off.",previewRetry:"Preview unavailable. Retrying…",
   tabSys:"System",
   timezone:"Time zone",
   wifi:"WiFi",network:"Network",password:"Password",scan:"Scan",connect:"Connect",
@@ -604,10 +509,9 @@ const D={
   darkHdr:"Display off at night",darkOn:"Switch the display off at night",darkWindow:"Off from – to",
   darkAlerts:"Aircraft alerts light the display",
   darkHint:"In the chosen window the display goes fully dark, but the device keeps running and downloading. A touch lights it for 30 seconds; the first touch only lights it and switches nothing. When enabled, a nearby aircraft alert also lights the display.",
-  nameDay:"Show the name day above the date",
   clockLayout:"Clock layout",clA:"basic",clC:"with the Sun and the Moon",clD:"with the next hours",
   clockLayoutHint:"Basic: date, time, weather and wind spread over the display. With the Sun and the Moon: today's high and low in the weather row, and at the bottom the rise and set times of the Sun and the Moon; the Moon's icon shows its phase. With the next hours: the weather in 2, 4 and 6 hours at the bottom. In the last two the wind is in the weather row, and is left out when it does not fit - rain comes first. The Sun and the Moon are for the location in the settings; the Moon is worked out on the device.",
-  nameDayHint:"Czech calendar in Czech, Slovak calendar in Slovak. Not shown in English, which has no name days. On a public holiday without a name the holiday is shown.",nightOffset:"Offset from sunrise/sunset (min)",
+  nightOffset:"Offset from sunrise/sunset (min)",
   secStyle:"Seconds ring",secOff:"off",secDots:"dots",secLine:"line",secComet:"comet",clockColor:"Clock colour",
   secColor:"Seconds colour",metric:"Metric units (m, km/h)",topBearing:"Window faces (top of the radar)",
   planes:"Aircraft",altMin:"Lowest altitude ({u})",altMax:"Highest altitude ({u})",
@@ -616,6 +520,7 @@ const D={
   planesHint:"Filters affect drawing only. They never hide an emergency squawk or a watched aircraft.",
   planesView:"Radar view",
   planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
+  planeAirlineLogos:"Airline logos",planeAirlineName:"Airline name in aircraft details",
   airportCodeFormat:"Airport codes",airportCodeHint:"Airports without an IATA code display their ICAO code.",
   showRoute:"Show the route (from – to) in the aircraft detail",
   showRouteHint:"The route is looked up by callsign in public databases (adsb.lol and adsbdb; when one is down the device switches to the other) and is sometimes wrong. Airlines use the same callsign on different legs and the database does not always keep up. Switched off, the route is neither shown nor looked up.",
@@ -629,7 +534,7 @@ const D={
   fwUpdate:"Firmware update",export:"Export settings",import:"Import",reboot:"Reboot",factory:"Factory reset",
   settings:"Settings",saved:"Saved",failed:"Failed",searching:"Searching…",
   nothing:"Nothing found",disabled:"That screen is switched off",
-  confirmReset:"Really erase all settings including WiFi?",tabHa:"Home Assistant",wifiSaved:"Saved networks",
+  confirmReset:"Really erase all settings including WiFi?",wifiSaved:"Saved networks",
   wifiSavedHint:"The device remembers up to three networks. They can be typed in even when out of range - set up the office network while still at home. When the link drops, after a minute the device tries the other saved networks, strongest first. An empty password field keeps the stored password. Saving does not disconnect the device.",
   wifiSaveList:"Save networks",passStored:"password stored",passNone:"password",ssidPh:"network name",
   stormHdr:"Weather radar only for storms",
@@ -651,16 +556,15 @@ const D={
   dir225:"south-west (SW)",dir270:"west (W)",dir315:"north-west (NW)",winW:"Width of the view (°)",
   winKm:"Visibility (km)",
   winHint:"The slice of sky you see from the window. Which way the window faces is set above in Radar view; here only how wide an angle of sky you see from it (spread evenly around that direction - 90° on a north-east window covers north to east) and how far you can still make out an aircraft. It is drawn as thin lines on the aircraft radar. An aircraft in the view takes priority for the alert over a nearer one you cannot see.",
-  haUntested:"This feature has not been tested with a real Home Assistant yet. The format follows the RESTful integration's documentation, but if something does not fit, please report it.",
-  haOn:"Make the data available to Home Assistant",
-  haHow:"Home Assistant fetches the data itself (about once a minute) from the address below. Nothing is sent anywhere and no MQTT is needed. The data is read-only: temperature, wind, rain, storm nearby and nearest aircraft. While this is on, the device also watches for storms (one CHMU frame every 5 minutes) and nearby aircraft (a small request every 30 s).",
-  haOpen:"open",haYamlHint:"Paste this into Home Assistant's configuration.yaml and restart Home Assistant:",
-  haCopy:"Copy",copied:"Copied",stormSt:"Storm",planeWatchSt:"Aircraft nearby",srcNameDays:"name days",srcIcons:"aircraft icons after",
+  stormSt:"Storm",planeWatchSt:"Aircraft nearby",srcIcons:"aircraft silhouettes from",
   iconHdr:"Aircraft icons",
   iconIntro:"The icon's shape follows the aircraft type and its size the weight. The type comes from the type code (A20N, B738, EC35...), or from the category the transponder sends when the type is unknown. The colour shows the altitude (see Colours by altitude above).",
-  iconCredit:"The assignment of aircraft types to icons follows the scheme of ADS-B Radar (adsb-radar.com/help/icons.html). The shapes are drawn by the firmware itself; no icon files are used.",
-  icNarrow:"narrow-body - A320, B737, B757",icWide:"wide-body twin - A330, A350, B767, B777, B787",
-  icQuad:"four-engine - A340, A380, B747",icRegional:"regional jets - CRJ, Embraer E-Jet, Fokker 100",
+  iconCredit:"Silhouettes adapted from tar1090. C-130 artwork by Peter Lowden.",
+  icA319:"Airbus A318 / A319",icA320:"Airbus A320",icA321:"Airbus A321",
+  icB737:"Boeing 737 short variants",icB738:"Boeing 737-800 / MAX 8",icB739:"Boeing 737-900 / MAX 9 / MAX 10",
+  icA330:"Airbus A330 family",icA350:"Airbus A350 family",icA380:"Airbus A380",
+  icNarrow:"other narrow-body jets",icWide:"other widebody jets",icQuad:"other four-engine jets",
+  icRegional:"regional jets - CRJ, Embraer E-Jet, Fokker 100",
   icBizjet:"business jets - Citation, Learjet, Falcon, Gulfstream",
   icTwinprop:"turboprops - ATR, Dash 8, King Air, L 410",
   icLight:"light aircraft - Cessna, Piper, Zlin, ultralights",
@@ -675,133 +579,26 @@ const D={
   pwOffConfirm:"An empty password switches off the protection of update, import and reset. Continue?",
   pwWrong:"Wrong admin password",pwChanged:"Password changed",pwRemoved:"Password protection is off",
   altAbove:"above {a}",
-  routeSt:"Flight route"},
- sk:{tabCtl:"Ovládanie",tabLoc:"Poloha",tabScr:"Obrazovky",tabLook:"Displej",tabClock:"Hodiny",tabMeteo:"Meteoradar",fontHdr:"Písmo",tabPlanes:"Lietadlá",
-  tabSys:"Systém",
-  timezone:"Časové pásmo",
-  wifi:"WiFi",network:"Sieť",password:"Heslo",scan:"Vyhľadať",connect:"Pripojiť",
-  wifiHint:"Po uložení sa zariadenie pripojí a prístupový bod zmizne.",
-  wifiHintSta:"Zmena siete preruší spojenie s touto stránkou. Keď sa pripojenie nepodarí, zariadenie vytvorí vlastnú sieť MeteoPlaneRadar a zadáte ju znova.",
-  wifiNow:"Pripojené k sieti",autoSaved:"Uložené",
-  restartHint:"Zmena sa uloží hneď, prejaví sa však až po reštarte zariadenia. Dole sa objaví pruh s tlačidlom Reštartovať teraz; keď ho nepoužijete, zariadenie sa reštartuje samo 2 minúty po poslednej takej zmene, takže stihnete zmeniť viac vecí naraz.",
-  rsTxt:"Zmeny sa prejavia po reštarte. Zariadenie sa reštartuje samo o {t}.",rsNow:"Reštartovať teraz",rsGoing:"Reštartujem, stránka sa o chvíľu načíta znova…",
-  remote:"Diaľkové ovládanie",rangeLbl:"Rozsah",statusHdr:"Stav zariadenia",
-  remoteHint:"Rozsah sa mení len na obrazovkách Lietadlá a Meteoradar. Zásah pozastaví automatické striedanie.",
-  location:"Poloha",findCity:"Nájsť mesto",search:"Hľadať",found:"Nájdené",lat:"Zemepisná šírka",
-  lon:"Zemepisná dĺžka",
-  screens:"Obrazovky",scrClock:"Hodiny",scrPlanes:"Lietadlá",scrMeteo:"Meteoradar",scrForecast:"Predpoveď",
-  board:"Doska",scrHint:"Vypnuté obrazovky sa preskakujú a ich záložka tu na webe sa skryje. Záložky Lietadlá a Meteoradar zostanú viditeľné, ak je zapnuté upozornenie na lietadlo alebo meteoradar pri búrke. Obrazovka Nastavenia na displeji je dostupná vždy.",
-  autoRotate:"Automatické striedanie (sekundy, 0 = vypnuté)",
-  dotsHide:"Bodky obrazoviek hore",dotsAlways:"vždy zobrazené",dots3:"skryť po 3 s",dots5:"skryť po 5 s",dots10:"skryť po 10 s",
-  dotsHint:"Bodky ukazujú, na ktorej obrazovke ste. Po prepnutí alebo dotyku sa ukážu a po zvolenom čase zmiznú. Na obrazovke Nastavenia zostávajú vždy, pri upozornení na lietadlo sa neukazujú a v noci ich neprinesie automatické striedanie, len dotyk, dlhé stlačenie alebo prepnutie z prehliadača.",
-  rotHint:"Striedanie pozastaví prejdenie prstom, dlhé stlačenie alebo prepnutie z prehliadača — na trojnásobok intervalu, potom pokračuje samo. Obyčajné ťuknutie ho nezastaví, otvorený detail lietadla ho drží. Na obrazovke Nastavenia sa nestrieda.",
-  radar:"Meteoradar",radarSrc:"Zdroj dát",srcChmu:"ČHMÚ (ostrejší, len ČR)",srcRv:"RainViewer (Európa aj svet)",
-  mtLegend:"Zobraziť legendu (dBZ / mm/h)",
-  mtLegendHint:"Legenda zaberá ľavý okraj mapy. Keď stupnicu poznáte, dá sa skryť a je vidieť viac územia.",
-  radarHint:"Mimo ČR nemá ČHMÚ dáta a obrazovka zostane prázdna — použite RainViewer. Slovenský radar SHMÚ zatiaľ nie je podporovaný.",
-  brightness:"Jas",clockHdr:"Hodiny",briDay:"Denný jas",briNight:"Nočný jas",
-  nightAuto:"Prepínať automaticky podľa slnka",
-  nightMode:"Nočný jas zapínať",nmManual:"ručne (ťuknutím na hodiny)",nmSun:"podľa slnka",nmClock:"podľa času",
-  nightWindow:"Noc od – do",
-  nightHint:"Podľa slnka sa noc riadi západom a východom slnka v mieste zariadenia, posun ju predĺži alebo skráti. Podľa času platí noc každý deň vo zvolenom rozmedzí, môže aj cez polnoc (22:00 – 6:00).",
-  darkHdr:"Vypnutie displeja v noci",darkOn:"Vypínať displej v noci",darkWindow:"Vypnuté od – do",
-  darkAlerts:"Upozornenia na lietadlo rozsvietia displej",
-  darkHint:"Vo zvolenom čase displej úplne zhasne, zariadenie však beží ďalej a sťahuje dáta. Dotyk ho rozsvieti na 30 sekúnd, prvý dotyk len rozsvecuje a nič neprepne. Ak je táto voľba zapnutá, displej rozsvieti aj upozornenie na blízke lietadlo.",
-  nameDay:"Zobraziť meniny nad dátumom",
-  clockLayout:"Rozloženie hodín",clA:"základné",clC:"so Slnkom a Mesiacom",clD:"s predpoveďou na ďalšie hodiny",
-  clockLayoutHint:"Základné: dátum, čas, počasie a vietor rozložené po celom displeji. So Slnkom a Mesiacom: v riadku počasia dnešné max/min, dole východ a západ Slnka a Mesiaca; ikona Mesiaca ukazuje jeho fázu. S predpoveďou: dole počasie o 2, 4 a 6 hodín. Pri posledných dvoch je vietor v riadku s počasím, a keď sa tam nezmestí, vynechá sa – zrážky majú prednosť. Slnko aj Mesiac platia pre polohu zariadenia z nastavení; Mesiac sa počíta priamo v zariadení.",
-  nameDayHint:"Po česky český kalendár, po slovensky slovenský. V angličtine sa meniny nezobrazujú. V štátny sviatok bez mena sa ukáže názov sviatku.",nightOffset:"Posun voči východu/západu (min)",
-  secStyle:"Sekundový prstenec",secOff:"vypnuté",secDots:"bodky",secLine:"čiara",secComet:"kométa",
-  clockColor:"Farba hodín",secColor:"Farba sekúnd",metric:"Metrické jednotky (m, km/h)",
-  topBearing:"Okno smeruje na (hore na radare)",planes:"Lietadlá",altMin:"Najnižšia výška ({u})",
-  altMax:"Najvyššia výška ({u})",onlyCs:"Len lietadlá s callsignom",
-  sqAlert:"Upozorniť na núdzové squawky (7500/7600/7700)",watch:"Sledovaný callsign alebo ICAO",
-  planesHint:"Filtre sa týkajú len kreslenia. Núdzový squawk ani sledované lietadlo neskryjú.",
-  planesView:"Zobrazenie radaru",
-  planeMapLayers:"Vrstvy mapy",planeLakes:"Obrysy jazier",planeAirports:"Letiská",planeCityNames:"Názvy miest",
-  airportCodeFormat:"Kódy letísk",airportCodeHint:"Letiská bez kódu IATA sa zobrazia s kódom ICAO.",
-  showRoute:"Zobraziť trasu (odkiaľ – kam) v detaile lietadla",
-  showRouteHint:"Trasa sa dohľadáva podľa callsignu vo verejných databázach (adsb.lol a adsbdb; keď jedna nefunguje, zariadenie prejde na druhú) a občas nesedí. Letecké spoločnosti používajú rovnaký callsign na rôznych linkách a databáza to nemusí stihnúť. Vypnutá sa trasa nezobrazí ani nedohľadáva.",
-  planesViewHint:"Radar sa natočí tak, aby smer, ktorým sa pozeráte z okna, bol hore. Rovnaký smer používa aj výhľad z okna nižšie. Mení sa aj tlačidlami − a + na obrazovke Nastavenia. Meteoradar sa zámerne neotáča, zrážková mapa sa číta severom hore. Jednotky platia pre detail lietadla.",
-  pwNone:"Zatiaľ nie je nastavené žiadne heslo — aktualizácia, import a reset sú otvorené.",
-  pwSet:"Heslo je nastavené.",
-  passNote:"Poznámka: predvolený stav je bez hesla — aktualizácia, import aj reset sú potom prístupné komukoľvek v sieti. Heslo sa ukladá v čitateľnej podobe, pretože aktualizačná stránka používa HTTP Basic, kde odtlačok použiť nejde; chráni teda pred domácnosťou, nie pred útočníkom. Zabudnuté heslo sa dá zrušiť jedine podržaním tlačidla BOOT pri štarte (~3 s), čo zmaže aj WiFi a všetky ostatné nastavenia.",
-  srcTitle:"Zdroje dát",
-  srcIntro:"Dáta pochádzajú z týchto služieb. Niekoľko z nich vyžaduje uvedenie zdroja, preto sú uvedené tu. Podrobnosti a podmienky sú v súbore LICENSE.txt.",
-  system:"Systém",adminPass:"Heslo správcu",newPass:"Nové heslo",
-  passHint:"Vyplňte, len keď je heslo nastavené. Potrebuje ho aktualizácia firmvéru, import nastavení a továrenský reset; samotné ukladanie nastavení heslo nevyžaduje a nikdy ho nemení.",
-  fwUpdate:"Aktualizácia firmvéru",export:"Export nastavení",import:"Import",reboot:"Reštart",
-  factory:"Továrenský reset",settings:"Nastavenia",saved:"Uložené",
-  failed:"Nepodarilo sa",searching:"Hľadám…",nothing:"Nič sa nenašlo",disabled:"Obrazovka je vypnutá",
-  confirmReset:"Naozaj zmazať všetky nastavenia vrátane WiFi?",tabHa:"Home Assistant",wifiSaved:"Uložené siete",
-  wifiSavedHint:"Zariadenie si pamätá až tri siete. Dajú sa zapísať ručne, aj keď práve nie sú v dosahu — napríklad sieť v kancelárii ešte doma. Po výpadku spojenia skúsi zariadenie po minúte ostatné uložené siete, najsilnejšiu ako prvú. Prázdne pole hesla nechá uložené heslo bez zmeny. Uloženie sietí zariadenie neodpojí.",
-  wifiSaveList:"Uložiť siete",passStored:"heslo uložené",passNone:"heslo",ssidPh:"názov siete",
-  stormHdr:"Meteoradar len pri búrke",stormOnly:"Meteoradar v striedaní len keď sa blížia zrážky/búrka",
-  stormDbz:"Odraz aspoň (dBZ)",stormKm:"Do vzdialenosti (km)",
-  stormHint:"Meteoradar sa do striedania pridá len vtedy, keď sa blížia zrážky. Každých 5 minút sa skontroluje najnovšia snímka radaru ČHMÚ; keď je v zadanej vzdialenosti odraz aspoň zadanej sily, meteoradar sa pridá do striedania a po dvoch pokojných snímkach zase vypadne. Funguje, aj keď je obrazovka Meteoradar vyššie vypnutá. Orientačne: 20 dBZ slabý dážď, 40 dBZ silný dážď, nad 50 dBZ búrka s možným krupobitím. Dáta sú len z ČHMÚ, takže v ČR a kúsok za hranicami. Potrebuje zapnuté automatické striedanie.",
-  paHdr:"Lietadlo nablízku",planeAlert:"Ukázať lietadlá len keď je lietadlo blízko (alebo vo výhľade z okna)",
-  paKm:"Do vzdialenosti (km)",paSec:"Ukázať na (sekundy)",
-  paMode:"Čo ukázať",paMode0:"Hneď detail lietadla",paMode1:"Najprv radar, potom detail",paMode2:"Len radar s označeným lietadlom",paModeHint:"Na radare má lietadlo tyrkysový krúžok a pod hodinami je vidieť, ako je ďaleko. Pri voľbe „najprv radar“ sa radar ukáže približne na štvrtinu nastaveného času (najmenej 5 s, najviac 15 s) a zvyšok patrí detailu.",
-  paHint:"Keď sa lietadlo priblíži, zariadenie naň na chvíľu prepne. Obrazovka Lietadlá sa potom sama neobjavuje v striedaní: hneď ako sa lietadlo priblíži na zadanú vzdialenosť, zariadenie na ňu prepne, ukáže to lietadlo (radar, detail alebo oboje po sebe) a po zadanom čase sa vráti tam, kde bolo. Každé lietadlo sa ukáže len raz (za 15 minút). Funguje aj bez automatického striedania. Výhľad z okna (vyššie) má prednosť — lietadlo, ktoré z okna vidíte, sa ukáže, aj keď je ďalej ako iné za domom. Dotyk počas ukážky ju ukončí a zostane sa na lietadlách.",
-  srcChmuM:"ČHMÚ masked (len zrážky dopadajúce na zem)",
-  srcDiff:"ČHMÚ ukazuje všetko, čo radary vidia, plnou farbou — vrátane zrážok, ktoré sa vyparia skôr, než dopadnú, a nákoví vzdialených búrok. ČHMÚ masked je tá istá snímka, ale plnou farbou len tam, kde podľa merania vo výške 2 km zrážky naozaj padajú na zem; zvyšok je bledší. Na otázku „bude u nás pršať?“ je masked presnejší, na sledovanie búrok je lepší plný.",
-  clockFont:"Písmo (všetky obrazovky)",fontThin:"Inter tenké",fontPixel:"pixelové (pôvodné)",
-  altHdr:"Farby podľa výšky",altBelow:"pod {a}",altB1:"1. hranica ({u})",altB2:"2. hranica ({u})",
-  altB3:"3. hranica ({u})",altDef:"Predvolené farby a hranice",
-  altHint:"Tri hranice rozdeľujú výšky do štyroch pásiem a každé pásmo má svoju farbu. Predvolená je červená pod 2 km, oranžová 2–6 km, žltá 6–10 km a modrá nad 10 km. Hranice musia ísť vzostupne. Hranice aj legenda na displeji sú v metroch, alebo v stopách podľa voľby Metrické jednotky vyššie.",
-  altBad:"Hranice musia ísť vzostupne",winHdr:"Výhľad z okna",winOn:"Používať výhľad z okna",
-  dir0:"sever (S)",dir45:"severovýchod (SV)",dir90:"východ (V)",dir135:"juhovýchod (JV)",dir180:"juh (J)",
-  dir225:"juhozápad (JZ)",dir270:"západ (Z)",dir315:"severozápad (SZ)",winW:"Šírka výhľadu (°)",
-  winKm:"Dohľad (km)",
-  winHint:"Výsek oblohy, ktorý z okna vidíte. Kam okno smeruje, sa nastavuje vyššie v Zobrazení radaru; tu len aký široký uhol oblohy z okna vidíte (výsek je rozložený rovnomerne okolo smeru okna — 90° pri okne na SV pokryje sever až východ) a ako ďaleko lietadlo ešte rozoznáte. Na radare lietadiel sa zakreslí tenkými čiarami. Lietadlo vo výhľade má pri upozornení prednosť pred bližším lietadlom, ktoré z okna nevidno.",
-  haUntested:"Táto funkcia zatiaľ nebola vyskúšaná so skutočným Home Assistantom. Formát zodpovedá dokumentácii integrácie RESTful, ale ak niečo nesedí, dajte vedieť.",
-  haOn:"Sprístupniť dáta pre Home Assistant",
-  haHow:"Home Assistant si dáta sám sťahuje (zhruba raz za minútu) z adresy nižšie. Nič sa nikam neposiela a nepotrebujete MQTT. Dáta sú len na čítanie: teplota, vietor, zrážky, búrka v okolí a najbližšie lietadlo. Kým je to zapnuté, zariadenie stráži aj búrku (jedna snímka ČHMÚ za 5 minút) a lietadlá nablízku (malý dotaz každých 30 s).",
-  haOpen:"otvoriť",
-  haYamlHint:"Do súboru configuration.yaml v Home Assistante vložte toto a Home Assistant reštartujte:",
-  haCopy:"Skopírovať",copied:"Skopírované",stormSt:"Búrka",planeWatchSt:"Lietadlá nablízku",
-  srcNameDays:"meniny",srcIcons:"ikony lietadiel podľa",iconHdr:"Ikony lietadiel",
-  iconIntro:"Tvar ikony na radare podľa typu lietadla, veľkosť zodpovedá hmotnosti. Typ sa spozná z kódu typu (A20N, B738, EC35…), pri neznámom z kategórie, ktorú vysiela transpondér. Farba ikony udáva výšku (pozri Farby podľa výšky vyššie).",
-  iconCredit:"Rozdelenie typov lietadiel do ikon vychádza zo schémy ADS-B Radar (adsb-radar.com/help/icons.html). Tvary kreslí firmvér sám, súbory ikon sa nepreberajú.",
-  icNarrow:"úzkotrupé — A320, B737, B757",icWide:"širokotrupé dvojmotorové — A330, A350, B767, B777, B787",
-  icQuad:"štvormotorové — A340, A380, B747",icRegional:"regionálne — CRJ, Embraer E-Jet, Fokker 100",
-  icBizjet:"business jet — Citation, Learjet, Falcon, Gulfstream",
-  icTwinprop:"turbovrtuľové — ATR, Dash 8, King Air, L 410",
-  icLight:"malé lietadlá — Cessna, Piper, Zlin, ultraľahké",
-  icMiltrans:"vojenské transportné — C-130, C-160, A400M",
-  icFreighter:"ťažké nákladné — An-124, C-17, C-5, Il-76",icFighter:"stíhačky a cvičné prúdové",
-  icGlider:"vetrone a motorové vetrone",icTilt:"konvertoplány — V-22, AW609",icHeli:"vrtuľníky",
-  icBalloon:"balóny a vzducholode",icDrone:"drony",icGeneric:"nezistený typ",icNoTrack:"neznámy smer letu",
-  more:"Viac",less:"Menej",pwChangeHdr:"Zmeniť heslo správcu",pwCur:"Súčasné heslo",newPass2:"Nové heslo znova",
-  pwChange:"Zmeniť heslo",
-  pwChangeHint:"Súčasné heslo vyplňte, len keď už nejaké nastavené je. Prázdne nové heslo ochranu vypne.",
-  pwMismatch:"Nové heslá sa nezhodujú",
-  pwOffConfirm:"Prázdne heslo vypne ochranu aktualizácie, importu a resetu. Pokračovať?",
-  pwWrong:"Nesprávne heslo správcu",pwChanged:"Heslo zmenené",pwRemoved:"Ochrana heslom je vypnutá",
-  altAbove:"nad {a}",
-  routeSt:"Trasa letu"}};
-let L="cs", CFG={}, TAB="tCtl";
+  routeSt:"Flight route"};
+let CFG={}, TAB="tPreview";
 const $=id=>document.getElementById(id);
 
-// 0 = Czech, 1 = English, 2 = Slovak - the same numbers the firmware uses.
-const LANGS=["cs","en","sk"];
-function setLang(v){L=LANGS[+v]||(LANGS.includes(v)?v:"cs");$("uiLang").value=String(LANGS.indexOf(L));
- document.documentElement.lang=L;
- document.querySelectorAll("[data-i18n]").forEach(e=>{const t=D[L][e.dataset.i18n];if(!t)return;
+function applyCopy(){
+ document.querySelectorAll("[data-copy]").forEach(e=>{const t=COPY[e.dataset.copy];if(!t)return;
   if(e.classList.contains("hint"))hint(e,t);else e.textContent=t.replace("{u}",MET()?"m":"ft");});
- pwState();status();if(CFG.wifi)wifiSlots();iconLegend();altLabels();}
+ renderPreviewStatus();pwState();status();if(CFG.wifi)wifiSlots();iconLegend();altLabels();}
 
 // A hint shows its first sentence; the rest is folded under "More", which
 // reads "Less" while it is open (0.9.0). Splitting
-// here rather than in the dictionary keeps every text in one piece per language.
+// here rather than in the copy table keeps every hint in one piece.
 function hint(el,t){
- const m=t.match(/^(.+?[.!?])\s+(?=[A-ZÁČĎÉĚÍĽĹŇÓÔŔŘŠŤÚŮÝŽ0-9„"(])/);
+ const m=t.match(/^(.+?[.!?])\s+(?=[A-Z0-9"(])/);
  el.textContent="";
  if(!m){el.textContent=t;return;}
  el.appendChild(document.createTextNode(m[1]));
  const d=document.createElement("details"),sm=document.createElement("summary");
- sm.textContent=D[L].more;d.appendChild(sm);d.appendChild(document.createTextNode(" "+t.slice(m[0].length)));
- d.addEventListener("toggle",()=>{sm.textContent=d.open?D[L].less:D[L].more;});
+ sm.textContent=COPY.more;d.appendChild(sm);d.appendChild(document.createTextNode(" "+t.slice(m[0].length)));
+ d.addEventListener("toggle",()=>{sm.textContent=d.open?COPY.less:COPY.more;});
  el.appendChild(d);
 }
 
@@ -820,12 +617,96 @@ document.querySelectorAll(".dep").forEach(d=>$(d.dataset.dep).addEventListener("
 
 // Tabs. 0.9.8: no Save button on any of them - see autoSave() and rsBar().
 function showTab(id){
+ if(id!=="tPreview")stopPreview();
  TAB=id;tabVis();
  document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("hide",s.id!=id));
  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab==id));
  window.scrollTo(0,0);
 }
 document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+
+let previewSession=null,previewStatus="";
+function renderPreviewStatus(){
+ const screen=$("previewScreen");
+ screen.classList.toggle("running",previewSession!==null);
+ screen.setAttribute("aria-label",COPY[previewSession?"previewStop":"previewStart"]);
+ $("previewStatus").textContent=previewStatus?COPY[previewStatus]:"";
+}
+function setPreviewStatus(status){
+ if(previewStatus===status)return;
+ previewStatus=status;
+ renderPreviewStatus();
+}
+function stopPreview(){
+ if(!previewSession)return;
+ const session=previewSession;
+ previewSession=null;
+ clearTimeout(session.timer);
+ session.request?.abort();
+ setPreviewStatus("");
+}
+function schedulePreview(session){
+ const delay=Math.max(0,Number($("previewInterval").value)*1000-(performance.now()-session.started));
+ session.timer=setTimeout(()=>{
+  session.timer=0;
+  fetchPreview(session);
+ },delay);
+}
+function paintPreview(ctx,bytes){
+ const {width,height}=ctx.canvas;
+ if(bytes.length!==width*height*2)throw new Error("Invalid preview frame");
+ const image=ctx.createImageData(width,height);
+ for(let i=0,j=0;i<bytes.length;i+=2,j+=4){
+  const pixel=bytes[i]|(bytes[i+1]<<8);
+  const red=pixel>>11,green=(pixel>>5)&63,blue=pixel&31;
+  image.data[j]=(red<<3)|(red>>2);
+  image.data[j+1]=(green<<2)|(green>>4);
+  image.data[j+2]=(blue<<3)|(blue>>2);
+  image.data[j+3]=255;
+ }
+ ctx.putImageData(image,0,0);
+}
+async function fetchPreview(session){
+ if(session!==previewSession)return;
+ session.started=performance.now();
+ const request=new AbortController();
+ session.request=request;
+ const timeout=setTimeout(()=>request.abort(),6000);
+ try{
+  const response=await fetch("/api/preview",{signal:request.signal,cache:"no-store"});
+  if(!response.ok)throw new Error("Preview unavailable");
+  const off=response.status===204;
+  const bytes=off?null:new Uint8Array(await response.arrayBuffer());
+  if(session!==previewSession)return;
+  const ctx=$("previewFrame").getContext("2d");
+  if(off)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  else paintPreview(ctx,bytes);
+  setPreviewStatus(off?"previewOff":"previewLive");
+ }catch(e){if(session===previewSession)setPreviewStatus("previewRetry");}
+ finally{
+  clearTimeout(timeout);
+  session.request=null;
+  if(session===previewSession)schedulePreview(session);
+ }
+}
+$("previewScreen").addEventListener("click",()=>{
+ if(previewSession){stopPreview();return;}
+ if(TAB!=="tPreview"||document.hidden)return;
+ previewSession={timer:0,request:null};
+ setPreviewStatus("previewLoading");
+ fetchPreview(previewSession);
+});
+const previewInterval=$("previewInterval");
+try{
+ const saved=localStorage.getItem("mprPreviewInterval");
+ if([...previewInterval.options].some(option=>option.value===saved))previewInterval.value=saved;
+}catch(e){}
+previewInterval.addEventListener("change",()=>{
+ try{localStorage.setItem("mprPreviewInterval",previewInterval.value);}catch(e){}
+ if(previewSession?.timer){clearTimeout(previewSession.timer);schedulePreview(previewSession);}
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopPreview();});
+window.addEventListener("pagehide",stopPreview);
 
 // Keep the aircraft and weather radar tabs reachable while their alert or
 // storm-only mode is on. The active tab stays visible until you leave it.
@@ -857,24 +738,24 @@ function drawScrBtns(cur,enabled){
   const on=enabled?enabled[i]:true;
   const cls=(i==cur)?"":"sec";
   const dis=on?"":" disabled style='opacity:.4'";
-  return "<button class='"+cls+"'"+dis+" onclick='goScreen("+i+")'>"+D[L][k]+"</button>";
+  return "<button class='"+cls+"'"+dis+" onclick='goScreen("+i+")'>"+COPY[k]+"</button>";
  }).join(" ");
 }
 // POST JSON. A 403 from a protected action means the admin password did not
 // match - said in words rather than as a bare "Failed".
 async function api(u,b){
  const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
- if(r.status==403)msg(D[L].pwWrong,"err");
+ if(r.status==403)msg(COPY.pwWrong,"err");
  return r;
 }
 async function post(u,b){try{const r=await api(u,b);
- if(r.status==409)msg(D[L].disabled,"warn");else if(!r.ok&&r.status!=403)msg(D[L].failed,"err");
- await status();}catch(e){msg(D[L].failed,"err")}}
+ if(r.status==409)msg(COPY.disabled,"warn");else if(!r.ok&&r.status!=403)msg(COPY.failed,"err");
+ await status();}catch(e){msg(COPY.failed,"err")}}
 function goScreen(i){post("/api/screen",{index:i});}
 function stepScreen(d){post("/api/screen",{step:d});}
 function stepRange(d){post("/api/range",{step:d});}
 
-// --- Okamzite ukladani ------------------------------------------------------
+// --- Automatic saving -------------------------------------------------------
 // The API applies only the keys it actually receives, so a single field can be
 // sent on its own without disturbing anything else.
 //
@@ -890,9 +771,9 @@ function autoSaveObj(key, o){
  saveTimer[key] = setTimeout(async () => {
   try{
    const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)});
-   msg(r.ok ? D[L].autoSaved : D[L].failed, r.ok ? "ok" : "err");
+   msg(r.ok ? COPY.autoSaved : COPY.failed, r.ok ? "ok" : "err");
    if(r.ok){try{rsBar(await r.json());}catch(e){}}
-  }catch(e){ msg(D[L].failed,"err"); }
+  }catch(e){ msg(COPY.failed,"err"); }
  }, 350);
 }
 
@@ -904,8 +785,8 @@ function rsDraw(){
  const on=RS_GOING||RS_LEFT>0;
  $("rsBar").classList.toggle("hide",!on);document.body.classList.toggle("hasbar",on);
  $("rsBar").querySelector("button").classList.toggle("hide",RS_GOING);
- if(RS_GOING){$("rsTxt").textContent=D[L].rsGoing;return;}
- if(on)$("rsTxt").textContent=D[L].rsTxt.replace("{t}",Math.floor(RS_LEFT/60)+":"+String(RS_LEFT%60).padStart(2,"0"));
+ if(RS_GOING){$("rsTxt").textContent=COPY.rsGoing;return;}
+ if(on)$("rsTxt").textContent=COPY.rsTxt.replace("{t}",Math.floor(RS_LEFT/60)+":"+String(RS_LEFT%60).padStart(2,"0"));
 }
 function rsBar(j){if(!j||j.restartIn===undefined||RS_GOING)return;RS_LEFT=+j.restartIn||0;rsDraw();}
 setInterval(()=>{if(RS_GOING)return;if(RS_LEFT>0){RS_LEFT--;if(RS_LEFT==0)rsWait();else rsDraw();}},1000);
@@ -929,7 +810,6 @@ Object.values(SCR_IDS).forEach(id=>$(id).addEventListener("change",saveScreens))
 
 // [id, event, JSON key, how to read the value]
 const AUTO = [
- ["uiLang","change","lang",e=>+e.value],
  ["metric","change","metric",e=>e.checked],
  ["topBearing","change","topBearing",e=>+e.value],
  ["briDay","input","briDay",e=>+e.value],
@@ -940,7 +820,6 @@ const AUTO = [
  ["darkFrom","change","darkFrom",e=>tMin(e.value)],
  ["darkTo","change","darkTo",e=>tMin(e.value)],
  ["darkAlerts","change","darkAlerts",e=>e.checked],
- ["nameDay","change","nameDay",e=>e.checked],
  ["clockLayout","change","clockLayout",e=>+e.value],
  ["nightOffset","change","nightOffset",e=>+e.value],
  ["secStyle","change","secStyle",e=>+e.value],
@@ -956,6 +835,8 @@ const AUTO = [
  ["planeLakes","change","planeLakes",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
+ ["planeAirlineLogos","change","planeAirlineLogos",e=>e.checked],
+ ["planeAirlineName","change","planeAirlineName",e=>e.checked],
  ["airportCodeFormat","change","airportCodeFormat",e=>e.value],
  ["watch","change","watch",e=>e.value],
  ["autoRotate","change","autoRotate",e=>+e.value],
@@ -971,7 +852,6 @@ const AUTO = [
  ["windowOn","change","windowOn",e=>e.checked],
  ["windowWidth","change","windowWidth",e=>+e.value],
  ["windowKm","change","windowKm",e=>+e.value],
- ["haEnabled","change","haEnabled",e=>e.checked],
 ];
 // The altitude levels and the colours each go as one set - applied one value
 // at a time, the levels would pass through an out-of-order state and be refused.
@@ -991,8 +871,8 @@ let BANDS_M=[2000,6000,10000],FILT_FT=[0,60000];
 function unitFields(){
  BANDS_M.forEach((m,i)=>{const e=$("ab"+i);e.value=bandIn(m);e.step=MET()?100:500;e.max=MET()?20000:65000;});
  ["altMin","altMax"].forEach((id,i)=>{const e=$(id);e.value=fIn(FILT_FT[i]);e.step=MET()?100:500;e.max=MET()?18300:60000;});
- document.querySelectorAll("[data-i18n=altB1],[data-i18n=altB2],[data-i18n=altB3],[data-i18n=altMin],[data-i18n=altMax]")
-  .forEach(e=>e.textContent=D[L][e.dataset.i18n].replace("{u}",MET()?"m":"ft"));
+ document.querySelectorAll("[data-copy=altB1],[data-copy=altB2],[data-copy=altB3],[data-copy=altMin],[data-copy=altMax]")
+  .forEach(e=>e.textContent=COPY[e.dataset.copy].replace("{u}",MET()?"m":"ft"));
  altLabels();
 }
 $("metric").addEventListener("change",unitFields);
@@ -1004,17 +884,17 @@ function altColors(){return[0,1,2,3].map(i=>hexToRgb565($("ac"+i).value));}
 function altOk(b){return b[0]>0&&b[0]<b[1]&&b[1]<b[2];}
 // The colour rows say which altitudes they cover, from the boundaries above:
 // "below 2 km", "2-6 km", ... "above 10 km".
-function km(v){const t=(Math.round(v/100)/10).toString();return L=="en"?t:t.replace(".",",");}
+function km(v){return (Math.round(v/100)/10).toString();}
 // Feet to the nearest 100, grouped by thousands: 6 600 (cs, sk), 6,600 (en).
-function ftx(m){return (Math.round(m/0.3048/100)*100).toLocaleString(L=="en"?"en-US":"cs-CZ");}
+function ftx(m){return (Math.round(m/0.3048/100)*100).toLocaleString("en-US");}
 function altLabels(){
- const b=altBands(),T=D[L],f=MET()?km:ftx,u=MET()?" km":" ft";
+ const b=altBands(),T=COPY,f=MET()?km:ftx,u=MET()?" km":" ft";
  const lab=[T.altBelow.replace("{a}",f(b[0])+u),f(b[0])+"–"+f(b[1])+u,
             f(b[1])+"–"+f(b[2])+u,T.altAbove.replace("{a}",f(b[2])+u)];
  lab.forEach((t,i)=>{if($("al"+i))$("al"+i).textContent=t;});
 }
 function altSave(what){
- if(what=="bands"){const b=altBands();if(!altOk(b)){msg(D[L].altBad,"warn");return;}BANDS_M=b;autoSave("altBands",b);}
+ if(what=="bands"){const b=altBands();if(!altOk(b)){msg(COPY.altBad,"warn");return;}BANDS_M=b;autoSave("altBands",b);}
  else autoSave("altColors",altColors());
 }
 function altDefaults(){
@@ -1033,13 +913,16 @@ function wireAutoSave(){
 
 async function load(){
  const r=await fetch("/api/config");CFG=await r.json();
- setLang(CFG.lang);
+ applyCopy();
  $("ver").textContent="v"+CFG.version;
  // The WiFi card is shown in BOTH modes. Hiding it once connected meant that
  // swapping a router forced you back to the touchscreen, or to a factory reset.
  $("cardWifi").classList.remove("hide");
- if(CFG.apMode){$("cardRemote").classList.add("hide");scan();}
- $("wifiHintTxt").textContent=CFG.apMode?D[L].wifiHint:D[L].wifiHintSta;
+ if(CFG.apMode){
+  $("cardRemote").classList.add("hide");scan();
+  if(!wired&&TAB==="tPreview"&&!previewSession)showTab("tCtl");
+ }
+ $("wifiHintTxt").textContent=CFG.apMode?COPY.wifiHint:COPY.wifiHintSta;
  $("lat").value=CFG.lat.toFixed(4);$("lon").value=CFG.lon.toFixed(4);
  $("sClock").checked=CFG.screens.clock;$("sPlanes").checked=CFG.screens.planes;
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
@@ -1048,12 +931,14 @@ async function load(){
  $("planeLakes").checked=CFG.planeLakes!==false;
  $("planeAirports").checked=CFG.planeAirports!==false;
  $("planeCityNames").checked=CFG.planeCityNames!==false;
+ $("planeAirlineLogos").checked=CFG.planeAirlineLogos!==false;
+ $("planeAirlineName").checked=CFG.planeAirlineName!==false;
  $("airportCodeFormat").value=CFG.airportCodeFormat==="iata"?"iata":"icao";
  $("briDay").value=CFG.briDay;$("briNight").value=CFG.briNight;
  $("nightMode").value=String(nmVal());$("nightOffset").value=CFG.nightOffset;
  $("nightFrom").value=tStr(CFG.nightFrom??1320);$("nightTo").value=tStr(CFG.nightTo??360);
  $("darkOn").checked=!!CFG.darkOn;$("darkFrom").value=tStr(CFG.darkFrom??1380);$("darkTo").value=tStr(CFG.darkTo??360);
- $("darkAlerts").checked=CFG.darkAlerts!==false;$("nameDay").checked=CFG.nameDay!==false;$("clockLayout").value=String(CFG.clockLayout||0);nightModeUi();
+ $("darkAlerts").checked=CFG.darkAlerts!==false;$("clockLayout").value=String(CFG.clockLayout||0);nightModeUi();
  $("secStyle").value=CFG.secStyle;$("metric").checked=CFG.metric;
  // Eight directions; anything between them snaps to the nearest one.
  $("topBearing").value=String((Math.round((CFG.topBearing||0)/45)%8)*45);
@@ -1068,7 +953,6 @@ async function load(){
  $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("planeAlertMode").value=CFG.planeAlertMode||0;
  $("windowOn").checked=!!CFG.windowOn;
  $("windowWidth").value=CFG.windowWidth||90;$("windowKm").value=CFG.windowKm||15;
- $("haEnabled").checked=!!CFG.haEnabled;haInfo();
  wifiSlots();
  if(CFG.apMode)$("wifiSlots").classList.add("hide");
  unitFields();deps();bri();wireAutoSave();status();tabVis();rsBar(CFG);
@@ -1078,7 +962,7 @@ async function load(){
 function pwState(){
  if(!$("pwState"))return;
  const on=!!CFG.hasPassword;
- $("pwState").textContent=on?D[L].pwSet:D[L].pwNone;
+ $("pwState").textContent=on?COPY.pwSet:COPY.pwNone;
  $("pwState").className="hint "+(on?"ok":"warn");
 }
 function bri(){$("briDayV").textContent=$("briDay").value+"%";$("briNightV").textContent=$("briNight").value+"%";}
@@ -1088,17 +972,17 @@ async function status(){
  try{const s=await(await fetch("/api/status")).json();
  drawScrBtns(s.screen,s.enabled);
  rsBar(s);
- if(!CFG.apMode&&$("wifiNow")) $("wifiNow").textContent=D[L].wifiNow+" "+s.ssid+".";
+ if(!CFG.apMode&&$("wifiNow")) $("wifiNow").textContent=COPY.wifiNow+" "+s.ssid+".";
  const hasR=(s.range&&s.range.length>0);
  $("rangeNow").textContent=hasR?s.range:"–";
  $("rMinus").disabled=!hasR;$("rPlus").disabled=!hasR;
  $("rMinus").style.opacity=$("rPlus").style.opacity=hasR?"1":".4";
  const rows=[["IP",s.ip],["WiFi",s.ssid+" ("+s.rssi+" dBm)"],["Uptime",s.uptime],
   ["Heap",s.heap+" B"],["PSRAM",s.psram+" B"],["Restart",s.resetReason],
-  ["ADS-B",s.adsb],["Radar",s.radar],[D[L].scrForecast,s.forecast],
-  [D[L].stormSt,s.storm],[D[L].planeWatchSt,s.planeWatch],[D[L].routeSt,s.route],
-  [D[L].timezone,s.timezone],
-  ["Firmware","v"+s.version],[D[L].board,s.board]];
+  ["ADS-B",s.adsb],["Radar",s.radar],[COPY.scrForecast,s.forecast],
+  [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
+  [COPY.timezone,s.timezone],
+  ["Firmware","v"+s.version],[COPY.board,s.board]];
  $("statusTab").innerHTML=rows.map(r=>"<tr><td>"+r[0]+"</td><td>"+r[1]+"</td></tr>").join("");}catch(e){}
 }
 setInterval(status,10000);
@@ -1108,14 +992,14 @@ setInterval(status,10000);
 // as the new password.
 async function changePw(){
  const n=$("newPass").value,n2=$("newPass2").value;
- if(n!==n2){msg(D[L].pwMismatch,"warn");return;}
- if(!n&&!confirm(D[L].pwOffConfirm))return;
+ if(n!==n2){msg(COPY.pwMismatch,"warn");return;}
+ if(!n&&!confirm(COPY.pwOffConfirm))return;
  try{const r=await api("/api/password",{password:$("pwCur").value,newPassword:n});
   if(r.ok){const j=await r.json();CFG.hasPassword=!!j.hasPassword;pwState();
    ["pwCur","newPass","newPass2"].forEach(i=>$(i).value="");
-   msg(j.hasPassword?D[L].pwChanged:D[L].pwRemoved,"ok");}
-  else if(r.status!=403)msg(D[L].failed,"err");
- }catch(e){msg(D[L].failed,"err")}
+   msg(j.hasPassword?COPY.pwChanged:COPY.pwRemoved,"ok");}
+  else if(r.status!=403)msg(COPY.failed,"err");
+ }catch(e){msg(COPY.failed,"err")}
 }
 async function scan(){
  const s=$("ssid");s.innerHTML="<option>…</option>";
@@ -1128,102 +1012,50 @@ async function scan(){
 // whether there is anything stored.
 function wifiSlots(){
  (CFG.wifi||[]).forEach((w,i)=>{if(!$("ws"+i))return;$("ws"+i).value=w.ssid||"";$("wp"+i).value="";
-  $("ws"+i).placeholder=D[L].ssidPh;$("wp"+i).placeholder=w.hasPass?D[L].passStored:D[L].passNone;});
+  $("ws"+i).placeholder=COPY.ssidPh;$("wp"+i).placeholder=w.hasPass?COPY.passStored:COPY.passNone;});
 }
 async function saveWifiList(){
  const nets=[0,1,2].map(i=>({ssid:$("ws"+i).value.trim(),pass:$("wp"+i).value}));
  try{const r=await fetch("/api/wifilist",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nets})});
- msg(r.ok?D[L].saved:D[L].failed,r.ok?"ok":"err");
- if(r.ok){const c=await(await fetch("/api/config")).json();CFG.wifi=c.wifi;wifiSlots();}}catch(e){msg(D[L].failed,"err")}
+ msg(r.ok?COPY.saved:COPY.failed,r.ok?"ok":"err");
+ if(r.ok){const c=await(await fetch("/api/config")).json();CFG.wifi=c.wifi;wifiSlots();}}catch(e){msg(COPY.failed,"err")}
 }
-// Home Assistant: the address to poll and a ready configuration.yaml block.
-function haInfo(){
- const host=(CFG.ip&&CFG.ip!="0.0.0.0")?CFG.ip:"meteoplaneradar.local";
- const url="http://"+host+"/api/ha";
- $("haUrl").textContent=url;$("haLink").href=url;
- const q='"';
- const S=(n,t,u,dc,extra)=>"      - name: "+q+n+q+"\n        unique_id: "+n.toLowerCase().replace(/[^a-z0-9]+/g,"_")+
-  "\n        value_template: "+q+"{{ "+t+" }}"+q+"\n"+(u?"        unit_of_measurement: "+q+u+q+"\n":"")+
-  (dc?"        device_class: "+dc+"\n":"")+(extra||"");
- // Weather is null until the first forecast lands - unavailable, not zero.
- const av=k=>"        availability: "+q+"{{ value_json."+k+" is not none }}"+q+"\n";
- $("haYaml").textContent=
-  "rest:\n  - resource: "+url+"\n    scan_interval: 60\n    sensor:\n"+
-  S("MPR Teplota","value_json.temperature","°C","temperature","        state_class: measurement\n"+av("temperature"))+
-  S("MPR Vitr","value_json.wind_kmh","km/h","wind_speed","        state_class: measurement\n"+av("wind_kmh"))+
-  S("MPR Srazky","value_json.precip_mm","mm","precipitation",av("precip_mm"))+
-  S("MPR Bourka max dBZ","value_json.storm.max_dbz | default(0)","dBZ")+
-  S("MPR Bourka vzdalenost","value_json.storm.nearest_km","km","distance",
-   "        availability: "+q+"{{ value_json.storm.nearest_km is defined and value_json.storm.nearest_km is not none }}"+q+"\n")+
-  S("MPR Letadla v okoli","value_json.aircraft.count")+
-  S("MPR Nejblizsi letadlo","value_json.aircraft.callsign | default('-', true)",null,null,
-   "        json_attributes_path: "+q+"$.aircraft"+q+"\n        json_attributes:\n"+
-   ["distance_km","altitude_m","speed_kmh","type","kind","bearing","in_window"].map(a=>"          - "+a+"\n").join(""))+
-  "    binary_sensor:\n"+
-  "      - name: "+q+"MPR Bourka"+q+"\n        unique_id: mpr_bourka\n        value_template: "+q+"{{ 'on' if value_json.storm.active else 'off' }}"+q+"\n        device_class: safety\n"+
-  "      - name: "+q+"MPR Letadlo nablizku"+q+"\n        unique_id: mpr_letadlo_nablizku\n        value_template: "+q+"{{ 'on' if value_json.aircraft.alert else 'off' }}"+q+"\n";
-}
-// --- Aircraft icon legend ----------------------------------------------------
-// The same polygon tables PlaneIcon.cpp draws on the display, so the legend
-// cannot drift from what the radar actually shows. A part is
-// [count, mirror, x0,y0, x1,y1, ...] with y pointing forward (nose up).
-const SH={"GENERIC":[10,0,0,12,3,1,13,-8,3,-5,3,-7,0,-12,-3,-7,-3,-5,-13,-8,-3,1,0],"NARROW":[7,0,0,14,2,11,2,-10,1,-14,-1,-14,-2,-10,-2,11,4,1,2,4,13,-3,13,-5,2,-1,4,1,4,1,6,0,6,-3,4,-3,4,1,1,-9,6,-12,6,-14,1,-12,0],"WIDE":[7,0,0,14,3,10,3,-10,1,-14,-1,-14,-3,-10,-3,10,4,1,3,4,15,-4,15,-6,3,-1,4,1,5,2,8,1,8,-3,5,-3,4,1,1,-9,7,-12,7,-14,1,-12,0],"QUAD":[7,0,0,14,3,10,3,-10,1,-14,-1,-14,-3,-10,-3,10,4,1,3,4,15,-4,15,-6,3,-1,4,1,5,2,7,1,7,-2,5,-2,4,1,9,-1,11,-2,11,-5,9,-5,4,1,1,-9,7,-12,7,-14,1,-12,0],"REGIONAL":[7,0,0,13,2,10,2,-9,1,-13,-1,-13,-2,-9,-2,10,4,1,2,3,11,-2,11,-4,2,-1,4,1,2,-5,4,-5,4,-9,2,-9,4,1,0,-11,6,-12,6,-13,0,-13,0],"BIZJET":[7,0,0,12,2,8,2,-8,1,-12,-1,-12,-2,-8,-2,8,4,1,2,2,10,-4,10,-5,2,-1,4,1,2,-5,4,-5,4,-8,2,-8,4,1,0,-10,5,-12,5,-13,0,-12,0],"TWINPROP":[6,0,0,13,2,10,2,-11,0,-13,-2,-11,-2,10,4,1,2,3,14,2,14,-1,2,-1,4,1,4,6,6,6,6,-1,4,-1,4,1,1,-9,6,-10,6,-12,1,-12,0],"LIGHT":[6,0,0,10,2,8,2,-9,0,-11,-2,-9,-2,8,4,1,2,5,14,5,14,2,2,2,4,1,1,-8,5,-8,5,-10,1,-10,0],"MILTRANS":[6,0,0,13,3,10,3,-10,0,-13,-3,-10,-3,10,4,1,3,4,16,3,16,0,3,0,4,1,5,7,7,7,7,0,5,0,4,1,10,6,12,6,12,0,10,0,4,1,1,-9,7,-10,7,-12,1,-12,0],"FREIGHTER":[7,0,0,14,3,10,3,-10,1,-14,-1,-14,-3,-10,-3,10,4,1,3,5,16,-1,16,-3,3,1,4,1,6,3,8,2,8,-1,6,-1,4,1,11,1,13,0,13,-3,11,-3,4,1,0,-11,7,-13,7,-14,0,-14,0],"FIGHTER":[6,0,0,13,2,8,2,-11,1,-13,-1,-13,-2,-11,3,1,1,6,10,-6,1,-6,3,1,1,-8,5,-12,1,-12,0],"GLIDER":[6,0,0,10,1,8,1,-10,0,-11,-1,-10,-1,8,4,1,1,3,17,2,17,1,1,1,4,1,0,-9,4,-9,4,-10,0,-10,0],"TILT":[6,0,0,12,2,9,2,-10,0,-12,-2,-10,-2,9,4,1,2,2,10,2,10,-1,2,-1,4,1,1,-8,5,-9,5,-11,1,-11,0]};
-const ICONS=[ // [shape, scale, key] - order and sizes as on the display
- ["NARROW",1,"icNarrow"],["WIDE",1.25,"icWide"],["QUAD",1.4,"icQuad"],["REGIONAL",.95,"icRegional"],
- ["BIZJET",.85,"icBizjet"],["TWINPROP",.9,"icTwinprop"],["LIGHT",.8,"icLight"],["MILTRANS",1.15,"icMiltrans"],
- ["FREIGHTER",1.4,"icFreighter"],["FIGHTER",.9,"icFighter"],["GLIDER",.85,"icGlider"],["TILT",1,"icTilt"],
- ["HELI",1,"icHeli"],["BALLOON",1,"icBalloon"],["DRONE",1,"icDrone"],["GENERIC",1,"icGeneric"],["UNKNOWN",1,"icNoTrack"]];
-function iconSvg(name,k){
- const c="#e8edf4";let b="";
- if(name=="HELI")b="<circle r='11' fill='none' stroke='"+c+"' stroke-width='1.3'/><circle r='4' fill='"+c+"'/><path d='M0 0V13M-3 13H3' stroke='"+c+"' stroke-width='2'/>";
- else if(name=="BALLOON")b="<circle cy='-3' r='7' fill='"+c+"'/><path d='M-3 3L-2 7M3 3L2 7' stroke='"+c+"'/><rect x='-2' y='7' width='5' height='3' fill='"+c+"'/>";
- else if(name=="DRONE")b="<path d='M-7-7L7 7M-7 7L7-7' stroke='"+c+"' stroke-width='1.3'/>"+[[-7,-7],[7,-7],[-7,7],[7,7]].map(p=>"<circle cx='"+p[0]+"' cy='"+p[1]+"' r='3' fill='none' stroke='"+c+"'/>").join("")+"<rect x='-2' y='-2' width='5' height='5' fill='"+c+"'/>";
- else if(name=="UNKNOWN")b="<circle r='7' fill='none' stroke='"+c+"' stroke-width='1.3'/><circle r='2' fill='"+c+"'/>";
- else{const a=SH[name];let i=0;while(a[i]){const n=a[i],m=a[i+1],v=a.slice(i+2,i+2+2*n);
-  for(const sg of (m?[1,-1]:[1]))b+="<polygon fill='"+c+"' points='"+v.map((x,j)=>j%2?(-x*k).toFixed(1):(sg*x*k).toFixed(1)).reduce((o,x,j)=>o+(j%2?","+x+" ":x),"")+"'/>";
-  i+=2+2*n;}}
- return "<svg viewBox='-21 -21 42 42' width='42' height='42' style='flex:0 0 42px'>"+b+"</svg>";
-}
+// Use the rows of the legend sprite in the same order as PlaneIconKind.
+const ICONS=["icGeneric","icLight","icTwinprop","icBizjet","icRegional","icNarrow","icWide","icQuad",
+ "icMiltrans","icFreighter","icFighter","icHeli","icTilt","icGlider","icBalloon","icDrone",
+ "icA319","icA320","icA321","icB737","icB738","icB739","icA330","icA350","icA380","icNoTrack"];
 function iconLegend(){
- $("iconLegend").innerHTML=ICONS.map(([n,k,key])=>"<div class='chk' style='gap:10px'>"+iconSvg(n,k)+
-  "<span style='font-size:14px'>"+D[L][key]+"</span></div>").join("");
-}
-function copyHa(){
- const t=$("haYaml").textContent;
- if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(()=>msg(D[L].copied,"ok"));return;}
- // Plain http on the LAN is not a secure context, where the clipboard API is
- // missing - fall back to selecting the text the old way.
- const r=document.createRange();r.selectNodeContents($("haYaml"));
- const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);
- try{document.execCommand("copy");msg(D[L].copied,"ok");}catch(e){}
+ $("iconLegend").innerHTML=ICONS.map((key,i)=>"<div class='chk' style='gap:10px'>"+
+  "<span aria-hidden='true' class='plane-symbol' style='background-position:0 "+(-42*i)+"px'></span>"+
+  "<span>"+COPY[key]+"</span></div>").join("");
 }
 async function saveWifi(){
  const r=await fetch("/api/wifi",{method:"POST",headers:{"Content-Type":"application/json"},
   body:JSON.stringify({ssid:$("ssid").value,pass:$("wpass").value})});
- msg(r.ok?D[L].saved:D[L].failed,r.ok?"ok":"err");
+ msg(r.ok?COPY.saved:COPY.failed,r.ok?"ok":"err");
 }
 async function geo(){
- const q=$("q").value.trim();if(!q)return;msg(D[L].searching);
+ const q=$("q").value.trim();if(!q)return;msg(COPY.searching);
  $("geoRow").classList.add("hide");$("geoSel").innerHTML="";
  try{const l=await(await fetch("/api/geocode?q="+encodeURIComponent(q))).json();
- if(!l.length){$("geoRow").classList.add("hide");$("geoSel").innerHTML="";msg(D[L].nothing,"warn");return;}
+ if(!l.length){$("geoRow").classList.add("hide");$("geoSel").innerHTML="";msg(COPY.nothing,"warn");return;}
  $("geoRow").classList.remove("hide");
  $("geoSel").innerHTML=l.map(c=>"<option value='"+c.lat+","+c.lon+"'>"+c.name+(c.country?", "+c.country:"")+"</option>").join("");
- pickCity();msg("");}catch(e){$("geoRow").classList.add("hide");msg(D[L].failed,"err")}
+ pickCity();msg("");}catch(e){$("geoRow").classList.add("hide");msg(COPY.failed,"err")}
 }
 function pickCity(){const v=$("geoSel").value.split(",");$("lat").value=(+v[0]).toFixed(4);$("lon").value=(+v[1]).toFixed(4);saveLoc();}
 async function importCfg(el){
  const f=el.files[0];if(!f)return;const t=await f.text();
  el.value="";
- let cfg;try{cfg=JSON.parse(t);}catch(e){msg(D[L].failed,"err");return;}
+ let cfg;try{cfg=JSON.parse(t);}catch(e){msg(COPY.failed,"err");return;}
  const r=await api("/api/import",{password:$("adminPass").value,config:cfg});
- if(r.status!=403)msg(r.ok?D[L].saved:D[L].failed,r.ok?"ok":"err");if(r.ok)load();
+ if(r.status!=403)msg(r.ok?COPY.saved:COPY.failed,r.ok?"ok":"err");if(r.ok)load();
 }
 async function doReboot(){restartNow();}
 async function doReset(){
- if(!confirm(D[L].confirmReset))return;
+ if(!confirm(COPY.confirmReset))return;
  const r=await api("/api/reset",{password:$("adminPass").value});
- if(r.status!=403)msg(r.ok?D[L].saved:D[L].failed,r.ok?"ok":"err");
+ if(r.status!=403)msg(r.ok?COPY.saved:COPY.failed,r.ok?"ok":"err");
 }
 load();
 </script></body></html>)rawliteral";

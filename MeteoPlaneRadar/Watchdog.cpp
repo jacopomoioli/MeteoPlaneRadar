@@ -28,7 +28,7 @@ void Watchdog_Begin() {
   if (esp_task_wdt_add(NULL) == ESP_OK) s_subscribed = true;
   Watchdog_LoopStart();
   if (const char* w = Watchdog_StuckWhat())
-    Serial.printf("WATCHDOG: minuly restart po zaseknuti (%s)\n", w);
+    Serial.printf("WATCHDOG: previous reset followed a stall (%s)\n", w);
 }
 
 void Watchdog_Feed() {
@@ -60,7 +60,7 @@ void Watchdog_PollFeed(const char* what) {
   strncpy(s_stuckWhat, (what && *what) ? what : "?", sizeof(s_stuckWhat) - 1);
   s_stuckWhat[sizeof(s_stuckWhat) - 1] = '\0';
   s_stuckMagic = STUCK_MAGIC;
-  Serial.printf("WATCHDOG: smycka visi %lu s (%s), nechavam restartovat\n",
+  Serial.printf("WATCHDOG: loop stalled for %lu s (%s), allowing a reset\n",
                 (millis() - s_passStart) / 1000UL, s_stuckWhat);
 }
 

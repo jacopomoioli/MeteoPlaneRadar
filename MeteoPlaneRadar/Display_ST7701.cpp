@@ -21,6 +21,7 @@
 
 esp_lcd_panel_handle_t panel_handle = NULL;
 static spi_device_handle_t s_spi = NULL;
+static const uint16_t* s_displayedFrame = nullptr;
 
 // VSYNC gate: given from the panel's VSYNC ISR, waited on by LCD_Flush so the
 // full-frame copy always starts at the top of a frame (see LCD_Flush).
@@ -263,7 +264,7 @@ bool ST7701_Init() {
   buscfg.max_transfer_sz = 64;
   esp_err_t err = spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO);
   if (err != ESP_OK) {
-    Serial.printf("FATAL: spi_bus_initialize selhalo (0x%x)\n", err);
+    Serial.printf("FATAL: spi_bus_initialize failed (0x%x)\n", err);
     return false;
   }
 
@@ -276,7 +277,7 @@ bool ST7701_Init() {
   devcfg.queue_size = 1;
   err = spi_bus_add_device(SPI2_HOST, &devcfg, &s_spi);
   if (err != ESP_OK) {
-    Serial.printf("FATAL: spi_bus_add_device selhalo (0x%x)\n", err);
+    Serial.printf("FATAL: spi_bus_add_device failed (0x%x)\n", err);
     return false;
   }
 
@@ -339,8 +340,8 @@ bool ST7701_Init() {
   err = esp_lcd_new_rgb_panel(&rgb, &panel_handle);
   if (err != ESP_OK || !panel_handle) {
     panel_handle = nullptr;
-    Serial.printf("FATAL: esp_lcd_new_rgb_panel selhalo (0x%x) - je PSRAM v IDE "
-                  "nastavena na OPI PSRAM?\n", err);
+    Serial.printf("FATAL: esp_lcd_new_rgb_panel failed (0x%x) - is PSRAM set to "
+                  "OPI in the IDE?\n", err);
     return false;
   }
   esp_lcd_panel_reset(panel_handle);
@@ -362,6 +363,8 @@ uint16_t* LCD_FrameBuffer(int idx) {
   return (uint16_t*)(idx == 0 ? fb0 : fb1);
 }
 
+const uint16_t* LCD_DisplayedFrame() { return s_displayedFrame; }
+
 void LCD_Flush(const uint16_t* fb) {
   if (!panel_handle || !fb) return;   // panel init failed - nothing to draw on
   // With two framebuffers the driver recognises one of its own buffers, skips
@@ -370,7 +373,7 @@ void LCD_Flush(const uint16_t* fb) {
 #if FLUSH_DEBUG
   uint32_t t0 = micros();
 #endif
-  esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, LCD_WIDTH, LCD_HEIGHT, (void*)fb);
+  const esp_err_t result = esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, LCD_WIDTH, LCD_HEIGHT, (void*)fb);
 
   // The DMA only picks up the new buffer at the end of the frame it is drawing
   // right now. Wait for that boundary before returning, otherwise the caller
@@ -380,6 +383,7 @@ void LCD_Flush(const uint16_t* fb) {
     xSemaphoreTake(s_vsyncSem, 0);                    // drop any stale event
     xSemaphoreTake(s_vsyncSem, pdMS_TO_TICKS(100));   // wait for the swap
   }
+  if (result == ESP_OK) s_displayedFrame = fb;
 #if FLUSH_DEBUG
   uint32_t dt = micros() - t0;
   static uint32_t mn = 0xFFFFFFFF, mx = 0, last = 0, cnt = 0, tPrev = 0;
@@ -389,7 +393,7 @@ void LCD_Flush(const uint16_t* fb) {
   uint32_t now = millis();
   if (now - tPrev >= 1000) {
     tPrev = now;
-    Serial.printf("FLUSH: min=%lu us  posl=%lu us  max=%lu us  (%lu/s, snimek ~34200 us)\n",
+    Serial.printf("FLUSH: min=%lu us  last=%lu us  max=%lu us  (%lu/s, frame ~34200 us)\n",
                   (unsigned long)mn, (unsigned long)last, (unsigned long)mx,
                   (unsigned long)cnt);
     mn = 0xFFFFFFFF; mx = 0; cnt = 0;

@@ -313,8 +313,8 @@ static void loadAndBuild() {
   if (ok) s_status = T(S_OK);
   else if (s_wide) s_status = T(S_FRAME_WIDE);
   else s_status = (s_frameCount > 0) ? T(S_OK) : T(S_ERROR);
-  if (CHMU_Masked()) Status_Set(ST_RADAR, ok ? "CHMU masked: %d snimku" : "CHMU masked: chyba", s_frameCount);
-  else               Status_Set(ST_RADAR, ok ? "CHMU: %d snimku" : "CHMU: chyba", s_frameCount);
+  if (CHMU_Masked()) Status_Set(ST_RADAR, ok ? "CHMU masked: %d frames" : "CHMU masked: error", s_frameCount);
+  else               Status_Set(ST_RADAR, ok ? "CHMU: %d frames" : "CHMU: error", s_frameCount);
 }
 
 // -----------------------------------------------------------------------------
@@ -372,7 +372,7 @@ static void drawOverlay() {
     gfx->setTextColor(rv ? C_CYAN : C_GREEN);
     // The masked composite uses the same scale; only the paler "does not reach
     // the ground" variants are extra, and those are explained in the web UI.
-    gfx->setCursor(lx, ly); gfx->print(rv ? "RainViewer" : (CHMU_Masked() ? CZT("CHMU masked", "ČHMÚ masked") : CZT("CHMU", "ČHMÚ")));
+    gfx->setCursor(lx, ly); gfx->print(rv ? "RainViewer" : (CHMU_Masked() ? "CHMU masked" : "CHMU"));
     gfx->setTextColor(C_GRAY);
     gfx->setCursor(lx, ly + 10); gfx->print("dBZ / mm/h");
     for (int i = 0; i < 6; i++) {
@@ -490,8 +490,8 @@ static bool tickRainViewer() {
     s_curFrame = 0;
     s_gap = false;
     s_lastStep = now;
-    Status_Set(ST_RADAR, s_lastFail ? "RainViewer: chyba"
-                                    : "RainViewer: %d snimku", RainViewer_Count());
+    Status_Set(ST_RADAR, s_lastFail ? "RainViewer: error"
+                                    : "RainViewer: %d frames", RainViewer_Count());
     return true;
   }
 

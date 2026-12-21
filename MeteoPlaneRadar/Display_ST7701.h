@@ -105,6 +105,9 @@ uint16_t* LCD_FrameBuffer(int idx);
 // pointer switch (zero copy); any other pointer is copied in as before.
 void LCD_Flush(const uint16_t* fb);
 
+// Latest frame handed to the panel. Read from the same loop that calls LCD_Flush.
+const uint16_t* LCD_DisplayedFrame();
+
 // Frames scanned out since boot, counted in the panel's VSYNC interrupt. Used
 // by the display watchdog in the main sketch: at ~29 fps this must keep rising,
 // and if it stops while the sketch is still running, the RGB peripheral has

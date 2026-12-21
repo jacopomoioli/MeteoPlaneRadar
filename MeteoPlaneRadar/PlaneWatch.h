@@ -31,7 +31,3 @@ void PlaneWatch_Tick(bool planesShowing);
 // A new aircraft worth an alert? Fills hex/km/inWindow and remembers it as
 // announced. false = nothing new.
 bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow);
-
-// For Home Assistant: the aircraft the alert logic would pick right now, even
-// if it was already announced. Index into ADSB_List(), or -1.
-int  PlaneWatch_Best(float* km, float* bearing, bool* inWindow);

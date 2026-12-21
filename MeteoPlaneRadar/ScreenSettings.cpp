@@ -1,11 +1,11 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Screen: settings (brightness, orientation, units, language, web address).
+//  Screen: settings (brightness, orientation, units, web address).
 //
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
-#include "AAFont.h"   // CZT(): accents with the smooth fonts
+#include "AAFont.h"
 #include "ScreenSettings.h"
 #include "Settings.h"
 #include "WiFiPortal.h"
@@ -22,7 +22,7 @@
 
 // Rows down the middle of the circle. The self-test in Layout.cpp checks the
 // shared bands; these are local to this screen and are spaced so that nothing
-// can touch its neighbour even with the longest string in either language.
+// can touch its neighbour even with the widest typeface.
 #define ROW_BRIGHT   96     // brightness label     (size 2, 16 px)
 #define SL_Y        118     // slider               (24 px)
 #define ROW_WIFI    156     // SSID                 (size 2)
@@ -48,9 +48,8 @@
 #define BTN_X   90
 #define BTN_W   300
 #define BTN_H    36
-#define BTN0_Y  288        // units
-#define BTN1_Y  330        // language
-#define BTN2_Y  372        // forget WiFi
+#define UNITS_Y  288
+#define FORGET_WIFI_Y  372
 
 static bool s_wantsWifiReset = false;
 
@@ -64,10 +63,8 @@ bool ScreenSettings_Tick() { return false; }
 // multiple of 45 deg (possible if MAP_ROT_STEP_DEG is changed) falls back to
 // plain degrees, so the row never shows nonsense.
 static const char* bearingLabel(uint16_t deg, char* buf, size_t len) {
-  static const char* N8_CZ[8] = { "S", "SV", "V", "JV", "J", "JZ", "Z", "SZ" };
-  static const char* N8_EN[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-  if (deg % 45 == 0) return (Lang_Get() == LANG_EN) ? N8_EN[(deg / 45) % 8]
-                                                    : N8_CZ[(deg / 45) % 8];
+  static const char* const directions[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+  if (deg % 45 == 0) return directions[(deg / 45) % 8];
   snprintf(buf, len, "%u", (unsigned)deg);
   return buf;
 }
@@ -84,7 +81,7 @@ bool ScreenSettings_HandleTap(int x, int y) {
     Set_Backlight((uint8_t)pct);
     return true;
   }
-  // Which bearing is at the top. "+" walks clockwise: S -> SV -> V -> JV ...
+  // Which bearing is at the top. "+" walks clockwise: N -> NE -> E -> SE ...
   if (y >= ROT_Y && y <= ROT_Y + ROT_H) {
     int top = (int)Settings_TopBearing();
     if (x >= ROT_MINUS_X && x <= ROT_MINUS_X + ROT_BTN_W) {
@@ -98,16 +95,11 @@ bool ScreenSettings_HandleTap(int x, int y) {
   }
   if (x < BTN_X || x > BTN_X + BTN_W) return false;
 
-  if (y >= BTN0_Y && y <= BTN0_Y + BTN_H) {
+  if (y >= UNITS_Y && y <= UNITS_Y + BTN_H) {
     Settings_SetMetricUnits(!Settings_MetricUnits());
     return true;
   }
-  if (y >= BTN1_Y && y <= BTN1_Y + BTN_H) {
-    // Cycles through all three: cestina -> English -> slovencina.
-    Settings_SetLanguage((uint8_t)((Lang_Get() + 1) % LANG_N));
-    return true;
-  }
-  if (y >= BTN2_Y && y <= BTN2_Y + BTN_H) {
+  if (y >= FORGET_WIFI_Y && y <= FORGET_WIFI_Y + BTN_H) {
     s_wantsWifiReset = true;
     return true;
   }
@@ -131,11 +123,9 @@ void ScreenSettings_Draw() {
   // looks like it did not stick, when in fact the other level was changed.
   if (Settings_NightAuto() || Settings_IsNight()) {
     gfx->setTextSize(1);
-    // Right after the word, however long it is in this language and typeface
-    // (0.8.6: "Brightness" ran under a fixed offset).
+    // Measure the label using the active typeface.
     gfx->setCursor(SL_X + Layout_TextW(T(S_BRIGHTNESS), 2) + 8, ROW_BRIGHT + 6);
-    gfx->print(Settings_IsNight() ? LT("(nocni)", "(noční)", "(night)", "(nocny)", "(nočný)")
-                                  : LT("(denni)", "(denní)", "(day)", "(denny)", "(denný)"));
+    gfx->print(Settings_IsNight() ? "(night)" : "(day)");
   }
   uint8_t bl = Settings_Backlight();
   char blbuf[8]; snprintf(blbuf, sizeof(blbuf), "%d%%", bl);
@@ -184,7 +174,7 @@ void ScreenSettings_Draw() {
     UI_TextCenteredIn(bearingLabel(top, rb, sizeof(rb)),
                       ROT_VAL_X, ROT_VAL_W, ROT_Y + 12, C_YELLOW, 2); }
 
-  // Small compass preview: a ring, a needle and "S" for north. North sits at
+  // Small compass preview: a ring, a needle and "N" for north. North sits at
   // screen angle (0 - top), the same rule the radar uses.
   {
     gfx->drawCircle(COMPASS_CX, COMPASS_CY, COMPASS_R, C_DKGRAY);
@@ -197,22 +187,14 @@ void ScreenSettings_Draw() {
     int ly = COMPASS_CY - (int)(COMPASS_R * cosf(a)) - 3;
     gfx->setTextSize(1); gfx->setTextColor(C_WHITE);
     gfx->setCursor(lx, ly);
-    gfx->print(Lang_Get() == LANG_EN ? "N" : "S");
+    gfx->print("N");
   }
 
   // --- Buttons ---
-  gfx->fillRoundRect(BTN_X, BTN0_Y, BTN_W, BTN_H, 10, C_GRAY);
+  gfx->fillRoundRect(BTN_X, UNITS_Y, BTN_W, BTN_H, 10, C_GRAY);
   UI_TextCentered(Settings_MetricUnits() ? T(S_UNITS_METRIC) : T(S_UNITS_AVIA),
-                  BTN0_Y + BTN_H / 2 - 8, C_BLACK, 2);
+                  UNITS_Y + BTN_H / 2 - 8, C_BLACK, 2);
 
-  gfx->fillRoundRect(BTN_X, BTN1_Y, BTN_W, BTN_H, 12, C_CYAN);
-  UI_TextCentered(LT("Jazyk: cestina", "Jazyk: čeština", "Language: English",
-                     "Jazyk: slovencina", "Jazyk: slovenčina"),
-                  BTN1_Y + BTN_H / 2 - 8, C_BLACK, 2);
-
-  gfx->fillRoundRect(BTN_X, BTN2_Y, BTN_W, BTN_H, 12, C_ORANGE);
-  UI_TextCentered(LT("Zapomenout WiFi", "Zapomenout WiFi", "Forget WiFi", "Zabudnut WiFi", "Zabudnúť WiFi"),
-                  BTN2_Y + BTN_H / 2 - 8, C_BLACK, 2);
-
-  UI_TextCentered("chiptron.cz", LY_FOOTER, C_GREEN, 2);
+  gfx->fillRoundRect(BTN_X, FORGET_WIFI_Y, BTN_W, BTN_H, 12, C_ORANGE);
+  UI_TextCentered("Forget WiFi", FORGET_WIFI_Y + BTN_H / 2 - 8, C_BLACK, 2);
 }

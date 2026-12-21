@@ -10,10 +10,9 @@
 #include <string.h>
 #include <math.h>
 
-// 100 aircraft callsigns + ~60 city labels + chrome. Overflowing simply means
-// later elements stop being collision-checked, never a crash - but the count is
-// sized so that does not happen in practice.
-#define LAYOUT_MAX 200
+// Each aircraft can reserve an icon, a callsign, and an airline logo. Leave
+// room for the screen bands and geographic labels too.
+#define LAYOUT_MAX (3 * ADSB_MAX + 70)
 
 struct Box { int16_t x0, y0, x1, y1; };   // inclusive
 static Box s_box[LAYOUT_MAX];
@@ -116,7 +115,7 @@ void Layout_SelfTest() {
   };
   const int n = sizeof(B) / sizeof(B[0]);
   int clashes = 0;
-  Serial.println("LAYOUT: kontrola pasu");
+  Serial.println("LAYOUT: checking bands");
   for (int i = 0; i < n; i++) {
     // Vertical overlap between bands - they all span the width, so touching in
     // y is enough to be a real collision.
@@ -124,18 +123,18 @@ void Layout_SelfTest() {
       int a0 = B[i].y, a1 = B[i].y + B[i].h - 1;
       int b0 = B[j].y, b1 = B[j].y + B[j].h - 1;
       if (a0 <= b1 && a1 >= b0) {
-        Serial.printf("  KOLIZE: %s (%d..%d) x %s (%d..%d)\n",
+        Serial.printf("  OVERLAP: %s (%d..%d) x %s (%d..%d)\n",
                       B[i].name, a0, a1, B[j].name, b0, b1);
         clashes++;
       }
     }
     // And each band has to fit inside the circle at its own height.
     if (Layout_ChordHalf(B[i].y) < 40 || Layout_ChordHalf(B[i].y + B[i].h - 1) < 40) {
-      Serial.printf("  UZKE: %s je moc blizko okraje kruhu\n", B[i].name);
+      Serial.printf("  NARROW: %s is too close to the rim\n", B[i].name);
       clashes++;
     }
   }
-  Serial.printf("LAYOUT: %s (%d pasu)\n", clashes ? "NALEZENY KOLIZE" : "OK", n);
+  Serial.printf("LAYOUT: %s (%d bands)\n", clashes ? "OVERLAPS FOUND" : "OK", n);
 #endif
 }
 
@@ -180,7 +179,7 @@ int Layout_TextCheckFrame() {
     for (int k = 0; k < i && out; k++)
       if (s_txt[k].b.x0 == a.x0 && s_txt[k].b.y0 == a.y0 && !strcmp(s_txt[k].s, s_txt[i].s)) out = false;
     if (out) {
-      Serial.printf("TEXT: \"%s\" (%d,%d %dx%d) presahuje okraj displeje\n",
+      Serial.printf("TEXT: \"%s\" (%d,%d %dx%d) extends beyond the display\n",
                     s_txt[i].s, a.x0, a.y0, a.x1 - a.x0 + 1, a.y1 - a.y0 + 1);
       problems++;
     }
@@ -190,7 +189,7 @@ int Layout_TextCheckFrame() {
       if (a.x0 == b.x0 && a.y0 == b.y0 && !strcmp(s_txt[i].s, s_txt[j].s)) continue;
       // One pixel of slack on every side: cells that merely touch are fine.
       if (a.x0 + 1 <= b.x1 && a.x1 - 1 >= b.x0 && a.y0 + 1 <= b.y1 && a.y1 - 1 >= b.y0) {
-        Serial.printf("TEXT: \"%s\" (%d,%d %dx%d) prekryva \"%s\" (%d,%d %dx%d)\n",
+        Serial.printf("TEXT: \"%s\" (%d,%d %dx%d) overlaps \"%s\" (%d,%d %dx%d)\n",
                       s_txt[i].s, a.x0, a.y0, a.x1 - a.x0 + 1, a.y1 - a.y0 + 1,
                       s_txt[j].s, b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1);
         problems++;

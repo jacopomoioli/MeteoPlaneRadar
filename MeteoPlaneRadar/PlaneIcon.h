@@ -2,22 +2,8 @@
 //  MeteoPlaneRadar
 //  Aircraft icons by type (0.8.0).
 //
-//  The radar used to draw every aircraft as the same winged arrow. Now the
-//  icon follows the airframe, after the scheme adsb-radar.com uses
-//  (https://adsb-radar.com/help/icons.html): a helicopter looks like a
-//  helicopter, an A380 is visibly bigger than a Cessna, a glider has its long
-//  thin wings.
-//
-//  How the kind is picked, first match wins:
-//    1. the ICAO type code from adsb.fi ("t", e.g. A20N, B738, EC35) against the
-//       type lists from that page - with its few obvious copy errors fixed
-//       (the B767 tile listing 737s, A350 among the four-engined, the MD11
-//       tile repeating the ERJ list, MD90 among the helicopters);
-//    2. a few prefixes for types the lists do not name (B73x, A32x, E1xx...);
-//    3. the ADS-B emitter category (A1 light ... A7 rotorcraft, B1 glider...),
-//       which every transponder sends even when the airframe database has
-//       never heard of the aircraft;
-//    4. the old arrow.
+//  ICAO type codes select a specific silhouette when available. Type lists,
+//  prefixes, and the ADS-B emitter category select the broader fallbacks.
 //
 //  The result is cached in Aircraft::icon at parse time, so drawing a hundred
 //  aircraft twelve times a second costs no string compares.
@@ -44,6 +30,10 @@ enum PlaneIconKind : uint8_t {
   PI_GLIDER,        // sailplanes, motor gliders
   PI_BALLOON,       // lighter than air
   PI_DRONE,         // UAV
+  PI_A319, PI_A320, PI_A321,
+  PI_B737, PI_B738, PI_B739,
+  PI_A330, PI_A350, PI_A380,
+  PI_UNKNOWN_TRACK,
   PI_KIND_N
 };
 
@@ -62,5 +52,5 @@ void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, u
 // Centre to the furthest point of the icon at zoom 1 (0.9.9).
 float PlaneIcon_Radius(uint8_t kind, bool hasTrack);
 
-// Short name of the kind for the detail panel / Home Assistant ("helicopter").
-const char* PlaneIcon_Name(uint8_t kind);
+// PNG sprite for the web legend, in PlaneIconKind order.
+const uint8_t* PlaneIcon_Legend(size_t& length);

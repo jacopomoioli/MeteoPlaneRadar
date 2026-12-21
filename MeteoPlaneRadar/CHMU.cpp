@@ -86,7 +86,7 @@ static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t
   // re-encoded in transit. Checking the signature here stops the decoder from
   // being fed rubbish and drawing a corrupt frame over a good radar image.
   if (got < 8 || memcmp(buf, "\x89PNG\r\n\x1a\n", 8) != 0) {
-    Serial.printf("CHMU: %s neni PNG (%ld B)\n", name.c_str(), got);
+    Serial.printf("CHMU: %s is not a PNG (%ld B)\n", name.c_str(), got);
     return false;
   }
   *outSize = (size_t)got;
@@ -197,7 +197,7 @@ int CHMU_FetchAnim(int wantN) {
 
   // 1) projdi index a najdi N nejnovejsich nazvu
   if (!scanIndex(s_masked)) return s_animCount;
-  Serial.printf("CHMU%s: nalezeno %d nazvu\n", s_masked ? " (masked)" : "", s_topCount);
+  Serial.printf("CHMU%s: found %d filenames\n", s_masked ? " (masked)" : "", s_topCount);
 
   // 2) stahni N nejnovejsich (top pole je vzestupne, bereme konec)
   int n = s_topCount < wantN ? s_topCount : wantN;
@@ -211,6 +211,6 @@ int CHMU_FetchAnim(int wantN) {
     } else break;
   }
   s_animCount = got;
-  Serial.printf("Meteoradar: %d ramcu\n", got);
+  Serial.printf("Weather radar: %d frames\n", got);
   return got;
 }

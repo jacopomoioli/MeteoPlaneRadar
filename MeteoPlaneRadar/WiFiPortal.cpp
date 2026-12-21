@@ -4,7 +4,7 @@
 //
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
-#include "AAFont.h"   // CZT(): accents with the smooth fonts
+#include "AAFont.h"
 #include "WiFiPortal.h"
 #include "WebConfig.h"
 #include "Settings.h"
@@ -38,27 +38,22 @@ void WiFi_DrawApScreen() {
 
   UI_TextCentered("MeteoPlaneRadar", 34, C_CYAN, 2);
   UI_TextCentered("chiptron.cz", 58, C_GRAY, 1);
-  UI_TextCentered(LT("Naskenujte mobilem:", "Naskenujte mobilem:", "Scan with your phone:",
-                     "Naskenujte mobilom:", "Naskenujte mobilom:"), 78, C_GRAY, 1);
+  UI_TextCentered("Scan with your phone:", 78, C_GRAY, 1);
 
   const int qrSize = 190;
   UI_DrawWifiQR(AP_SSID, AP_PASSWORD, /*open=*/true,
                 (LCD_WIDTH - qrSize) / 2, 98, qrSize);
 
   UI_TextCentered(AP_SSID, 300, C_WHITE, 1);
-  UI_TextCentered(LT("bez hesla  |  pak otevrete 192.168.4.1", "bez hesla  |  pak otevřete 192.168.4.1",
-                     "no password  |  then open 192.168.4.1",
-                     "bez hesla  |  potom otvorte 192.168.4.1", "bez hesla  |  potom otvorte 192.168.4.1"),
+  UI_TextCentered("no password  |  then open 192.168.4.1",
                   322, C_GRAY, 1);
-  UI_TextCentered(LT("Cekam na zadani site...", "Čekám na zadání sítě...", "Waiting for your network...",
-                     "Cakam na zadanie siete...", "Čakám na zadanie siete..."), 348, C_YELLOW, 1);
+  UI_TextCentered("Waiting for your network...", 348, C_YELLOW, 1);
   gfx->flush();
 }
 
 static void drawConnecting(const char* ssid) {
   gfx->fillScreen(C_BLACK);
-  UI_TextCentered(LT("Pripojuji k WiFi...", "Připojuji k WiFi...", "Connecting to WiFi...",
-                     "Pripajam sa k WiFi...", "Pripájam sa k WiFi..."),
+  UI_TextCentered("Connecting to WiFi...",
                   LCD_HEIGHT / 2 - 20, C_WHITE, 2);
   if (ssid && *ssid) UI_TextCentered(ssid, LCD_HEIGHT / 2 + 12, C_CYAN, 2);
   gfx->flush();
@@ -74,7 +69,7 @@ static void startAP() {
   s_ap = true;
   s_apLastClient = millis();
   s_apNextRetry = millis() + WIFI_AP_RETRY_MS;
-  Serial.printf("WiFi: pristupovy bod %s, http://%s/\n",
+  Serial.printf("WiFi: access point %s, http://%s/\n",
                 AP_SSID, WiFi.softAPIP().toString().c_str());
   WebConfig_Begin(true);
   WiFi_DrawApScreen();
@@ -108,7 +103,7 @@ static bool tryConnectSlot(int slot, uint32_t timeoutMs, bool show) {
     Watchdog_Feed();
     delay(100);
   }
-  Serial.printf("WiFi: pripojeni k %s se nepovedlo\n", ssid);
+  Serial.printf("WiFi: could not connect to %s\n", ssid);
   return false;
 }
 
@@ -179,7 +174,7 @@ static void apUpkeep() {
     return;
   }
   if (now - s_apLastClient >= WIFI_AP_RESTART_MS) {
-    Serial.println("WiFi: pristupovy bod 30 min bez obsluhy, restartuji");
+    Serial.println("WiFi: access point idle for 30 min, restarting");
     Serial.flush();
     delay(200);
     ESP.restart();
@@ -200,7 +195,7 @@ static void apUpkeep() {
   Watchdog_Feed();
   if (!seen) { WiFi.mode(WIFI_AP); return; }
 
-  Serial.println("WiFi: ulozena sit je zpet v dosahu, pripojuji");
+  Serial.println("WiFi: saved network is in range, connecting");
   if (connectAny(true, -1, true)) return;
   startAP();                                      // not this time - QR back up
 }
@@ -238,7 +233,7 @@ void WiFi_Loop() {
     for (int i = 0; i < WIFI_SLOTS; i++)
       if (i != s_slot && *Settings_WifiSsid((uint8_t)i)) others++;
     if (others > 0) {
-      Serial.println("WiFi: zkousim ostatni ulozene site");
+      Serial.println("WiFi: trying other saved networks");
       if (connectAny(false, -1, true)) return;
     }
     s_lostSince = millis();                // another full wait before the next round
@@ -247,7 +242,7 @@ void WiFi_Loop() {
 
   if (now - s_lastReconnect < 15000) return;
   s_lastReconnect = now;
-  Serial.println("WiFi: spojeni ztraceno, zkousim znovu");
+  Serial.println("WiFi: connection lost, reconnecting");
   WiFi.reconnect();
 }
 

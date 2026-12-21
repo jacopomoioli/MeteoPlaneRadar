@@ -5,7 +5,6 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Settings.h"
-#include "Lang.h"
 #include <Preferences.h>
 #include <string.h>
 #include <ctype.h>
@@ -38,14 +37,11 @@ static uint16_t s_nightFrom = 22 * 60, s_nightTo = 6 * 60;   // minutes of the d
 static bool     s_darkOn = false;
 static uint16_t s_darkFrom = 23 * 60, s_darkTo = 6 * 60;
 static bool     s_darkAlerts = true;          // an alert lights it up
-// 0.9.2: the name day on the clock (Czech and Slovak only).
-static bool     s_nameDay = true;
 // 0.9.3: clock screen layout.
 static uint8_t  s_clockLay = CLOCK_LAYOUT_BASIC;
 
 // --- Misc ---
 static bool    s_metric = false;
-static uint8_t s_lang   = LANG_CZ;
 
 // The data-screen bits in NVS keep their existing indices.
 static constexpr uint8_t DATA_SCREEN_MASK = (1u << SCREEN_SETTINGS_I) - 1;
@@ -58,12 +54,19 @@ static uint8_t s_radarSrc = RADAR_SRC_CHMU;
 static bool    s_mtLegend = true;
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
 
-static constexpr uint8_t PLANE_MAP_DEFAULT = PLANE_MAP_LAKES | PLANE_MAP_AIRPORTS | PLANE_MAP_CITY_NAMES;
+static constexpr uint8_t AIRLINE_DISPLAY_DEFAULT = PLANE_MAP_AIRLINE_LOGOS | PLANE_DETAIL_AIRLINE_NAME;
+static constexpr uint8_t PLANE_MAP_DEFAULT = PLANE_MAP_LAKES | PLANE_MAP_AIRPORTS | PLANE_MAP_CITY_NAMES
+                                             | AIRLINE_DISPLAY_DEFAULT;
+// Older preference bytes had no airline bits. The marker distinguishes them
+// from a new preference byte in which both airline options were turned off.
+static constexpr uint8_t PLANE_MAP_AIRLINE_SETTINGS_SAVED = 1u << 7;
 static uint8_t s_planeMap = PLANE_MAP_DEFAULT;
 static constexpr struct { const char* key; PlaneMapFlag flag; } PLANE_MAP_TOGGLES[] = {
   {"planeLakes", PLANE_MAP_LAKES},
   {"planeAirports", PLANE_MAP_AIRPORTS},
   {"planeCityNames", PLANE_MAP_CITY_NAMES},
+  {"planeAirlineLogos", PLANE_MAP_AIRLINE_LOGOS},
+  {"planeAirlineName", PLANE_DETAIL_AIRLINE_NAME},
 };
 
 static uint8_t  s_routeSrc = ROUTE_SRC_LOL;     // 0.9.8: route source asked first
@@ -80,7 +83,7 @@ static uint16_t s_altCol[4]  = { ALT_COL0_DEFAULT, ALT_COL1_DEFAULT, ALT_COL2_DE
 static const char* const ALT_BAND_KEY[3] = { "ab0", "ab1", "ab2" };
 static const char* const ALT_COL_KEY[4]  = { "acol0", "acol1", "acol2", "acol3" };
 
-// --- Storm watch, aircraft nearby, window, Home Assistant ---
+// --- Storm watch, aircraft nearby, window ---
 static bool     s_stOnly = false;
 static uint8_t  s_stDbz  = STORM_DBZ_DEFAULT;
 static uint16_t s_stKm   = STORM_KM_DEFAULT;
@@ -91,7 +94,6 @@ static uint8_t  s_paMode = PA_MODE_DETAIL;   // 0.9.9: see Settings.h
 static bool     s_winOn  = false;
 static uint16_t s_winW   = WINDOW_WIDTH_DEFAULT;
 static uint16_t s_winKm  = WINDOW_KM_DEFAULT;
-static bool     s_haOn   = HA_DEFAULT_ON;
 
 // --- Aircraft filters ---
 static uint16_t s_altMin = 0;
@@ -149,12 +151,9 @@ void Settings_Begin() {
     s_darkFrom  = prefs.getUShort("dkFrom", 23 * 60) % 1440;
     s_darkTo    = prefs.getUShort("dkTo", 6 * 60) % 1440;
     s_darkAlerts = prefs.getBool("dkAl", true);
-    s_nameDay   = prefs.getBool("nDay", true);
     s_clockLay  = prefs.getUChar("clkLay", CLOCK_LAYOUT_BASIC);
     if (s_clockLay > CLOCK_LAYOUT_HOURS) s_clockLay = CLOCK_LAYOUT_BASIC;
     s_metric = prefs.getBool("metric", false);
-    s_lang   = prefs.getUChar("lang", LANG_CZ);
-    if (s_lang >= LANG_N) s_lang = LANG_CZ;
     s_scrMask = prefs.getUChar("scrM", DATA_SCREEN_MASK) & DATA_SCREEN_MASK;
     if (s_scrMask == 0) s_scrMask = DATA_SCREEN_MASK;
     // Cycling interval moved from minutes to seconds - see Settings.h. The old
@@ -170,7 +169,9 @@ void Settings_Begin() {
     s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
     s_mtLegend = prefs.getBool("mtLeg", true);
     s_route    = prefs.getBool("route", true);
-    s_planeMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT) & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
+    const uint8_t savedPlaneMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT);
+    s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
+    if (!(savedPlaneMap & PLANE_MAP_AIRLINE_SETTINGS_SAVED)) s_planeMap |= AIRLINE_DISPLAY_DEFAULT;
     s_routeSrc = prefs.getUChar("rtSrc", ROUTE_SRC_LOL) == ROUTE_SRC_DB ? ROUTE_SRC_DB : ROUTE_SRC_LOL;
     s_secStyle = prefs.getUChar("secSt", SEC_STYLE_DOTS);
     s_clockCol = prefs.getUShort("clkC", 0xFFFF);
@@ -194,7 +195,6 @@ void Settings_Begin() {
     if (prefs.isKey("winAz")) { s_oldWinAz = (int)prefs.getUShort("winAz", 0); }
     s_winW   = prefs.getUShort("winW", WINDOW_WIDTH_DEFAULT);
     s_winKm  = prefs.getUShort("winKm", WINDOW_KM_DEFAULT);
-    s_haOn   = prefs.getBool("haOn", HA_DEFAULT_ON);
     s_altMin = prefs.getUShort("altLo", 0);
     s_altMax = prefs.getUShort("altHi", 60000);
     s_onlyCs = prefs.getBool("onlyCs", false);
@@ -244,9 +244,8 @@ void Settings_Begin() {
     prefs.putUShort("autoRS", s_autoRot);
     prefs.remove("autoR");           // the old key would only confuse later
     prefs.end();
-    if (s_autoRot) Serial.printf("Nastaveni: stridani prevedeno na %u s\n", s_autoRot);
+    if (s_autoRot) Serial.printf("Settings: screen cycling interval converted to %u s\n", s_autoRot);
   }
-  Lang_Set(s_lang);
 }
 
 // --- WiFi -------------------------------------------------------------------
@@ -379,22 +378,15 @@ void     Settings_SetDarkWindow(uint16_t from, uint16_t to) {
 }
 bool     Settings_DarkAlerts() { return s_darkAlerts; }
 void     Settings_SetDarkAlerts(bool on) { if (on != s_darkAlerts) { s_darkAlerts = on; putBool("dkAl", on); } }
-bool     Settings_NameDay() { return s_nameDay; }
-void     Settings_SetNameDay(bool on) { if (on != s_nameDay) { s_nameDay = on; putBool("nDay", on); } }
 uint8_t  Settings_ClockLayout() { return s_clockLay; }
 void     Settings_SetClockLayout(uint8_t l) {
   if (l > CLOCK_LAYOUT_HOURS) l = CLOCK_LAYOUT_BASIC;
   if (l != s_clockLay) { s_clockLay = l; putU8("clkLay", l); }
 }
 
-// --- Units, language --------------------------------------------------------
+// --- Units ------------------------------------------------------------------
 bool Settings_MetricUnits() { return s_metric; }
 void Settings_SetMetricUnits(bool metric) { s_metric = metric; putBool("metric", metric); }
-void    Settings_SetLanguage(uint8_t l) {
-  s_lang = (l < LANG_N) ? l : LANG_CZ;
-  Lang_Set(s_lang);
-  putU8("lang", s_lang);
-}
 
 // --- Screens ----------------------------------------------------------------
 bool Settings_ScreenEnabled(uint8_t idx) {
@@ -492,10 +484,6 @@ void     Settings_SetWindowKm(uint16_t km) {
   if (km > 100) km = 100;
   s_winKm = km; putU16("winKm", km);
 }
-
-// --- Home Assistant ---------------------------------------------------------
-bool Settings_HaEnabled() { return s_haOn; }
-void Settings_SetHaEnabled(bool on) { s_haOn = on; putBool("haOn", on); }
 
 bool Settings_MeteoLegend() { return s_mtLegend; }
 void Settings_SetMeteoLegend(bool on) { s_mtLegend = on; putBool("mtLeg", on); }
@@ -617,7 +605,6 @@ void Settings_ToJson(JsonObject o) {
   o["lat"] = s_lat;
   o["lon"] = s_lon;
   o["hasLoc"] = s_hasLoc;
-  o["lang"] = s_lang;
   o["metric"] = s_metric;
   o["briDay"] = s_briDay;
   o["briNight"] = s_briNight;
@@ -630,7 +617,6 @@ void Settings_ToJson(JsonObject o) {
   o["darkFrom"]   = s_darkFrom;
   o["darkTo"]     = s_darkTo;
   o["darkAlerts"] = s_darkAlerts;
-  o["nameDay"]    = s_nameDay;
   o["clockLayout"] = s_clockLay;   // 0.9.3
   o["radarSrc"] = s_radarSrc;
   o["meteoLegend"] = s_mtLegend;
@@ -662,7 +648,6 @@ void Settings_ToJson(JsonObject o) {
   o["windowOn"]    = s_winOn;
   o["windowWidth"] = s_winW;
   o["windowKm"]    = s_winKm;
-  o["haEnabled"]   = s_haOn;
   o["altMin"] = s_altMin;
   o["altMax"] = s_altMax;
   o["onlyCallsign"] = s_onlyCs;
@@ -692,7 +677,6 @@ bool Settings_FromJson(JsonObjectConst in) {
       changed = true;
     }
   }
-  setIf("lang",         [](JsonVariantConst v){ Settings_SetLanguage(v.as<uint8_t>()); });
   setIf("metric",       [](JsonVariantConst v){ Settings_SetMetricUnits(v.as<bool>()); });
   setIf("briDay",       [](JsonVariantConst v){ Settings_SetBrightDay(v.as<uint8_t>()); });
   setIf("briNight",     [](JsonVariantConst v){ Settings_SetBrightNight(v.as<uint8_t>()); });
@@ -705,7 +689,6 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("darkFrom",     [](JsonVariantConst v){ Settings_SetDarkWindow(v.as<uint16_t>(), s_darkTo); });
   setIf("darkTo",       [](JsonVariantConst v){ Settings_SetDarkWindow(s_darkFrom, v.as<uint16_t>()); });
   setIf("darkAlerts",   [](JsonVariantConst v){ Settings_SetDarkAlerts(v.as<bool>()); });
-  setIf("nameDay",      [](JsonVariantConst v){ Settings_SetNameDay(v.as<bool>()); });
   setIf("clockLayout",  [](JsonVariantConst v){ Settings_SetClockLayout(v.as<uint8_t>()); });
   setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
@@ -722,7 +705,7 @@ bool Settings_FromJson(JsonObjectConst in) {
   else if (!strcmp(airportCodeFormat, "icao")) planeMap &= ~PLANE_MAP_IATA;
   if (planeMap != s_planeMap) {
     s_planeMap = planeMap;
-    putU8("planeMap", s_planeMap);
+    putU8("planeMap", s_planeMap | PLANE_MAP_AIRLINE_SETTINGS_SAVED);
     changed = true;
   }
   setIf("autoRotate",   [](JsonVariantConst v){ Settings_SetAutoRotateSec(v.as<uint16_t>()); });
@@ -745,7 +728,6 @@ bool Settings_FromJson(JsonObjectConst in) {
   // "windowAz" from a backup made before 0.8.6 is ignored: see Settings_WindowAz().
   setIf("windowWidth",  [](JsonVariantConst v){ Settings_SetWindowWidth(v.as<uint16_t>()); });
   setIf("windowKm",     [](JsonVariantConst v){ Settings_SetWindowKm(v.as<uint16_t>()); });
-  setIf("haEnabled",    [](JsonVariantConst v){ Settings_SetHaEnabled(v.as<bool>()); });
 
   // Altitude bands go in as a set of three, for the same reason the filter
   // range goes in as a pair: applied one at a time they would pass through an
@@ -813,8 +795,8 @@ void Settings_ClearAll() {
   s_briDay = 80; s_briNight = 25; s_nightAuto = true; s_nightOff = 0; s_isNight = false;
   s_nightSrc = NIGHT_SRC_SUN; s_nightFrom = 22 * 60; s_nightTo = 6 * 60;
   s_darkOn = false; s_darkFrom = 23 * 60; s_darkTo = 6 * 60; s_darkAlerts = true;
-  s_nameDay = true; s_clockLay = CLOCK_LAYOUT_BASIC;
-  s_metric = false; s_lang = LANG_CZ; Lang_Set(s_lang);
+  s_clockLay = CLOCK_LAYOUT_BASIC;
+  s_metric = false;
   s_scrMask = DATA_SCREEN_MASK;
   s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_route = true;
   s_planeMap = PLANE_MAP_DEFAULT;
@@ -827,7 +809,6 @@ void Settings_ClearAll() {
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;
   s_winOn = false; s_winW = WINDOW_WIDTH_DEFAULT; s_winKm = WINDOW_KM_DEFAULT;
-  s_haOn = HA_DEFAULT_ON;
   s_altMin = 0; s_altMax = 60000; s_onlyCs = false; s_sqAlert = true; s_watch[0] = '\0';
   s_rngP = 1; s_rngM = 1; s_scr = SCREEN_PLANES_I; s_top = 0;
   s_pw[0] = '\0';

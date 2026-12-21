@@ -242,27 +242,16 @@ static void drawWindowRow(int i0, int y) {
 }
 
 // --- Daily rows -------------------------------------------------------------
-// "dnes" keeps its name because it is the one day nobody counts to and it needs
-// no date - it is today. Every other row is the weekday and the date at the
-// same size: "St 16.9.". The weekday is what you read, the date is what you
-// check against a calendar, and a week out you want both.
-//
-// The longest this can ever be is "St 31.12." - nine characters, which is what
-// the label column was sized for.
+// Use a weekday and day/month for future dates. The longest label is
+// nine characters, which fits the date column.
 static void drawDayRow(const FcDay& d, int index, int y) {
   char big[16], buf[24];
   struct tm lt; localtime_r(&d.t, &lt);
 
   if (index == 0) {
     snprintf(big, sizeof(big), "%s", T(S_TODAY));
-  } else if (Lang_Get() == LANG_EN) {
-    // English weekdays are three letters, not two, so "Wed 31.12." would be
-    // ten characters and one too wide for the column. Day/month with a slash
-    // keeps the same order and gets it back to nine.
-    snprintf(big, sizeof(big), "%s %d/%d", Lang_WeekdayShort(lt.tm_wday),
-             lt.tm_mday, lt.tm_mon + 1);
   } else {
-    snprintf(big, sizeof(big), "%s %d.%d.", Lang_WeekdayShort(lt.tm_wday),
+    snprintf(big, sizeof(big), "%s %d/%d", Lang_WeekdayShort(lt.tm_wday),
              lt.tm_mday, lt.tm_mon + 1);
   }
 

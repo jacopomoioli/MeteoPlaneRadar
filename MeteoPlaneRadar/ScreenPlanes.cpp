@@ -7,9 +7,10 @@
 //  Web:     https://chiptron.cz
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
-#include "AAFont.h"   // CZT(): accents with the smooth fonts
+#include "AAFont.h"
 #include "ScreenPlanes.h"
 #include "ADSB.h"
+#include "Airline.h"
 #include "Settings.h"
 #include "Config.h"
 #include "Route.h"
@@ -90,7 +91,7 @@ bool ScreenPlanes_DetailOpen() { return s_selectedHex[0] != '\0'; }
 // (user tap vs. the aircraft disappearing from the data).
 static void selectNone(const char* reason) {
 #if TOUCH_DEBUG
-  if (s_selectedHex[0]) Serial.printf("SEL: zavreno (%s) hex=%s\n", reason, s_selectedHex);
+  if (s_selectedHex[0]) Serial.printf("SEL: closed (%s) hex=%s\n", reason, s_selectedHex);
 #else
   (void)reason;
 #endif
@@ -105,7 +106,7 @@ static void selectHex(const char* hex) {
   s_selMiss = 0;
   s_selCacheOk = false;
 #if TOUCH_DEBUG
-  Serial.printf("SEL: vybrano hex=%s\n", s_selectedHex);
+  Serial.printf("SEL: selected hex=%s\n", s_selectedHex);
 #endif
 }
 
@@ -181,10 +182,15 @@ static uint16_t altColor(float altFt, bool known) {
   return Settings_AltColor(3);
 }
 
-// Aircraft icon. The shape now follows the airframe - see PlaneIcon.h. The
-// original winged arrow is still there for anything that cannot be classified.
-static void drawPlane(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, uint16_t col) {
-  PlaneIcon_Draw(x, y, trackDeg, hasTrack, kind, col);
+static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerRadius) {
+  const int y = sy - logo.height / 2;
+  const int gap = markerRadius + 4;
+  int x = sx + gap;
+  if (!Layout_Claim(x - 1, y - 1, logo.width + 2, logo.height + 2)) {
+    x = sx - gap - logo.width;
+    if (!Layout_Claim(x - 1, y - 1, logo.width + 2, logo.height + 2)) return;
+  }
+  gfx->draw16bitRGBBitmap(x, y, logo.pixels, logo.width, logo.height);
 }
 
 // --- Filters ----------------------------------------------------------------
@@ -273,7 +279,7 @@ void ScreenPlanes_AlertEnd() {
   s_alert = false;
   s_alertDetailAt = 0;
   s_alertHex[0] = '\0';
-  selectNone("konec upozorneni");
+  selectNone("alert ended");
   s_rangeIdx = Settings_PlaneRange();
   if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;
   s_nextFetch = 0;
@@ -319,10 +325,10 @@ bool ScreenPlanes_Tick() {
       if (ADSB_FindByHex(s_selectedHex) >= 0) {
         s_selMiss = 0;                       // still there
       } else if (++s_selMiss > DETAIL_GRACE_POLLS) {
-        selectNone("letadlo zmizelo z dat");
+        selectNone("aircraft left the feed");
       }
 #if TOUCH_DEBUG
-      else Serial.printf("SEL: chybi v datech (%d/%d) hex=%s\n",
+      else Serial.printf("SEL: missing from feed (%d/%d) hex=%s\n",
                          s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
 #endif
     }
@@ -336,7 +342,7 @@ bool ScreenPlanes_Tick() {
 // Otherwise select the nearest aircraft.
 bool ScreenPlanes_HandleTap(int x, int y) {
   if (ScreenPlanes_DetailOpen()) {
-    selectNone("tap mimo panel");
+    selectNone("tap outside panel");
     return true;
   }
   // Find the aircraft nearest the tap (within 30 px), then remember *which
@@ -374,7 +380,7 @@ void ScreenPlanes_RangeText(char* out, size_t cap) {
 }
 
 // Close the detail panel (called on the long-press screen switch).
-void ScreenPlanes_CloseDetail() { selectNone("dlouhy stisk / prepnuti obrazovky"); }
+void ScreenPlanes_CloseDetail() { selectNone("long press or screen change"); }
 
 void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
@@ -469,6 +475,7 @@ void ScreenPlanes_Draw() {
   bool watchedSeen = false;
   float alertMarkKm = 0;
   bool alertMarkSeen = false;
+  uint8_t markerRadii[ADSB_MAX] = {};
 
   for (int i = 0; i < n; i++) {
     s_planeX[i] = -9999; s_planeY[i] = -9999;   // default: off-screen
@@ -492,15 +499,17 @@ void ScreenPlanes_Draw() {
     s_planeX[i] = sx; s_planeY[i] = sy;
     strncpy(s_planeHex[i], list[i].hex, sizeof(s_planeHex[i]) - 1);
     s_planeHex[i][sizeof(s_planeHex[i]) - 1] = '\0';
-    // Highlight the selected aircraft with a ring. It is white, not cyan: the
-    // icon colour now carries the altitude, and cyan sat too close to the blue
-    // of the cruise band to read as "selected".
-    if (i == selIdx) gfx->drawCircle(sx, sy, 16, C_WHITE);
+    const int iconRadius = (int)PlaneIcon_Radius(list[i].icon, list[i].hasTrack);
+    const int selectionRadius = max(16, iconRadius + 1);
+    const int priorityRadius = selectionRadius + 5;
+    const int alertRadius = priorityRadius + 4;
+    if (i == selIdx) gfx->drawCircle(sx, sy, selectionRadius, C_WHITE);
     // 0.9.8: the alert aircraft when the alert does not open its detail. Outside
     // the emergency / watched rings, so all three can be seen at once.
     const bool alertMark = s_alert && s_alertHex[0] && !strcmp(list[i].hex, s_alertHex);
     if (alertMark) {
-      gfx->drawCircle(sx, sy, 24, C_CYAN); gfx->drawCircle(sx, sy, 25, C_CYAN);
+      gfx->drawCircle(sx, sy, alertRadius - 1, C_CYAN);
+      gfx->drawCircle(sx, sy, alertRadius, C_CYAN);
       Geo_DistBearing(Settings_Lat(), Settings_Lon(), list[i].lat, list[i].lon, &alertMarkKm, nullptr);
       alertMarkSeen = true;
       // The detail opens in a few seconds: ask for the route now, so it is
@@ -510,8 +519,11 @@ void ScreenPlanes_Draw() {
     }
     // An emergency gets a red ring, a watched aircraft a green one. Both are
     // drawn wider than the selection ring so they read at a glance.
-    if (em)      { gfx->drawCircle(sx, sy, 20, C_RED);   gfx->drawCircle(sx, sy, 21, C_RED); }
-    else if (watched) { gfx->drawCircle(sx, sy, 20, C_GREEN); gfx->drawCircle(sx, sy, 21, C_GREEN); }
+    if (em || watched) {
+      const uint16_t color = em ? C_RED : C_GREEN;
+      gfx->drawCircle(sx, sy, priorityRadius - 1, color);
+      gfx->drawCircle(sx, sy, priorityRadius, color);
+    }
     // Altitude is only meaningful when the aircraft actually reports it.
     bool altKnown = (list[i].altFt > 0.0f);
     // The map is turned, so the icon heading has to be corrected the same way -
@@ -519,8 +531,10 @@ void ScreenPlanes_Draw() {
     float screenTrack = list[i].track - (float)s_topDeg;
     while (screenTrack < 0.0f) screenTrack += 360.0f;
     // Stale data is drawn grey: the positions are where the aircraft WERE.
-    drawPlane(sx, sy, screenTrack, list[i].hasTrack, list[i].icon,
-              stale ? C_GRAY : altColor(list[i].altFt, altKnown));
+    PlaneIcon_Draw(sx, sy, screenTrack, list[i].hasTrack, list[i].icon,
+                   stale ? C_GRAY : altColor(list[i].altFt, altKnown));
+    const int markerRadius = alertMark ? alertRadius : (em || watched) ? priorityRadius
+                                             : (i == selIdx) ? selectionRadius : iconRadius;
     // Label under the icon: the callsign, or the ICAO address when the aircraft
     // broadcasts none. The fallback lives HERE and nowhere else - Aircraft::
     // callsign is deliberately left empty in that case, because it is what gets
@@ -529,12 +543,12 @@ void ScreenPlanes_Draw() {
     // is not.
     const char* label = list[i].callsign[0] ? list[i].callsign : list[i].hex;
     if (label[0]) {
-      // Centred below the icon (radius ~14 px). It has to claim its space: two
+      // Centre the callsign below the icon or its highlight ring. Two
       // aircraft close together used to print their labels straight through
       // each other, and near the rim one could land on the legend or the range
       // readout.
       int tw = Layout_TextW(label, 2);
-      int tx = sx - tw / 2, ty = sy + 22;
+      int tx = sx - tw / 2, ty = sy + max(22, markerRadius + 4);
       if (Layout_Claim(tx - 2, ty - 2, tw + 4, 20)) {
         gfx->setTextSize(2);
         gfx->setTextColor(em ? C_RED : (watched ? C_GREEN : C_WHITE));
@@ -542,15 +556,25 @@ void ScreenPlanes_Draw() {
         gfx->print(label);
       }
     }
-    // Keep place labels away from the aircraft icon and any alert ring.
-    const int markerRadius = alertMark ? 25 : (em || watched) ? 21 : 16;
+    // Keep airline logos and place labels away from the icon and any alert ring.
+    markerRadii[i] = markerRadius;
     Layout_Reserve(sx - markerRadius, sy - markerRadius,
                    2 * markerRadius + 1, 2 * markerRadius + 1);
     shown++;
   }
 
-  // Place labels after the aircraft have claimed their callsigns and icons.
   Layout_Reserve(R_CX - 8, R_CY - 8, 17, 17);
+  // Place logos after all aircraft icons and callsigns have claimed space.
+  if (s_drawnPlaneMap & PLANE_MAP_AIRLINE_LOGOS) {
+    for (int i = 0; i < n; i++) {
+      if (!markerRadii[i]) continue;
+      const AirlineOperator* airline = Airline_Find(list[i].callsign, list[i].reg);
+      if (!airline) continue;
+      const AirlineLogo* logo = Airline_Logo(*airline);
+      if (logo) drawAirlineLogo(*logo, s_planeX[i], s_planeY[i], markerRadii[i]);
+    }
+  }
+
   const int mapRadius = LCD_WIDTH / 2 - 4;
   if (s_drawnPlaneMap & PLANE_MAP_AIRPORTS) {
     const uint8_t airportTier = range <= 25.0f ? 3 : 2;
@@ -597,8 +621,8 @@ void ScreenPlanes_Draw() {
   } else if (alertMarkSeen && !ScreenPlanes_DetailOpen()) {
     // 0.9.8: why the screen came up, where the detail panel would have said it.
     snprintf(sub, sizeof(sub), "%s  %.1f km",
-             s_alertWindow ? LT("v okne", "v okně", "in the window", "v okne", "v okne")
-                           : LT("nablizku", "nablízku", "nearby", "nablizku", "nablízku"), alertMarkKm);
+             s_alertWindow ? "in the window"
+                           : "nearby", alertMarkKm);
     UI_TextCentered(sub, LY_SUB, C_CYAN, 1);
   } else {
     snprintf(sub, sizeof(sub), "%s: %d%s", T(S_AIRCRAFT), shown,
@@ -660,16 +684,15 @@ void ScreenPlanes_Draw() {
     }
     // Unit, just past the right end of the bar.
     gfx->setCursor(lx + barW + 4, ly + 10);
-    gfx->print(metric ? "km" : LT("tis. ft", "tis. ft", "kft", "tis. ft", "tis. ft"));
+    gfx->print(metric ? "km" : "kft");
   }
 
   // --- Compass marks ---
   // Bearing b appears on screen at angle (b - rotation), 0 = up, clockwise.
-  // Small size-1 letters at r = 205 slot in between the screen dots (y=18),
-  // the status line (y=30), the aircraft count (y=52) and the range row.
+  // Keep the letters near the rim, outside the status and range readouts.
   {
-    const int   cr = 205;
-    const char* lbl[4] = { "S", "V", "J", "Z" };   // sever, vychod, jih, zapad
+    const int   cr = 229;
+    const char* const lbl[4] = { "N", "E", "S", "W" };
     const int   brg[4] = { 0, 90, 180, 270 };
     gfx->setTextSize(1);
     gfx->setTextColor(C_GRAY);
@@ -725,13 +748,22 @@ void ScreenPlanes_Draw() {
     gfx->drawLine(cxx - 6, cyy - 6, cxx + 6, cyy + 6, C_WHITE);
     gfx->drawLine(cxx - 6, cyy + 6, cxx + 6, cyy - 6, C_WHITE);
 
-    // Callsign (heading).
+    const AirlineOperator* airline = (s_drawnPlaneMap & PLANE_DETAIL_AIRLINE_NAME)
+                                      ? Airline_Find(ac.callsign, ac.reg) : nullptr;
+
+    // Callsign (heading) and, when known, the airline operating the flight.
     gfx->setTextSize(3); gfx->setTextColor(C_YELLOW);
-    gfx->setCursor(px + 18, py + 16);
+    gfx->setCursor(px + 18, py + (airline ? 12 : 16));
     // Same fallback as the map label: no callsign broadcast -> show the ICAO
     // address, which is at least something the user can look up. It is only
     // ever a caption; the route lookup below gets the callsign or nothing.
     gfx->print(ac.callsign[0] ? ac.callsign : (ac.hex[0] ? ac.hex : "?"));
+    if (airline) {
+      gfx->setTextSize(Layout_TextW(airline->name, 2) <= pw - 36 ? 2 : 1);
+      gfx->setTextColor(C_WHITE);
+      gfx->setCursor(px + 18, py + 38);
+      gfx->print(airline->name);
+    }
 
     // Data rows (font 2). Units converted according to the setting.
     char line[44];
@@ -775,7 +807,7 @@ void ScreenPlanes_Draw() {
       const int   right = px + pw - 22;
       const int   cy    = py + 98;
       float zoom = (float)(right - (rowsRight + 8)) / (2.0f * half);
-      const float zv = (float)(cy - (py + 42)) / half;    // stay below the close button
+      const float zv = (float)(cy - (py + (airline ? 56 : 42))) / half;
       if (zoom > zv)   zoom = zv;
       if (zoom > 3.0f) zoom = 3.0f;
       if (zoom >= 1.8f) {
@@ -857,8 +889,8 @@ void ScreenPlanes_Draw() {
       Geo_DistBearing(Settings_Lat(), Settings_Lon(), ac.lat, ac.lon, &dkm, nullptr);
       char note[40];
       snprintf(note, sizeof(note), "%s  %.1f km",
-               s_alertWindow ? LT("v okne", "v okně", "in the window", "v okne", "v okne")
-                             : LT("nablizku", "nablízku", "nearby", "nablizku", "nablízku"), dkm);
+               s_alertWindow ? "in the window"
+                             : "nearby", dkm);
       gfx->setTextSize(1); gfx->setTextColor(C_CYAN);
       gfx->setCursor(px + 18, py + ph - 18);
       gfx->print(note);

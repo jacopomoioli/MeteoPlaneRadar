@@ -507,7 +507,7 @@
 //  reported on the serial line ("TEXT: ..."). Meant for development: a longer
 //  translation or a different typeface shows up as a line in the log instead of
 //  two words printed over each other. tools/textcheck runs the same check on a
-//  PC over every screen, language and typeface. 0 = compiled out, zero cost.
+//  PC over every screen and typeface. 0 = compiled out, zero cost.
 // ---------------------------------------------------------------------------
 #ifndef TEXT_CHECK
 #define TEXT_CHECK 0
@@ -598,22 +598,12 @@
 #define WIFI_AP_RESTART_MS   1800000UL  // 30 min
 
 // ---------------------------------------------------------------------------
-//  Home Assistant
-//
-//  GET http://meteoplaneradar.local/api/ha returns one flat JSON object with
-//  everything the device knows - weather, nearest aircraft, and storms - for
-//  Home Assistant's RESTful integration to poll. Off by default; switched on in
-//  the web UI. NOT TESTED against a real Home Assistant - see the README.
-// ---------------------------------------------------------------------------
-#define HA_DEFAULT_ON false
-
-// ---------------------------------------------------------------------------
 //  adsb.fi overloaded or down (0.8.4)
 //
 //  A failed poll used to be retried at once and then again every 10-30 s,
 //  which against an overloaded server is exactly the wrong thing. Now every
-//  consecutive failure doubles a shared pause (all callers - the radar, the
-//  nearby watch, Home Assistant - go through the same gate), up to
+//  consecutive failure doubles a shared pause (the radar and the nearby
+//  watch go through the same gate), up to
 //  ADSB_BACKOFF_MAX_MS. 429 and 5xx are not retried within the same poll, and a
 //  Retry-After from the server is honoured. The first good answer resets it.
 //

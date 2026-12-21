@@ -59,7 +59,7 @@
 //  Licence: MIT (see LICENSE.txt). Version: Version.h. History: CHANGELOG.md.
 // =============================================================================
 
-#include "AAFont.h"   // CZT(): accents with the smooth fonts
+#include "AAFont.h"
 #include <Arduino_GFX_Library.h>
 #include <Wire.h>
 #include <time.h>
@@ -74,7 +74,6 @@
 #include "Settings.h"
 #include "Version.h"
 #include "Config.h"
-#include "Lang.h"
 #include "Layout.h"
 #include "Status.h"
 #include "UI.h"
@@ -190,11 +189,11 @@ static void touchPump() {
   const bool smallMove = (abs(dx) < 60 && abs(dy) < 60);
 
 #if TOUCH_DEBUG
-  Serial.printf("TOUCH: start=(%d,%d) konec=(%d,%d) dx=%d dy=%d %lums -> %s\n",
+  Serial.printf("TOUCH: start=(%d,%d) end=(%d,%d) dx=%d dy=%d %lums -> %s\n",
                 s_startX, s_startY, s_lastX, s_lastY, dx, dy, (unsigned long)dur,
                 (abs(dx) >= 70 && abs(dy) <= 90 && dur <= 700) ? "swipe"
-                  : (smallMove && dur >= 500) ? "dlouhy stisk"
-                  : (smallMove) ? "klepnuti" : "ignorovano");
+                  : (smallMove && dur >= 500) ? "long press"
+                  : (smallMove) ? "tap" : "ignored");
 #endif
 
   // The most recent gesture wins. If one is still queued behind a long download
@@ -223,13 +222,13 @@ static void checkBootReset() {
   pinMode(BOOT_PIN, INPUT_PULLUP);
   if (digitalRead(BOOT_PIN) != LOW) return;
   gfx->fillScreen(C_BLACK);
-  UI_TextCentered(LT("Drzte pro reset...", "Držte pro reset...", "Hold to reset...", "Drzte pre reset...", "Držte pre reset..."),
+  UI_TextCentered("Hold to reset...",
                   LCD_HEIGHT / 2, C_WHITE, 2);
   gfx->flush();
   unsigned long start = millis();
   while (digitalRead(BOOT_PIN) == LOW) {
     if (millis() - start >= 3000) {
-      UI_TextCentered(LT("Mazu nastaveni", "Mažu nastavení", "Erasing settings", "Mazem nastavenia", "Mažem nastavenia"),
+      UI_TextCentered("Erasing settings",
                       LCD_HEIGHT / 2 + 30, C_RED, 2);
       gfx->flush();
       Settings_ClearAll();
@@ -263,11 +262,10 @@ static bool          s_alertOn = false;
 static unsigned long s_alertUntil = 0;
 static int           s_alertReturn = -1;
 
-// What is actually on the display, for the web status page and Home Assistant.
+// What is actually on the display, for the web status page.
 // Settings_Screen() only follows the user's own choices (it is what is restored
 // at boot), not the automatic cycling or an alert.
 int  MPR_CurrentScreen() { return s_screen; }
-bool MPR_AlertActive()   { return s_alertOn; }          // the aircraft alert
 
 // Reachable at all: has a dot, a long press stops on it. 0.8.0 adds two ways
 // for a screen that is switched off to turn up anyway - the weather radar
@@ -590,7 +588,7 @@ static void planeAlertTick() {
   bool win = false;
   if (!PlaneWatch_Take(hex, sizeof(hex), &km, &win)) return;
 
-  Serial.printf("Letadlo %s: %s, %.1f km\n", hex, win ? "v okne" : "nablizku", km);
+  Serial.printf("Aircraft %s: %s, %.1f km\n", hex, win ? "in view" : "nearby", km);
   s_alertReturn = s_screen;
   s_alertOn = true;
   s_alertUntil = now + (unsigned long)Settings_PlaneAlertSec() * 1000UL;
@@ -603,17 +601,17 @@ static void planeAlertTick() {
 
 static const char* resetReasonText() {
   switch (esp_reset_reason()) {
-    case ESP_RST_POWERON:   return "zapnuti napajeni";
-    case ESP_RST_EXT:       return "externi reset (tlacitko)";
-    case ESP_RST_SW:        return "softwarovy restart (napr. po OTA)";
-    case ESP_RST_PANIC:     return "PANIC - vyjimka v programu";
-    case ESP_RST_INT_WDT:   return "WATCHDOG (preruseni)";
-    case ESP_RST_TASK_WDT:  return "WATCHDOG (zaseknuta smycka)";
-    case ESP_RST_WDT:       return "WATCHDOG (jiny)";
-    case ESP_RST_DEEPSLEEP: return "probuzeni z deep sleep";
-    case ESP_RST_BROWNOUT:  return "BROWNOUT - podpeti napajeni";
+    case ESP_RST_POWERON:   return "power on";
+    case ESP_RST_EXT:       return "external reset (button)";
+    case ESP_RST_SW:        return "software reset";
+    case ESP_RST_PANIC:     return "panic (program exception)";
+    case ESP_RST_INT_WDT:   return "interrupt watchdog";
+    case ESP_RST_TASK_WDT:  return "task watchdog";
+    case ESP_RST_WDT:       return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "woke from deep sleep";
+    case ESP_RST_BROWNOUT:  return "brownout";
     case ESP_RST_SDIO:      return "SDIO";
-    default:                return "neznamy";
+    default:                return "unknown";
   }
 }
 
@@ -621,10 +619,10 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.printf("\n=== MeteoPlaneRadar v%s ===\n", FW_VERSION);
-  Serial.printf("Duvod restartu: %s\n", resetReasonText());
-  Serial.printf("Volna pamet: %u B\n", (unsigned)ESP.getFreeHeap());
+  Serial.printf("Reset reason: %s\n", resetReasonText());
+  Serial.printf("Free heap: %u B\n", (unsigned)ESP.getFreeHeap());
 
-  Settings_Begin();          // also sets the interface language
+  Settings_Begin();
   CHMU_SetMasked(Settings_RadarSource() == RADAR_SRC_CHMU_MASKED);
   TimeZone_Begin();      // compiled-in default; the forecast may correct it
   Layout_SelfTest();         // no-op unless LAYOUT_DEBUG is on
@@ -644,7 +642,7 @@ void setup() {
   // Backlight stays off for now. The panel powers up with random memory
   // content, so lighting it before the first frame shows a white flash.
   if (!ST7701_Init()) {
-    Serial.println("Displej se nepodarilo inicializovat, restartuji za 5 s");
+    Serial.println("Display initialization failed, restarting in 5 s");
     delay(5000);
     ESP.restart();
   }
@@ -655,7 +653,7 @@ void setup() {
   uint16_t* fb1 = LCD_FrameBuffer(1);
   if (fb1) {
     canvas->useExternalBuffer(fb1, 1);
-    Serial.println("Displej: dvojity framebuffer, kresleni bez kopirovani");
+    Serial.println("Display: double-buffered rendering");
   } else if (!canvas->begin()) {
     Serial.println("FATAL: canvas alloc failed (check OPI PSRAM)");
     while (true) delay(1000);
@@ -669,7 +667,7 @@ void setup() {
   if (!Touch_Init()) {
     // Not fatal - the screens keep running, they just cannot be operated. Worth
     // knowing about, because from the outside it looks like a frozen board.
-    Serial.println("VAROVANI: dotyk se neinicializoval, ovladani nebude fungovat");
+    Serial.println("WARNING: touch initialization failed");
   }
 
   checkBootReset();
@@ -739,13 +737,13 @@ static void displayWatchdog() {
   unsigned long stalled = ms - lastMove;
   if (!repaired && stalled >= DISPLAY_WD_DEAD_MS) {
     repaired = true;
-    Serial.printf("DISPLEJ: zadny snimek %lu ms, zkousim opravu\n", stalled);
+    Serial.printf("Display: no frame for %lu ms, attempting recovery\n", stalled);
     TCA9554_Verify();
     TCA9554_SetPin(EXIO_LCD_PWR, false);
     TCA9554_SetPin(EXIO_LCD_RST, true);
     NightMode_Apply();                 // 0.9.2: stays off if it is meant to be
   } else if (stalled >= DISPLAY_WD_REBOOT_MS) {
-    Serial.printf("DISPLEJ: panel neobnoven po %lu ms, restartuji\n", stalled);
+    Serial.printf("Display: recovery failed after %lu ms, restarting\n", stalled);
     Serial.flush();
     ESP.restart();
   }
@@ -775,20 +773,16 @@ void loop() {
   // device. So nothing below this block may draw, and no gesture may switch
   // away from it. The web server and the WiFi state machine keep running.
   static bool s_apOwnsScreen = false;
-  static uint8_t s_apLang = 0xFF;
   if (WiFi_IsAP()) {
     s_pendKind = PEND_NONE;              // a stray swipe must not take the QR away
-    if (!s_apOwnsScreen || s_apLang != (uint8_t)Lang_Get()) {
-      // Redrawn on a language change too: the portal has its own selector, and
-      // the instructions under the QR code should follow it.
-      s_apLang = (uint8_t)Lang_Get();
+    if (!s_apOwnsScreen) {
       s_apOwnsScreen = true;
       WiFi_DrawApScreen();
     }
     WiFi_Loop();                         // may accept credentials and leave AP mode
     WebConfig_Loop();
     if (WebConfig_WantsRestart()) {
-      Serial.println("Nastaveni zmeneno, restartuji");
+      Serial.println("Settings changed, restarting");
       Serial.flush();
       delay(400);
       ESP.restart();
@@ -806,7 +800,6 @@ void loop() {
     // A network was accepted: take the display back and start the cycling clock
     // from now, so the first switch comes a full interval after setup ends.
     s_apOwnsScreen = false;
-    s_apLang = 0xFF;
     s_lastRotate = millis();
     s_touchPauseUntil = 0;
     s_pendKind = PEND_NONE;
@@ -856,7 +849,7 @@ void loop() {
   // which radar source, where we are). The web handler asks for it; doing it
   // here means the browser has already had its reply.
   if (WebConfig_WantsRestart()) {
-    Serial.println("Nastaveni zmeneno, restartuji");
+    Serial.println("Settings changed, restarting");
     Serial.flush();
     delay(400);
     ESP.restart();
@@ -886,7 +879,7 @@ void loop() {
   Outside_Tick();     // outside temperature and the clock safety net
   Forecast_Tick();    // forecast, sun times and air quality
   StormWatch_Tick();  // newest radar frame near us (only when something wants it)
-  PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);   // small poll for the alert / HA
+  PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);   // small poll for nearby-aircraft alerts
   NightMode_SetAlert(s_alertOn);   // 0.9.2: may light a dark display
   NightMode_Tick();   // day/night brightness, display off at night
   Route_Tick();       // pending "where is it flying from/to" lookup

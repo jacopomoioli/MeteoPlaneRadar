@@ -17,7 +17,6 @@
 #include "Display_ST7701.h"
 #include "Config.h"
 #include "AAFont.h"
-#include "NameDay.h"
 #include "Moon.h"
 
 #include <time.h>
@@ -27,7 +26,7 @@
 #define CX (LCD_WIDTH / 2)
 #define CY (LCD_HEIGHT / 2)
 
-// Vertical stack, read top to bottom: name day, date, time, conditions, then
+// Vertical stack, read top to bottom: date, time, conditions, then
 // wind (layout A) or the bottom rows of layouts C and D. The positions live in
 // ClockLay below (0.9.3).
 #define WX_ICON_R   26
@@ -74,48 +73,6 @@ static uint16_t dim(uint16_t c, uint8_t num, uint8_t den) {
   b = (uint16_t)((uint32_t)b * num / den);
   return (uint16_t)((r << 11) | (g << 5) | b);
 }
-
-// --- Name day (0.9.2) ------------------------------------------------------------
-// One line above the date: "Svátek: Martin" / "Meniny: Martin, Maroš", or a
-// public holiday on its own ("Svátek práce"). Nothing in English. It goes above
-// the date rather than below the time because that is where the calendar part
-// of the screen is. The bottom has the day/night hint.
-//
-// The chord is narrow up there, so a long list first loses the label and only
-// then names from the end, until it fits.
-static int s_ndMon = 0, s_ndDay = 0;      // textcheck: a fixed date (0 = today)
-void ScreenClock_TestNameDate(int month, int day) { s_ndMon = month; s_ndDay = day; }
-
-#define ND_COLOR  dim(Settings_ClockColor(), 3, 5)   // the clock's colour, quieter
-
-// width(text) in pixels for whichever font draws it; maxW the room on that line.
-static bool nameDayLine(const struct tm& lt, bool ascii, char* out, size_t cap,
-                        int (*width)(const char*), int maxW) {
-  if (!Settings_NameDay()) return false;
-  const int mon = s_ndMon ? s_ndMon : lt.tm_mon + 1;
-  const int day = s_ndMon ? s_ndDay : lt.tm_mday;
-  char names[96];
-  bool holiday = false;
-  if (!NameDay_Get(Lang_Get(), mon, day, ascii, names, sizeof(names), &holiday)) return false;
-  if (holiday) {
-    snprintf(out, cap, "%s", names);
-    return width(out) <= maxW;
-  }
-  const char* label = LT("Svatek:", "Svátek:", "", "Meniny:", "Meniny:");
-  snprintf(out, cap, "%s %s", label, names);
-  if (width(out) <= maxW) return true;
-  // Every name matters more than the label: above the date a list of names
-  // reads as the name day anyway. Names go only when even that is too long.
-  for (;;) {
-    snprintf(out, cap, "%s", names);
-    if (width(out) <= maxW) return true;
-    if (!NameDay_DropLast(names)) return false;
-  }
-}
-
-static const AAFont* s_ndFont = nullptr;
-static int ndWidthAA(const char* s)  { return AAFont_TextW(s_ndFont, s); }
-static int ndWidthPix(const char* s) { return Layout_TextW(s, 2); }
 
 // Position of second `s` on the ring. 0 at the top, clockwise.
 static void secPos(int s, int r, int* x, int* y) {
@@ -191,19 +148,13 @@ static void drawSecondsRing(int sec) {
 //  positioned by BASELINE, because that is how outline fonts are measured. The
 //  digits are tabular (every one the same width), so the time does not shuffle
 //  sideways as the minutes tick over.
-//
-//  The date keeps its accents here: the fonts carry the Czech letters, so
-//  "Ne 25. října" no longer has to be spelled "rijna" like on the other screens.
 // -----------------------------------------------------------------------------
-#define AA_ND_GAP     12      // name day: gap above the date line (0.9.2)
-#define ND_MARGIN     16      // name day: room left at each end of the chord
 
 // --- 0.9.3: three layouts, chosen on the web (Settings_ClockLayout) -------------
 //   A (CLOCK_LAYOUT_BASIC)  date, time, weather and wind spread over the face
 //   C (CLOCK_LAYOUT_SUN)    + today's max / min and sunrise / sunset at the bottom
 //   D (CLOCK_LAYOUT_HOURS)  + the next hours: three cells, +2 h, +4 h, +6 h
-// In C and D the wind joins the weather row to make room. The name day stays
-// above the date in all of them and can be switched off on its own.
+// In C and D the wind joins the weather row to make room.
 struct ClockLay {
   int aaDate, aaClk, aaWx, aaWind;      // smooth fonts: baselines, row centre
   int pxDate, pxClk, pxWx, pxWind;      // pixel font: tops, row centre
@@ -294,31 +245,12 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
 
   // --- Date ---
   char date[48];
-  // Lang_*() hand out the accented spelling whenever a smooth face is on.
-  if (Lang_Get() == LANG_EN) {
-    snprintf(date, sizeof(date), "%s %d %s",
-             Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
-  } else {
-    snprintf(date, sizeof(date), "%s %d. %s",
-             Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
-  }
+  snprintf(date, sizeof(date), "%s %d %s",
+           Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
   {
     const int w = AAFont_TextW(fs->small, date);
     Layout_Reserve(CX - w / 2 - 4, L.aaDate - sa - 4, w + 8, sa + 12);
     AAFont_DrawCentered(fs->small, date, CX, L.aaDate, C_GRAY);
-  }
-
-  // --- Name day, above the date (0.9.2) ---
-  {
-    const int base = L.aaDate - sa - AA_ND_GAP;
-    s_ndFont = fs->small;
-    char nd[112];
-    if (nameDayLine(lt, false, nd, sizeof(nd), ndWidthAA,
-                    2 * Layout_ChordHalf(base - sa) - 2 * ND_MARGIN)) {
-      const int w = AAFont_TextW(fs->small, nd);
-      Layout_Reserve(CX - w / 2 - 4, base - sa - 4, w + 8, sa + 10);
-      AAFont_DrawCentered(fs->small, nd, CX, base, ND_COLOR);
-    }
   }
 
   // --- HH:MM ---
@@ -471,14 +403,9 @@ void ScreenClock_Draw() {
   } else {
     // --- Weekday and date (above the clock) ---
     char date[40];
-    if (Lang_Get() == LANG_EN) {
-      snprintf(date, sizeof(date), "%s %d %s",
-               Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
-    } else {
-      snprintf(date, sizeof(date), "%s %d. %s",
-               Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
-    }
-    // Long Czech month names ("listopadu") can outgrow the chord at size 2 - drop
+    snprintf(date, sizeof(date), "%s %d %s",
+             Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
+    // Long dates can outgrow the chord at size 2 - drop
     // to size 1 rather than letting it run off the rim.
     uint8_t dsize = 2;
     const ClockLay& L = clockLay();
@@ -486,17 +413,6 @@ void ScreenClock_Draw() {
     if (Layout_TextW(date, 2) > 2 * Layout_ChordHalf(L.pxDate + 16) - 16) dsize = 1;
     Layout_ReserveTextCentered(date, dsize, CX, L.pxDate);
     UI_TextCentered(date, L.pxDate, C_GRAY, dsize);
-
-    // --- Name day, above the date (0.9.2) ---
-    {
-      char nd[112];
-      const int ndY = L.pxDate - 26;
-      if (nameDayLine(lt, true, nd, sizeof(nd), ndWidthPix,
-                      2 * Layout_ChordHalf(ndY) - 2 * ND_MARGIN)) {
-        Layout_ReserveTextCentered(nd, 2, CX, ndY);
-        UI_TextCentered(nd, ndY, ND_COLOR, 2);
-      }
-    }
 
     // --- HH:MM ---
     // PX_CLK_SIZE 10 is 60 px per character, so five characters come to
@@ -656,8 +572,7 @@ void ScreenClock_Draw() {
   // A quiet hint that a tap switches the look, but only when a tap actually
   // does something - with the automatic mode on it would be a lie.
   if (!Settings_NightAuto()) {
-    const char* m = Settings_IsNight() ? LT("noc", "noc", "night", "noc", "noc")
-                                       : LT("den", "den", "day", "den", "deň");
+    const char* m = Settings_IsNight() ? "night" : "day";
     UI_TextCentered(m, LY_FOOTER, C_DKGRAY, 1);
   }
 }

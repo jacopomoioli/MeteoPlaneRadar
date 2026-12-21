@@ -47,7 +47,7 @@ void Outside_NoteHttpDate(const char* date) {
   if (!s_timeOk) {
     s_timeOk = true;
     struct tm lt; localtime_r(&utc, &lt);
-    Serial.printf("Cas nastaven z hlavicky Date: %02d:%02d\n", lt.tm_hour, lt.tm_min);
+    Serial.printf("Time set from the Date header: %02d:%02d\n", lt.tm_hour, lt.tm_min);
   }
 }
 
@@ -83,20 +83,20 @@ static bool fetchTemp() {
   // Same path as every other text response: heap guard, handshake timeout,
   // chunked decoding and the body cap all live in Net_GetString().
   String body;
-  if (!Net_GetString(url, body, "TEPLOTA")) return false;
+  if (!Net_GetString(url, body, "TEMPERATURE")) return false;
 
   JsonDocument filter;
   filter["current"]["temperature_2m"] = true;
   JsonDocument doc;
   DeserializationError err = deserializeJson(doc, body,
                                              DeserializationOption::Filter(filter));
-  if (err) { Serial.printf("TEPLOTA: JSON %s\n", err.c_str()); return false; }
+  if (err) { Serial.printf("TEMPERATURE: JSON %s\n", err.c_str()); return false; }
 
   JsonVariant t = doc["current"]["temperature_2m"];
-  if (t.isNull()) { Serial.println("TEPLOTA: v odpovedi neni temperature_2m"); return false; }
+  if (t.isNull()) { Serial.println("TEMPERATURE: response is missing temperature_2m"); return false; }
   s_tempC = t.as<float>();
   s_tempOk = true;
-  Serial.printf("Teplota: %.1f C\n", s_tempC);
+  Serial.printf("Temperature: %.1f C\n", s_tempC);
   return true;
 }
 
@@ -138,7 +138,7 @@ void Outside_Tick() {
   s_everTried = true;
   s_lastTry = now;
   if (!fetchTemp() && !s_tempOk)
-    Serial.println("TEPLOTA: zatim se nepodarilo, zkusim za minutu");
+    Serial.println("TEMPERATURE: request failed, retrying in one minute");
 }
 
 // --- Readout ----------------------------------------------------------------

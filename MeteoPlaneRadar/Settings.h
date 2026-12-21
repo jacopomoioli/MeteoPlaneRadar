@@ -21,9 +21,8 @@
 void   Settings_Begin();
 
 // --- WiFi credentials -------------------------------------------------------
-// Stored here rather than left to WiFiManager: the access point has to stay up
-// until a network is actually entered, and the captive portal has to speak the
-// user's language - both of which need the firmware to own the credentials.
+// The firmware owns these credentials so the captive portal can keep the
+// access point up until a network is entered in the web interface.
 //
 // 0.8.0: up to WIFI_SLOTS networks. Slot 0 is the one the old single-network
 // keys ("ssid"/"wpass") always held, so an updated device keeps its network.
@@ -80,17 +79,13 @@ uint16_t Settings_DarkToMin();
 void     Settings_SetDarkWindow(uint16_t from, uint16_t to);
 bool     Settings_DarkAlerts();
 void     Settings_SetDarkAlerts(bool on);
-// 0.9.2: the name day on the clock - Czech and Slovak calendars, not English.
-bool     Settings_NameDay();
-void     Settings_SetNameDay(bool on);
 // 0.9.3: clock screen layout, CLOCK_LAYOUT_* (A basic, C sun, D next hours).
 uint8_t  Settings_ClockLayout();
 void     Settings_SetClockLayout(uint8_t l);
 
-// --- Units, language --------------------------------------------------------
+// --- Units ------------------------------------------------------------------
 bool    Settings_MetricUnits();
 void    Settings_SetMetricUnits(bool metric);
-void    Settings_SetLanguage(uint8_t l);
 
 // --- Screens ----------------------------------------------------------------
 // idx is SCREEN_CLOCK_I .. SCREEN_FORECAST_I. Settings is always enabled.
@@ -150,9 +145,6 @@ void     Settings_SetWindowWidth(uint16_t deg);
 uint16_t Settings_WindowKm();
 void     Settings_SetWindowKm(uint16_t km);
 
-// --- Home Assistant (0.8.0) -------------------------------------------------
-bool     Settings_HaEnabled();
-void     Settings_SetHaEnabled(bool on);
 // The dBZ / mm/h scale down the left of the weather screen. On by default: it
 // is what makes the colours mean anything. Off for those who know the scale by
 // heart and would rather see the map underneath it.
@@ -165,12 +157,14 @@ void    Settings_SetMeteoLegend(bool on);
 bool    Settings_ShowRoute();
 void    Settings_SetShowRoute(bool on);
 
-// Aircraft radar map layers and airport label format.
+// Aircraft radar map layers, airport label format, and detail annotations.
 enum PlaneMapFlag : uint8_t {
   PLANE_MAP_LAKES = 1u << 0,
   PLANE_MAP_AIRPORTS = 1u << 1,
   PLANE_MAP_CITY_NAMES = 1u << 2,
   PLANE_MAP_IATA = 1u << 3,
+  PLANE_MAP_AIRLINE_LOGOS = 1u << 4,
+  PLANE_DETAIL_AIRLINE_NAME = 1u << 5,
 };
 uint8_t Settings_PlaneMapFlags();
 

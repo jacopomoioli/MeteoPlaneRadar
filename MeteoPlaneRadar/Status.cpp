@@ -5,7 +5,6 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Status.h"
-#include "Lang.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -30,9 +29,7 @@ void Status_Text(StatusSlot slot, char* out, size_t cap) {
   if (!s_at[slot]) { snprintf(out, cap, "-"); return; }
 
   unsigned long age = (millis() - s_at[slot]) / 1000UL;
-  const uint8_t l = Lang_Get();
-  const char* ago = (l == LANG_EN) ? " ago" : (l == LANG_SK ? " dozadu" : " zpět");
-  if (age < 90)          snprintf(out, cap, "%s (%lu s%s)", s_txt[slot], age, ago);
-  else if (age < 5400)   snprintf(out, cap, "%s (%lu min%s)", s_txt[slot], age / 60, ago);
-  else                   snprintf(out, cap, "%s (%lu h%s)", s_txt[slot], age / 3600, ago);
+  if (age < 90)          snprintf(out, cap, "%s (%lu s ago)", s_txt[slot], age);
+  else if (age < 5400)   snprintf(out, cap, "%s (%lu min ago)", s_txt[slot], age / 60);
+  else                   snprintf(out, cap, "%s (%lu h ago)", s_txt[slot], age / 3600);
 }

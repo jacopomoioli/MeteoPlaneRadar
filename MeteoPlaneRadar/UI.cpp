@@ -110,13 +110,11 @@ void UI_DrawWifiQR(const char* ssid, const char* password, bool open,
 void UI_RetryText(const SrcHealth& h, char* out, size_t cap) {
   const unsigned long ms = h.nextIn();
   if (ms < 30000UL) {
-    snprintf(out, cap, "%s", LT("zkousim znovu", "zkouším znovu", "retrying now",
-                                "skusam znova", "skúšam znova"));
+    snprintf(out, cap, "%s", "retrying now");
     return;
   }
   const unsigned long min = (ms + 59999UL) / 60000UL;
-  snprintf(out, cap, LT("dalsi pokus za %lu min", "další pokus za %lu min", "next try in %lu min",
-                        "dalsi pokus o %lu min", "ďalší pokus o %lu min"), min);
+  snprintf(out, cap, "next try in %lu min", min);
 }
 
 void UI_NoData(const char* title, const SrcHealth& h) {

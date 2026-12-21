@@ -6,7 +6,7 @@
 //  round 480x480 panel with a finger on it is the worst place to type a
 //  latitude or pick a colour. What stays here is what you want to change while
 //  standing in front of the device - brightness, which way you are looking,
-//  units, language - plus the address to reach the web UI at.
+//  units, and the address of the web UI.
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)

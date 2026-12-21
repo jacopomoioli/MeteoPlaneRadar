@@ -6,44 +6,15 @@ ESP32-S3-Touch-LCD-2.1 or ESP32-S3-Touch-LCD-2.8C board and is configured from
 a browser.
 
 > Built by **[chiptron.cz](https://chiptron.cz)** with Claude AI.
-> Czech version of this document: [README.md](README.md)
 
 > Do you like this project? It is free and open-source but you may support me by **https://buymeacoffee.com/chiptroncz**
 
-![Obrazovky](https://github.com/petus/MeteoPlaneRadar/blob/main/obrazovky.png)
+![Screen examples](https://github.com/petus/MeteoPlaneRadar/blob/main/obrazovky.png)
 
 
 ---
 
-## Switch it to English
-
-The device ships in Czech. There are two ways to change that, and both stick
-across restarts.
-
-### On the device
-
-1. **Long-press the right half of the screen** until you reach **Nastaveni**
-   (Settings) — it is the last screen in the cycle.
-2. Near the bottom there are three wide buttons. Press the **middle** one,
-   labelled **`Jazyk: cestina`**.
-3. It immediately becomes **`Language: English`** and the whole interface
-   follows. Pressing it again cycles on to Slovak (0.8.6) and back to Czech.
-
-### In the browser
-
-1. Open `http://meteoplaneradar.local/` (the address is also printed on the
-   Settings screen).
-2. Top right there is a language selector — choose **English**.
-
-The page and the device both switch immediately; there is nothing to save.
-
-The same selector appears in the setup portal during first-time WiFi
-configuration, so you can switch before anything else.
-
-> The built-in display font is 7-bit ASCII. Czech is therefore drawn without
-> diacritics; English renders exactly as written.
-
----
+The touchscreen and browser interface are in English.
 
 ## What it is
 
@@ -57,7 +28,7 @@ It is not a phone and does not try to be one.
 
 | Screen | Shows | Source |
 | --- | --- | --- |
-| **Clock** | time, date, name day (CZ/SK), current weather, seconds ring | Open-Meteo |
+| **Clock** | time, date, current weather, seconds ring | Open-Meteo |
 | **Aircraft** | aircraft around you, tap for details and route | adsb.fi, adsb.lol, adsbdb |
 | **Weather radar** | animated precipitation | CHMI, CHMI masked or RainViewer |
 | **Forecast** | now, two 3-hour windows, today and six more days, air quality and pollen | Open-Meteo |
@@ -66,7 +37,7 @@ It is not a phone and does not try to be one.
 | **3D print** | print progress on a ring, time left, material, temperature graph | your printer (PrusaLink, Moonraker) |
 | **Exchange rates** | up to 6 currencies in your home currency, change against the previous fixing | CNB (for CZK), ECB otherwise |
 | **Crypto** | up to 6 coins in your home currency, change over 24 h | CoinGecko |
-| **Settings** | brightness, map orientation, units, language | — |
+| **Settings** | brightness, map orientation, units | — |
 
 Any screen except Settings can be switched off in the browser; Settings is
 always reachable.
@@ -83,11 +54,9 @@ comet with a fading tail. Clock and seconds colours are configurable.
 **Typeface** (0.8.0): the time, date, temperature and wind are drawn from real
 font outlines with 16 levels of anti-aliasing — **Inter** (default),
 **Poppins**, **Inter thin**, or the original pixel font. The digits are
-tabular, so the time does not shift sideways as the minutes change, and the
-Czech date keeps its accents.
+tabular, so the time does not shift sideways as the minutes change.
 
-No Home Assistant and no sensor: the weather comes from the same request the
-forecast screen makes anyway.
+The clock uses weather from the same request as the forecast screen.
 
 There is **no NTP client**. The time is taken from the `Date` header of the
 HTTP responses the device makes regardless.
@@ -278,16 +247,16 @@ IP address printed on the Settings screen.
 
 ## Configuration in a browser
 
-The web interface runs permanently, in Czech, Slovak or English, and is split
-into tabs so it works on a phone: **Control** (switch screens and range
+The web interface runs permanently and uses tabs so it works on a phone.
+**Preview** mirrors the round screen when clicked. **Control** (switch screens and range
 remotely, device status, WiFi), **Location** (manual or by searching for a town
 name), **Screens** (which to show, auto-cycling, screen dots), **Display**
 (typeface, day and night brightness, sun-driven night mode, display off at
-night), **Clock** (seconds ring, colours, layout, name days), **Aircraft**
+night), **Clock** (seconds ring, colours, layout), **Aircraft**
 (filters, squawks, watched callsign, map orientation, units, altitude colours,
 window view, aircraft nearby, icon legend), **Weather radar** (source, legend,
 radar only for storms), **Energy** (price margin and VAT, country for the
-generation screen), **Printer**, **Rates & Crypto**, **Home Assistant** and
+generation screen), **Printer**, **Rates & Crypto** and
 **System** (admin password, firmware update, settings
 backup, restart, factory reset, data sources).
 
@@ -355,8 +324,7 @@ row does not fit, the wind is left out first - rain comes first.
 Since 0.9.2 the **display can switch itself off at night** (Display tab, *Display
 off at night*, a window such as 23:00 – 6:00). A touch lights it for 30
 seconds, and alerts can light it too if you allow that. **Night brightness**
-can follow the sun, a fixed clock window, or be switched by hand. In Czech and
-Slovak the clock shows the **name day** above the date.
+can follow the sun, a fixed clock window, or be switched by hand.
 
 Since 0.9.1 the **route** (from – to) in the aircraft detail can be switched
 off on the Aircraft tab. It is looked up by callsign and is sometimes wrong;
@@ -435,9 +403,7 @@ the previous fixing.
 The source follows the home currency: **CZK** uses the Czech National Bank
 fixing, every other one (EUR, PLN, HUF, CHF, GBP, DKK, SEK, NOK, RON, USD) the
 **ECB** reference rates, with a rate between two non-euro currencies worked
-out through the euro. "Automatic" home currency means Czech -> CZK, Slovak ->
-EUR, English -> the currency of the country chosen for the generation mix
-(EUR otherwise). Rates are published once per working day (CNB ~14:30, ECB
+out through the euro. Rates are published once per working day (CNB ~14:30, ECB
 ~16:00), so the device asks rarely. The home currency and the selection are
 part of the settings export and import.
 
@@ -459,30 +425,6 @@ the Control tab and can be typed in while out of range. At boot the strongest
 one in range is tried first; when the link drops, after a minute the other
 saved networks are tried.
 
-## Home Assistant
-
-> **⚠ Not tested with a real Home Assistant.** The format follows the
-> documentation of the RESTful integration, but nobody has pointed one at the
-> device yet. Please report anything that does not fit.
-
-Home Assistant **pulls** the data from
-
-```
-http://meteoplaneradar.local/api/ha
-```
-
-with its built-in **RESTful** integration - no MQTT, broker or add-on needed.
-Switch it on in the web UI on the **Home Assistant** tab, copy the ready-made
-block from there into `configuration.yaml` and restart Home Assistant. Sensors
-such as `MPR Teplota`, `MPR Bourka` and `MPR Nejblizsi letadlo` appear.
-
-The answer carries the current weather, today's min/max, sunrise and sunset,
-the storm watch (active, strongest echo, distance), the nearest aircraft
-(callsign, type, kind, distance, altitude, bearing, in the window or not), the
-aircraft count, the electricity price and the renewable share. It is
-read-only and needs no password. While it is on, the storm watch (one CHMI
-frame per 5 minutes) and a small aircraft poll (every 30 s) run too.
-
 ## For developers
 
 Arduino IDE with **ESP32 core 3.x** (built with 3.3.10). Libraries: **GFX
@@ -500,7 +442,7 @@ two app slots for OTA), USB CDC On Boot: Enabled. Or
 MeteoPlaneRadar.ino   screen manager, touch, main loop
 Config.h              all tunable constants
 Settings.*            NVS settings + JSON for the web UI
-Lang.*                Czech, English and Slovak strings
+Lang.*                English strings and calendar names
 Layout.*              screen bands and collision checking
 WebConfig.* WebPage.h web server, API, captive portal, OTA
 Net.*                 shared HTTPS fetching
@@ -515,13 +457,11 @@ Crypto.*              cryptocurrencies from CoinGecko (0.9.7)
 RateTable.*           the rates / crypto table (0.9.7)
 SrcHealth.h           data source state, retries, data age (0.9.7)
 Moon.*                moonrise, moonset and phase, computed on the device (0.9.7)
-NameDay.* NameDays.h  name days on the clock (0.9.2)
 PlaneWatch.*          aircraft-nearby watch and window view (0.8.0)
 PlaneIcon.*           aircraft icons by type (0.8.0)
 AAFont.* ClockFonts.h anti-aliased clock typefaces (0.8.0)
 Screen*.{h,cpp}       individual screens
 tools/make_fonts.py   generates ClockFonts.h from TTF/OTF
-tools/make_namedays.py  generates NameDays.h (CZ/SK name days, 0.9.2)
 tools/textcheck/      text collision check on a PC (0.8.6)
 tools/printcheck/     printer reply parsing tests on a PC (0.9.0)
 ```
@@ -534,7 +474,7 @@ a data-positioned element cannot claim space past the rim of the round display
 either.
 
 **Text collision check (0.8.6):** `tools/textcheck/build.sh` builds the screens
-on a PC and draws each one in all three languages and all four typefaces. Where
+on a PC and draws each one in all four typefaces. Where
 two texts overlap or a text runs past the edge of the display it prints a
 `TEXT: ...` line and exits non-zero. The same check can run on the device
 (`TEXT_CHECK 1` in `Config.h`); the reports then go to the serial line.
@@ -552,6 +492,8 @@ these require credit** — see [LICENSE.txt](LICENSE.txt) for the details.
 | Data | Source | Note |
 | --- | --- | --- |
 | Aircraft, registration, type | [adsb.fi](https://adsb.fi) | Free, no key, personal use |
+| Airline operator names | [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data/tree/main/airlines/schema-01) | CC0-1.0, matched offline from the broadcast callsign |
+| Airline logos | [Wikimedia Commons source files](MeteoPlaneRadar/AirlineData.h) | Public domain artwork, trademarked by the respective owners |
 | Route | [adsb.lol](https://adsb.lol), fallback [adsbdb](https://www.adsbdb.com) (0.9.7) | Free, no key; adsb.lol route data by [vradarserver/standing-data](https://github.com/vradarserver/standing-data) |
 | Precipitation (CZ) | [CHMI](https://opendata.chmi.cz) | Attribution required |
 | Precipitation (world) | [RainViewer](https://www.rainviewer.com) | Attribution required |
@@ -562,7 +504,6 @@ these require credit** — see [LICENSE.txt](LICENSE.txt) for the details.
 | Cryptocurrencies | [CoinGecko](https://www.coingecko.com/en/api) | Keyless public API, ~5 calls/min per IP; **attribution required** |
 | Location by IP | [ip-api.com](http://ip-api.com) | Free tier non-commercial |
 | Map | Natural Earth (public domain), [GeoNames](https://www.geonames.org) (CC BY 4.0) | Attribution required |
-| Name days (built in) | [namedays-cs](https://github.com/OzzyCzech/namedays-cs) (Roman Ožana), [slovak-name-days](https://github.com/jozefgrencik/slovak-name-days) (Jozef Grenčík, official Slovak calendar) | MIT, copyright notices kept in LICENSE.txt |
 
 The same list, with working links, is in the device itself under the **System**
 tab. That panel is not decoration: GeoNames, CHMI, RainViewer, Open-Meteo and
@@ -582,9 +523,9 @@ Two further notes:
   do not use") because they return averages of four quarter-hour blocks. The
   firmware uses `get-prices-json-qh`.
 
-**Aircraft icons:** the assignment of aircraft types to icon shapes follows
-the scheme of [ADS-B Radar](https://adsb-radar.com/help/icons.html). The
-shapes are drawn by the firmware; no icon files are used.
+**Aircraft icons:** the firmware uses silhouettes adapted from [tar1090](https://github.com/wiedehopf/tar1090/blob/5d59b1ba2c5e30eb23f1161940367b7767f10ad5/html/markers.js).
+The build tool converts the vector paths to compact masks for the radar and the web legend.
+The C-130 artwork is by Peter Lowden.
 
 ## Licence
 
@@ -618,7 +559,7 @@ condition.
 
 - [petus/MeteoPlaneRadar](https://github.com/petus/MeteoPlaneRadar) — this project
 - [ok1cdj/MeteoPlaneRadar](https://github.com/ok1cdj/MeteoPlaneRadar) — Ondra OK1CDJ's fork; the source of the RainViewer, forecast screen, screen toggles and auto-cycling ideas. His version also has an APRS screen and PlatformIO support
-- [CooLajz/waveshare-hodiny](https://github.com/CooLajz/waveshare-hodiny) — a Home Assistant dashboard on the same board; inspiration for the clock, seconds ring, night mode and web configuration
+- [CooLajz/waveshare-hodiny](https://github.com/CooLajz/waveshare-hodiny) — a display project on the same board; inspiration for the clock, seconds ring, night mode and web configuration
 - [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) — the original aircraft radar and the adsb.fi source
 - [Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar](https://github.com/Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar) — the port to Waveshare 480×480
 - [mylms/ESP-MeteoRadar](https://github.com/mylms/ESP-MeteoRadar) — the CHMI precipitation radar

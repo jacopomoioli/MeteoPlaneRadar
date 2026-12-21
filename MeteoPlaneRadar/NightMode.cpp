@@ -103,7 +103,7 @@ void NightMode_Tick() {
       s_lastState = night;
       Settings_SetNight(night);
       NightMode_Apply();
-      Serial.printf("Rezim: %s (jas %u%%)\n", night ? "nocni" : "denni",
+      Serial.printf("Mode: %s (brightness %u%%)\n", night ? "night" : "day",
                     (unsigned)Settings_Backlight());
     }
   }
@@ -114,7 +114,7 @@ void NightMode_Tick() {
   if (dark != s_inDark) {
     s_inDark = dark;
     s_wakeUntil = 0;
-    Serial.printf("Displej: %s\n", dark ? "vypnuto na noc" : "zapnuto");
+    Serial.printf("Display: %s\n", dark ? "off for the night" : "on");
   }
   if (s_wakeUntil && !woken()) s_wakeUntil = 0;
   if (s_off != wantOff()) NightMode_Apply();

@@ -280,7 +280,7 @@ static Res askLol(Entry* e, int* httpCode) {
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code != HTTP_CODE_OK) {
-    Serial.printf("TRASA %s: adsb.lol selhal (%d)\n", e->key, code);
+    Serial.printf("ROUTE %s: adsb.lol failed (%d)\n", e->key, code);
     return RES_FAIL;
   }
 
@@ -289,8 +289,8 @@ static Res askLol(Entry* e, int* httpCode) {
   // default has to be false - or an unknown route would pass as plausible.
   const bool plausible = doc["plausible"] | false;
   if (strcmp(codes, "unknown") == 0 || !plausible) {
-    Serial.printf("TRASA %s: adsb.lol - %s\n", e->key,
-                  strcmp(codes, "unknown") == 0 ? "neni v databazi" : "neverohodna k poloze");
+    Serial.printf("ROUTE %s: adsb.lol - %s\n", e->key,
+                  strcmp(codes, "unknown") == 0 ? "not in the database" : "position does not match");
     return RES_NONE;
   }
   JsonArrayConst aps = doc["_airports"].as<JsonArrayConst>();
@@ -311,7 +311,7 @@ static Res askLol(Entry* e, int* httpCode) {
   airportLabel(e->info.from, sizeof(e->info.from), aps[best]);
   airportLabel(e->info.to,   sizeof(e->info.to),   aps[best + 1]);
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
-  Serial.printf("TRASA %s: adsb.lol %s -> %s (%s, usek %d/%d)\n", e->key,
+  Serial.printf("ROUTE %s: adsb.lol %s -> %s (%s, leg %d/%d)\n", e->key,
                 e->info.from[0] ? e->info.from : "?", e->info.to[0] ? e->info.to : "?",
                 codes, best + 1, n - 1);
   return RES_OK;
@@ -342,11 +342,11 @@ static Res askDb(Entry* e, int* httpCode) {
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code == 404) {                       // {"response":"unknown callsign"}
-    Serial.printf("TRASA %s: adsbdb - neni v databazi\n", e->key);
+    Serial.printf("ROUTE %s: adsbdb - not in the database\n", e->key);
     return RES_NONE;
   }
   if (code != HTTP_CODE_OK) {
-    Serial.printf("TRASA %s: adsbdb selhal (%d)\n", e->key, code);
+    Serial.printf("ROUTE %s: adsbdb failed (%d)\n", e->key, code);
     return RES_FAIL;
   }
   JsonVariantConst o = doc["response"]["flightroute"]["origin"];
@@ -356,13 +356,13 @@ static Res askDb(Entry* e, int* httpCode) {
   const float dLat = d["latitude"] | NAN, dLon = d["longitude"] | NAN;
   if (isnan(oLat) || isnan(oLon) || isnan(dLat) || isnan(dLon)) return RES_NONE;
   if (!RouteGeo_Plausible(s_wantLat, s_wantLon, oLat, oLon, dLat, dLon)) {
-    Serial.printf("TRASA %s: adsbdb - trasa nesedi k poloze letadla\n", e->key);
+    Serial.printf("ROUTE %s: adsbdb - route does not match aircraft position\n", e->key);
     return RES_NONE;
   }
   dbLabel(e->info.from, sizeof(e->info.from), o);
   dbLabel(e->info.to,   sizeof(e->info.to),   d);
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
-  Serial.printf("TRASA %s: adsbdb %s -> %s\n", e->key, e->info.from, e->info.to);
+  Serial.printf("ROUTE %s: adsbdb %s -> %s\n", e->key, e->info.from, e->info.to);
   return RES_OK;
 }
 
@@ -405,7 +405,7 @@ void Route_Tick() {
     asked2 = true;
     if (r == RES_FAIL) {
       Settings_SetRouteSrc(second);      // the active one is down: switch
-      Serial.printf("TRASA: %s nefunguje, aktivni je ted %s\n", srcName(first), srcName(second));
+      Serial.printf("ROUTE: %s is unavailable, switched to %s\n", srcName(first), srcName(second));
       r = r2;
       used = second;
     } else if (r2 == RES_OK) {           // active had no route, the other one has
@@ -417,7 +417,7 @@ void Route_Tick() {
   // The web status: the result, which source gave it, which one is active,
   // and what a source that failed answered.
   char how[64];
-  int l = snprintf(how, sizeof(how), "aktivni %s", srcName(Settings_RouteSrc()));
+  int l = snprintf(how, sizeof(how), "active %s", srcName(Settings_RouteSrc()));
   if (c1 != HTTP_CODE_OK && c1 != 404)
     l += snprintf(how + l, sizeof(how) - l, "; %s %d", srcName(first), c1);
   if (asked2 && c2 != HTTP_CODE_OK && c2 != 404)
@@ -425,9 +425,9 @@ void Route_Tick() {
   if (r == RES_OK)
     Status_Set(ST_ROUTE, "%s: %s -> %s (%s; %s)", e->key, e->info.from, e->info.to, srcName(used), how);
   else if (r == RES_NONE)
-    Status_Set(ST_ROUTE, "%s: trasa neznama nebo nesedi k poloze (%s)", e->key, how);
+    Status_Set(ST_ROUTE, "%s: route unknown or position mismatch (%s)", e->key, how);
   else
-    Status_Set(ST_ROUTE, "%s: zdroje neodpovidaji (%s)", e->key, how);
+    Status_Set(ST_ROUTE, "%s: sources unavailable (%s)", e->key, how);
 
   if (r == RES_FAIL) {
     // Neuspech se NEZAPAMATUJE: zaznam se z kese zahodi, at se dotaz zopakuje,
