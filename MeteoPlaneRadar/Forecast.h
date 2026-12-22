@@ -47,6 +47,7 @@ void Forecast_Tick();
 
 // Ask for a refresh on the next tick (after the location changed).
 void Forecast_Invalidate();
+uint32_t Forecast_Revision();
 
 bool Forecast_Valid();
 struct SrcHealth;

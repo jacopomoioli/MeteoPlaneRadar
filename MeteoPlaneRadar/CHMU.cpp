@@ -100,6 +100,7 @@ static uint8_t* s_animBuf[CHMU_ANIM_MAX] = {0};
 static size_t   s_animSize[CHMU_ANIM_MAX] = {0};
 static String   s_animName[CHMU_ANIM_MAX];
 static int      s_animCount = 0;
+static bool     s_animMasked = false;
 
 int      CHMU_AnimCount() { return s_animCount; }
 uint8_t* CHMU_AnimData(int i) { return (i >= 0 && i < s_animCount) ? s_animBuf[i] : nullptr; }
@@ -190,18 +191,24 @@ bool CHMU_FetchLatest(bool masked, uint8_t* buf, size_t cap, size_t* outSize, St
   return true;
 }
 
-int CHMU_FetchAnim(int wantN) {
-  if (WiFi.status() != WL_CONNECTED) return s_animCount;
+ChmuRefresh CHMU_FetchAnim(int wantN) {
+  if (WiFi.status() != WL_CONNECTED) return ChmuRefresh::Failed;
   if (wantN > CHMU_ANIM_MAX) wantN = CHMU_ANIM_MAX;
   if (wantN < 1) wantN = 1;
 
-  // 1) projdi index a najdi N nejnovejsich nazvu
-  if (!scanIndex(s_masked)) return s_animCount;
+  if (!scanIndex(s_masked)) return ChmuRefresh::Failed;
   Serial.printf("CHMU%s: found %d filenames\n", s_masked ? " (masked)" : "", s_topCount);
 
-  // 2) stahni N nejnovejsich (top pole je vzestupne, bereme konec)
   int n = s_topCount < wantN ? s_topCount : wantN;
   int startIdx = s_topCount - n;
+  // Both source directories publish the same filenames. Only reuse a
+  // complete set from the same directory.
+  if (s_animMasked == s_masked && s_animCount == n) {
+    int i = 0;
+    while (i < n && s_animName[i] == s_topName[startIdx + i]) ++i;
+    if (i == n) return ChmuRefresh::Unchanged;
+  }
+
   int got = 0;
   for (int i = 0; i < n; i++) {
     if (!ensureAnimBuffer(i)) break;
@@ -211,6 +218,7 @@ int CHMU_FetchAnim(int wantN) {
     } else break;
   }
   s_animCount = got;
+  s_animMasked = s_masked;
   Serial.printf("Weather radar: %d frames\n", got);
-  return got;
+  return got > 0 ? ChmuRefresh::Updated : ChmuRefresh::Failed;
 }

@@ -43,7 +43,7 @@ For USB recovery on macOS, use the native USB steps below. To reuse a Docker bui
 
 Install [Arduino CLI](https://arduino.github.io/arduino-cli/latest/installation/) and [esptool v5](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/installation.html).
 
-Install the ESP32 core and libraries once. Use these versions for the build below.
+Install the ESP32 core and libraries once. These versions match the Docker toolchain and the [sketch profile](MeteoPlaneRadar/sketch.yaml).
 
 ```sh
 ESP32_INDEX=https://espressif.github.io/arduino-esp32/package_esp32_index.json
@@ -60,6 +60,8 @@ arduino-cli compile --fqbn "$FQBN" --build-path "$BUILD_DIR" \
   --build-property 'compiler.cpp.extra_flags=-MMD -c -DESP_INTR_CPU_AFFINITY_AUTO=INTR_CPU_ID_AUTO' \
   MeteoPlaneRadar
 ```
+
+To let Arduino CLI resolve the pinned dependencies through the sketch profile, use `--profile default` in place of `--fqbn "$FQBN"` in the compile command. Keep the compatibility flag for the pinned ESP32 core.
 
 ## Native USB flash
 

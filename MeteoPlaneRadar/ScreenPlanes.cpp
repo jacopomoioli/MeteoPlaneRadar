@@ -50,15 +50,21 @@ static float currentRange() { return RANGES_KM[s_rangeIdx]; }
 // time-critical, so they are polled less often - keeps us a light user of the
 // free adsb.fi API.
 static unsigned long basePeriodMs() {
+  const uint8_t seconds = Settings_PlanePollSec();
+  if (seconds) return seconds * 1000UL;
   float r = currentRange();
   if (r <= ADSB_NEAR_KM) return ADSB_PERIOD_NEAR_MS;
   if (r <= ADSB_MID_KM)  return ADSB_PERIOD_MID_MS;
   return ADSB_PERIOD_FAR_MS;
 }
 
-static unsigned long s_nextFetch = 0;
+static unsigned long s_lastPollAt = 0;
+static bool s_pollNow = true;
 static bool  s_dataOk = false;
 static uint8_t s_drawnPlaneMap = 0;
+static uint8_t s_drawnTrailMin = 0;
+static bool s_hasDrawnTrail = false;
+static unsigned long s_trailDrawnAt = 0;
 static bool s_drawnPhoto = false;
 static bool s_drawnExpandedPhoto = false;
 static bool s_photoExpanded = false;
@@ -151,7 +157,10 @@ static void refreshRotation() {
 static void project(float lat, float lon, double clat, double clon,
                     float rangeKm, int* sx, int* sy) {
   float latr = clat * 0.0174532925f;
-  float dxKm = (lon - clon) * 111.0f * cosf(latr);
+  float dLon = lon - clon;
+  if (dLon > 180.0f) dLon -= 360.0f;
+  if (dLon < -180.0f) dLon += 360.0f;
+  float dxKm = dLon * 111.0f * cosf(latr);
   float dyKm = (lat - clat) * 111.0f;
   // Rotate the local east/north vector so that the chosen bearing ends up at
   // the top: with top = 90 (looking east) a target due east appears up.
@@ -232,9 +241,10 @@ static bool isWatched(const Aircraft& a) {
 }
 
 void ScreenPlanes_Enter() {
+  ADSB_CancelRequest();
   s_rangeIdx = Settings_PlaneRange();
   if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;   // guard against a stale value
-  s_nextFetch = 0;
+  s_pollNow = true;
 }
 
 // --- Aircraft-nearby alert (0.8.0) -------------------------------------------
@@ -274,7 +284,7 @@ void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
     if (RANGES_KM[i] >= distKm * 1.15f) { idx = i; break; }
   }
   s_rangeIdx = idx;
-  s_nextFetch = 0;
+  s_pollNow = true;
   s_alertDetailAt = 0;
   if (!(hex && *hex)) return;
   const uint8_t mode = Settings_PlaneAlertMode();
@@ -287,13 +297,14 @@ void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
 
 void ScreenPlanes_AlertEnd(bool keepDetail) {
   if (!s_alert) return;
+  ADSB_CancelRequest();
   s_alert = false;
   s_alertDetailAt = 0;
   s_alertHex[0] = '\0';
   if (!keepDetail) selectNone("alert ended");
   s_rangeIdx = Settings_PlaneRange();
   if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;
-  s_nextFetch = 0;
+  s_pollNow = true;
 }
 
 static bool photoNeedsRedraw() {
@@ -301,9 +312,37 @@ static bool photoNeedsRedraw() {
   return (PlanePhoto_Get() != nullptr) != s_drawnPhoto;
 }
 
+static bool s_aircraftChanged = false;
+
+static void aircraftUpdated(bool ok) {
+  s_dataOk = ok;
+  s_aircraftChanged = true;
+  s_lastPollAt = millis();
+  s_pollNow = false;
+
+  // Selection bookkeeping happens HERE (once per poll), not while drawing -
+  // drawing runs many times per second and would burn the grace period in an
+  // instant. The selection is an ICAO hex, so a reordered list cannot move it
+  // onto a different aircraft.
+  if (s_dataOk && ScreenPlanes_DetailOpen()) {
+    if (ADSB_FindByHex(s_selectedHex) >= 0) {
+      s_selMiss = 0;                       // still there
+    } else if (!s_photoExpanded && ++s_selMiss > DETAIL_GRACE_POLLS) {
+      selectNone("aircraft left the feed");
+    }
+#if TOUCH_DEBUG
+    else Serial.printf("SEL: missing from feed (%d/%d) hex=%s\n",
+                       s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
+#endif
+  }
+}
+
 bool ScreenPlanes_Tick() {
-  if (Settings_PlaneMapFlags() != s_drawnPlaneMap) return true;
-  if (WiFi.status() != WL_CONNECTED) return photoNeedsRedraw();
+  if (Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+      Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
+  if (WiFi.status() != WL_CONNECTED) {
+    return (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || photoNeedsRedraw();
+  }
   PlanePhoto_Tick();
 
   // Odpoved na trasu prijde nezavisle na stahovani letadel, obvykle do vteriny
@@ -322,34 +361,12 @@ bool ScreenPlanes_Tick() {
     }
   }
 
-  // s_nextFetch == 0 means "now" (a range change, entering the screen); the
-  // rest is a signed difference so the millis() wrap after 49.7 days does not
-  // stop the downloads for weeks (0.9.2).
-  if (s_nextFetch == 0 || (long)(millis() - s_nextFetch) >= 0) {
-    s_dataOk = ADSB_Fetch(Settings_Lat(), Settings_Lon(), currentRange());
-    // Normal cadence depends on range; after a failure back off to double the
-    // interval rather than hammering the API at the normal rate.
-    unsigned long period = basePeriodMs();
-    s_nextFetch = millis() + (s_dataOk ? period : period * 2);
-
-    // Selection bookkeeping happens HERE (once per poll), not while drawing -
-    // drawing runs many times per second and would burn the grace period in an
-    // instant. The selection is an ICAO hex, so a reordered list cannot move it
-    // onto a different aircraft.
-    if (s_dataOk && ScreenPlanes_DetailOpen()) {
-      if (ADSB_FindByHex(s_selectedHex) >= 0) {
-        s_selMiss = 0;                       // still there
-      } else if (!s_photoExpanded && ++s_selMiss > DETAIL_GRACE_POLLS) {
-        selectNone("aircraft left the feed");
-      }
-#if TOUCH_DEBUG
-      else Serial.printf("SEL: missing from feed (%d/%d) hex=%s\n",
-                         s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
-#endif
-    }
-    return !s_photoExpanded || photoNeedsRedraw();
-  }
-  return (!s_photoExpanded && routeChanged) || photoNeedsRedraw();
+  const auto period = basePeriodMs() * (s_dataOk ? 1 : 2);
+  if (s_pollNow || millis() - s_lastPollAt >= period)
+    ADSB_Request(Settings_Lat(), Settings_Lon(), currentRange(), aircraftUpdated);
+  const bool changed = s_aircraftChanged || routeChanged;
+  s_aircraftChanged = false;
+  return (!s_photoExpanded && changed) || photoNeedsRedraw();
 }
 
 struct PhotoRect {
@@ -412,14 +429,15 @@ void ScreenPlanes_ChangeRange(int dir) {
   s_alert = false;                       // the user has taken over
   s_rangeIdx = (s_rangeIdx + dir + RANGE_COUNT) % RANGE_COUNT;
   Settings_SetPlaneRange(s_rangeIdx);   // remember across restarts (debounced)
+  ADSB_CancelRequest();
   Serial.printf("ADSB range: %.0f km\n", currentRange());
-  s_nextFetch = 0;
+  s_pollNow = true;
 }
 
 void ScreenPlanes_SourceChanged() {
   if (ScreenPlanes_DetailOpen()) selectNone("aircraft source changed");
   s_dataOk = false;
-  s_nextFetch = 0;
+  s_pollNow = true;
 }
 
 void ScreenPlanes_RangeText(char* out, size_t cap) {
@@ -430,7 +448,7 @@ void ScreenPlanes_RangeText(char* out, size_t cap) {
 // Close the detail panel (called on the long-press screen switch).
 void ScreenPlanes_CloseDetail() { selectNone("long press or screen change"); }
 
-static uint16_t blendPhotoPixels(uint16_t a, uint16_t b, unsigned weight) {
+static uint16_t blendRgb565(uint16_t a, uint16_t b, unsigned weight) {
   const unsigned back = 256 - weight;
   const unsigned red = ((a >> 11) * back + (b >> 11) * weight) >> 8;
   const unsigned green = (((a >> 5) & 63) * back + ((b >> 5) & 63) * weight) >> 8;
@@ -460,9 +478,9 @@ static void drawPhoto(const PlanePhoto& photo, const PhotoRect& rect) {
       const int sx = fx >> 16;
       const int nextX = min(sx + 1, (int)photo.width - 1);
       const unsigned horizontal = (fx >> 8) & 255;
-      const uint16_t upper = blendPhotoPixels(top[sx], top[nextX], horizontal);
-      const uint16_t lower = blendPhotoPixels(bottom[sx], bottom[nextX], horizontal);
-      row[dx] = blendPhotoPixels(upper, lower, (fy >> 8) & 255);
+      const uint16_t upper = blendRgb565(top[sx], top[nextX], horizontal);
+      const uint16_t lower = blendRgb565(bottom[sx], bottom[nextX], horizontal);
+      row[dx] = blendRgb565(upper, lower, (fy >> 8) & 255);
     }
     gfx->draw16bitRGBBitmap(rect.x, rect.y + dy, row, w, 1);
   }
@@ -488,10 +506,54 @@ static void drawExpandedPhoto(const PlanePhoto& photo) {
   gfx->setCursor(creditX, creditY); gfx->print(caption);
 }
 
+static bool inRadar(float x, float y) {
+  const float dx = x - R_CX, dy = y - R_CY;
+  return dx * dx + dy * dy <= R_RADIUS * R_RADIUS;
+}
+
+struct TrailDraw {
+  double clat, clon;
+  float range;
+  int x, y;
+  uint16_t color;
+};
+
+static void drawTrailPoint(float lat, float lon, void* context) {
+  TrailDraw& trail = *static_cast<TrailDraw*>(context);
+  int x, y;
+  project(lat, lon, trail.clat, trail.clon, trail.range, &x, &y);
+  const int fromX = trail.x, fromY = trail.y;
+  trail.x = x;
+  trail.y = y;
+  if (x == fromX && y == fromY) return;
+
+  // Clip the segment to the radar circle, including trails from a wider range.
+  float start = 0.0f, end = 1.0f;
+  const float dx = x - fromX, dy = y - fromY;
+  if (!inRadar(fromX, fromY) || !inRadar(x, y)) {
+    const float px = fromX - R_CX, py = fromY - R_CY;
+    const float lengthSq = dx * dx + dy * dy;
+    const float dot = px * dx + py * dy;
+    const float cross = px * dy - py * dx;
+    const float discriminant = lengthSq * (R_RADIUS * R_RADIUS) - cross * cross;
+    if (discriminant < 0.0f) return;
+    const float root = sqrtf(discriminant);
+    start = max(start, (-dot - root) / lengthSq);
+    end = min(end, (-dot + root) / lengthSq);
+    if (start > end) return;
+  }
+  gfx->drawLine(lroundf(fromX + start * dx), lroundf(fromY + start * dy),
+                lroundf(fromX + end * dx), lroundf(fromY + end * dy), trail.color);
+  s_hasDrawnTrail = true;
+}
+
 void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
   s_drawnPlaneMap = Settings_PlaneMapFlags();
+  s_drawnTrailMin = Settings_PlaneTrailMin();
+  s_hasDrawnTrail = false;
+  s_trailDrawnAt = millis();
   if (s_photoExpanded) {
     const PlanePhoto* photo = PlanePhoto_GetExpanded();
     s_drawnExpandedPhoto = photo != nullptr;
@@ -599,7 +661,10 @@ void ScreenPlanes_Draw() {
   float alertMarkKm = 0;
   bool alertMarkSeen = false;
   uint8_t markerRadii[ADSB_MAX] = {};
+  const char* emergencyCodes[ADSB_MAX];
+  bool watchedPlanes[ADSB_MAX];
 
+  // Draw all trails underneath the markers, using the same visibility rules.
   for (int i = 0; i < n; i++) {
     s_planeX[i] = -9999; s_planeY[i] = -9999;   // default: off-screen
     s_planeHex[i][0] = '\0';
@@ -614,14 +679,27 @@ void ScreenPlanes_Draw() {
 
     if (!em && !watched && !passesFilter(list[i])) continue;
     int sx, sy;
-    project(list[i].lat, list[i].lon, Settings_Lat(), Settings_Lon(), range, &sx, &sy);
-    int dx = sx - R_CX, dy = sy - R_CY;
-    if (dx * dx + dy * dy > R_RADIUS * R_RADIUS) continue;   // outside the circle
+    project(list[i].lat, list[i].lon, clat, clon, range, &sx, &sy);
+    if (!inRadar(sx, sy)) continue;
     // Store position *and* identity, so a tap resolves to an aircraft and not
     // to a list slot that may mean something else by the time it is used.
     s_planeX[i] = sx; s_planeY[i] = sy;
     strncpy(s_planeHex[i], list[i].hex, sizeof(s_planeHex[i]) - 1);
     s_planeHex[i][sizeof(s_planeHex[i]) - 1] = '\0';
+    emergencyCodes[i] = em;
+    watchedPlanes[i] = watched;
+    if (s_drawnTrailMin) {
+      const uint16_t color = stale ? C_GRAY : altColor(list[i].altFt, list[i].altFt > 0.0f);
+      TrailDraw trail{clat, clon, range, sx, sy, blendRgb565(C_BLACK, color, 160)};
+      ADSB_VisitTrail(list[i].hex, drawTrailPoint, &trail);
+    }
+  }
+
+  for (int i = 0; i < n; i++) {
+    const int sx = s_planeX[i], sy = s_planeY[i];
+    if (sx < 0) continue;
+    const char* em = emergencyCodes[i];
+    const bool watched = watchedPlanes[i];
     const int iconRadius = (int)(PlaneIcon_Radius(list[i].icon, list[i].hasTrack) * iconScale);
     const int selectionRadius = max(16, iconRadius + 1);
     const int priorityRadius = selectionRadius + 5;

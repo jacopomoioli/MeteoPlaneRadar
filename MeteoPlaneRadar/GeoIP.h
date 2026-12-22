@@ -11,5 +11,5 @@
 #include <Arduino.h>
 
 // If no location is stored yet, try to determine it from the IP and save it.
-// Called after connecting to WiFi. Returns true if a location was filled in.
-bool GeoIP_DetectIfNeeded();
+// Called from the UI loop. Returns true while the lookup is pending.
+bool GeoIP_Pending();

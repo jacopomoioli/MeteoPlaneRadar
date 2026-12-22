@@ -37,6 +37,9 @@ Most browser settings apply as soon as you change them. Location, enabled screen
 
 The default feed is **adsb.fi**. To use your own receiver, open **Aircraft → Aircraft source**, select **tar1090** as the default and enter the full JSON URL your board can reach. For example, `http://192.168.1.10/tar1090/data/aircraft.json`. Swipe up or down on the radar to switch between the two feeds until the next restart. Route and photo lookups still use their own online sources.
 
+On either feed, set **Aircraft → Radar view → Aircraft trail (minutes)** to show up to 15 minutes of recent positions behind each aircraft. Trails build as positions arrive and start fresh when you switch feeds. Set the duration to **0** to turn trails off (the default).
+
+- Set **Aircraft source → Radar update interval (seconds)** to a fixed delay of 1–30 seconds for either feed. **0** keeps automatic timing by range (5, 10 or 15 seconds). The setting applies while the radar is visible.
 - Set **Window faces (top of the radar)** to the direction you look out of the window. Enable **Window view** to draw that sector and give aircraft in it priority for nearby alerts.
 - Under **Map layers**, toggle lake outlines, airports, city names and airline badges. Airport labels can use ICAO or IATA codes. **Browse airline badges** shows which operators are included.
 - Change the icon size, altitude colours and units, or hide the altitude legend to make more room on the map.

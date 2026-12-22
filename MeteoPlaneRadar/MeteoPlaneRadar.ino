@@ -79,7 +79,7 @@
 #include "Layout.h"
 #include "Status.h"
 #include "UI.h"
-#include "Net.h"
+#include "FeedJobs.h"
 #include "WiFiPortal.h"
 #include "WebConfig.h"
 #include "GeoIP.h"
@@ -94,14 +94,12 @@
 #include "ScreenSettings.h"
 #include "Forecast.h"
 #include "NightMode.h"
-#include "NetSink.h"     // Net_Activity() for the stuck-loop guard
 #include "TimeZone.h"
 #include "Watchdog.h"
 #include "Outside.h"
 #include "Route.h"
 #include "StormWatch.h"
 #include "PlaneWatch.h"
-#include "ADSB.h"
 
 // gfx = single off-screen canvas in PSRAM. Everything is drawn here, then
 // flush() pushes the whole frame to the panel in one shot -> no flicker.
@@ -110,19 +108,8 @@ Arduino_GFX* gfx = nullptr;
 // =============================================================================
 //  Touch: capture and dispatch, deliberately separated
 //
-//  A fetch blocks for seconds inside activeTick(), and the touch used to be
-//  read only at the top of loop() - so a tap during a download was missed, or
-//  sampled so late it was mis-read. The handling is therefore split:
-//
-//    CAPTURE (touchPump) reads the controller and advances the gesture. It
-//    draws nothing and makes no network call, so it is safe to run from
-//    anywhere - including netPoll(), which the fetchers call throughout a
-//    transfer. The gesture is recognised when it is made.
-//
-//    DISPATCH (dispatchTouch) acts on it, and only from loop(). Redrawing from
-//    inside a download would re-enter the drawing code mid-frame.
-//
-//  The action still waits for the fetch to end, but fires the instant it does.
+//  Touch capture and gesture dispatch stay on the drawing task. The feed
+//  worker publishes results here between loop passes.
 // =============================================================================
 static int s_screen = SCREEN_PLANES_I;
 enum PendKind : uint8_t { PEND_NONE = 0, PEND_SWIPE, PEND_PLANE_SOURCE, PEND_LONG, PEND_TAP };
@@ -203,9 +190,7 @@ static void touchPump() {
                   : (smallMove) ? "tap" : "ignored");
 #endif
 
-  // The most recent gesture wins. If one is still queued behind a long download
-  // the user has changed their mind since, and acting on the stale one would be
-  // the wrong answer arriving late.
+  // Keep only the most recent unhandled gesture.
   if (sourceSwipe) {
     s_pendKind = PEND_PLANE_SOURCE;
   } else if (rangeSwipe) {
@@ -219,13 +204,6 @@ static void touchPump() {
     s_pendA = s_lastX; s_pendB = s_lastY;
   }
 }
-
-// yield() during long network transfers, feed the watchdog so multi-second
-// downloads never trip it, and keep sampling the touch so a gesture made during
-// a download is still the gesture that gets acted on.
-// 0.9.2: fed through the stuck-loop guard - a download that never ends must
-// not keep the board alive with a frozen screen. See WDT_LOOP_MAX_MS.
-static void netPoll() { yield(); Watchdog_PollFeed(Net_Activity()); touchPump(); }
 
 static void checkBootReset() {
   pinMode(BOOT_PIN, INPUT_PULLUP);
@@ -469,8 +447,7 @@ static void alertTakenOver(bool keepDetail = false) {
   ScreenPlanes_AlertEnd(keepDetail);
 }
 
-// Act on a gesture captured earlier (possibly during a download). Called only
-// from loop(), where nothing else is drawing.
+// Dispatch captured gestures on the drawing task.
 static void dispatchTouch() {
   if (s_pendKind == PEND_NONE) return;
   const PendKind kind = s_pendKind;
@@ -703,20 +680,9 @@ void setup() {
   // a hang in any of them used to leave the board stuck with no way out.
   Watchdog_Begin();
 
-  ADSB_SetPollFn(netPoll);
-  CHMU_SetPollFn(netPoll);
-  Net_SetPollFn(netPoll);
-  RainViewer_SetPollFn(netPoll);
-  Route_SetPollFn(netPoll);
-
-  // Connects with the stored credentials, or brings up the access point and
-  // leaves it up. Either way the web server is running when this returns.
+  // Connect with saved credentials or leave the setup access point running.
   WiFi_Begin();
-  Watchdog_LoopStart();       // the location lookup below gets a full allowance
-
-  if (WiFi_IsConnected()) {
-    GeoIP_DetectIfNeeded();   // fill in the location by IP if none is stored
-  }
+  FeedJobs_Begin();
 
   s_screen = Settings_Screen();
   if (s_screen >= SCREEN_N || !screenVisible(s_screen)) {
@@ -777,7 +743,6 @@ static void displayWatchdog() {
 }
 
 void loop() {
-  Watchdog_LoopStart();   // 0.9.2: one pass may wait at most WDT_LOOP_MAX_MS
   // A firmware upload owns the machine: writing flash suspends the PSRAM cache
   // from under the RGB DMA, so nothing may draw, and every spare cycle should
   // go to the transfer. The watchdog is fed by the OTA progress callback.
@@ -789,9 +754,9 @@ void loop() {
 
   LCD_Tick();
 
-  // Touch: sample and act. During a download the sampling also happens inside
-  // netPoll(), so by the time we get back here the gesture is already waiting.
+  // Touch and feed completions are processed by the drawing task.
   touchPump();
+  FeedJobs_Publish();
 
   // --- Access point: the portal owns the display ----------------------------
   // Until a network is entered there is no data to put on the screens anyway,
@@ -888,8 +853,12 @@ void loop() {
 
   // Redrawing is decoupled from reading the touch and capped at ~12 FPS.
   static unsigned long lastDraw = 0;
-  bool wantDraw = activeTick();
+  static bool wantDraw = false;
+  const bool locating = GeoIP_Pending();
+  if (!locating || (s_screen != SCREEN_PLANES_I && s_screen != SCREEN_METEO_I))
+    wantDraw |= activeTick();
   if (wantDraw && millis() - lastDraw >= 80) {
+    wantDraw = false;
     drawActive();
     lastDraw = millis();
   }
@@ -907,10 +876,12 @@ void loop() {
   }
 
   displayWatchdog();
-  Outside_Tick();     // outside temperature and the clock safety net
-  Forecast_Tick();    // forecast, sun times and air quality
-  StormWatch_Tick();  // newest radar frame near us (only when something wants it)
-  PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);   // small poll for nearby-aircraft alerts
+  if (!locating) {
+    Forecast_Tick();    // forecast, sun times and air quality
+    Outside_Tick();     // outside temperature and the clock safety net
+    StormWatch_Tick();  // newest radar frame near us (only when something wants it)
+    PlaneWatch_Tick(s_screen == SCREEN_PLANES_I);
+  }
   NightMode_SetAlert(s_alertOn);   // 0.9.2: may light a dark display
   NightMode_Tick();   // day/night brightness, display off at night
   Route_Tick();       // pending "where is it flying from/to" lookup

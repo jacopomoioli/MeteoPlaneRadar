@@ -43,9 +43,10 @@ bool        CHMU_FetchLatest(bool masked, uint8_t* buf, size_t cap, size_t* outS
 String      CHMU_AnimName(int i);       // file name of animation frame i
 String      CHMU_TimeTextFromName(const String& name);   // HH:MM local
 
-// --- Animace: nejnovejsich wantN ramcu (5 min krok) ---
-// Vraci pocet stazenych ramcu. Ramce jsou serazene 0 = nejstarsi ... N-1 = nyni.
-int         CHMU_FetchAnim(int wantN);
+// Refresh the newest wantN frames, oldest first. Reuse the compressed
+// frames when the selected names and radar source match the cached set.
+enum class ChmuRefresh { Failed, Unchanged, Updated };
+ChmuRefresh CHMU_FetchAnim(int wantN);
 int         CHMU_AnimCount();
 uint8_t*    CHMU_AnimData(int i);
 size_t      CHMU_AnimSize(int i);

@@ -8,11 +8,11 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "Watchdog.h"
+#include "FeedJobs.h"
+#include "NetSink.h"
 #include "esp_task_wdt.h"
 
 static bool s_subscribed = false;
-void Watchdog_LoopStart();
-const char* Watchdog_StuckWhat();
 
 void Watchdog_Begin() {
   // ESP32 core 3.x uses a config struct.
@@ -26,13 +26,8 @@ void Watchdog_Begin() {
     esp_task_wdt_init(&cfg);
   }
   if (esp_task_wdt_add(NULL) == ESP_OK) s_subscribed = true;
-  Watchdog_LoopStart();
   if (const char* w = Watchdog_StuckWhat())
     Serial.printf("WATCHDOG: previous reset followed a stall (%s)\n", w);
-}
-
-void Watchdog_Feed() {
-  if (s_subscribed) esp_task_wdt_reset();
 }
 
 // --- 0.9.2: stuck-loop guard ------------------------------------------------------
@@ -44,24 +39,28 @@ void Watchdog_Feed() {
 static RTC_NOINIT_ATTR uint32_t s_stuckMagic;
 static RTC_NOINIT_ATTR char     s_stuckWhat[24];
 
-static unsigned long s_passStart = 0;
 static bool          s_stuckLogged = false;
 static char          s_lastStuck[24] = "";
 
-void Watchdog_LoopStart() {
-  s_passStart = millis();
-  s_stuckLogged = false;
-}
-
-void Watchdog_PollFeed(const char* what) {
-  if (millis() - s_passStart < WDT_LOOP_MAX_MS) { Watchdog_Feed(); return; }
+static void markFeedStall() {
   if (s_stuckLogged) return;
   s_stuckLogged = true;
-  strncpy(s_stuckWhat, (what && *what) ? what : "?", sizeof(s_stuckWhat) - 1);
-  s_stuckWhat[sizeof(s_stuckWhat) - 1] = '\0';
+  const char* what = Net_Activity();
+  strlcpy(s_stuckWhat, what ? what : "feed worker", sizeof(s_stuckWhat));
   s_stuckMagic = STUCK_MAGIC;
-  Serial.printf("WATCHDOG: loop stalled for %lu s (%s), allowing a reset\n",
-                (millis() - s_passStart) / 1000UL, s_stuckWhat);
+  Serial.printf("WATCHDOG: feed job stalled (%s), allowing a reset\n", s_stuckWhat);
+}
+
+void Watchdog_Feed() {
+  if (FeedJobs_Stalled()) {
+    markFeedStall();
+    return;
+  }
+  if (s_stuckLogged) {
+    s_stuckLogged = false;
+    s_stuckMagic = 0;
+  }
+  if (s_subscribed) esp_task_wdt_reset();
 }
 
 // Read once and cleared, so a later, ordinary restart does not repeat it.

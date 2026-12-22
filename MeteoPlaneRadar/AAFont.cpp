@@ -100,6 +100,55 @@ static int runWidth(const AAFont* f, const char* s, const char* end) {
   return w;
 }
 
+// Packets hold 1-128 bytes. The high bit selects a repeat packet; its one
+// payload byte is repeated. A literal packet carries each byte in order.
+// Only one row is unpacked at a time, keeping stack use independent of height.
+class GlyphBitmap {
+ public:
+  GlyphBitmap(const uint8_t* bits, uint32_t offset)
+      : next(bits + (offset & ~AAGlyph::RunLengthFlag)),
+        compressed(offset & AAGlyph::RunLengthFlag) {}
+
+  const uint8_t* row(int width, int firstNibble) {
+    if (!compressed) {
+      const uint8_t* current = next;
+      next += (width + firstNibble) / 2;
+      return current;
+    }
+
+    // With an odd width the final byte of a row also holds the first
+    // pixel of the next row. Keep that byte across the packet reads.
+    if (firstNibble) pixels[0] = carry;
+    const int bytes = (width + firstNibble + 1) / 2;
+    for (int i = firstNibble; i < bytes;) {
+      if (!remaining) {
+        const uint8_t control = *next++;
+        remaining = (control & 0x7f) + 1;
+        repeated = control & 0x80;
+        if (repeated) value = *next++;
+      }
+      const int count = min(bytes - i, remaining);
+      if (repeated) memset(pixels + i, value, count);
+      else {
+        memcpy(pixels + i, next, count);
+        next += count;
+      }
+      i += count;
+      remaining -= count;
+    }
+    carry = pixels[bytes - 1];
+    return pixels;
+  }
+
+ private:
+  const uint8_t* next;
+  const bool compressed;
+  int remaining = 0;
+  bool repeated = false;
+  uint8_t value = 0, carry = 0;
+  uint8_t pixels[128];  // at most 255 pixels per row, plus a shared nibble
+};
+
 static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y,
                    uint16_t color, int maxW) {
   if (!f || !s) return x;
@@ -118,11 +167,12 @@ static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y
     const AAGlyph* g = find(f, nextCp(s));
     if (!g) continue;
     if (squeeze) x = x0start + (int)((long)pen * maxW / natural);
-    const uint8_t* p = f->bits + g->off;
+    GlyphBitmap bitmap(f->bits, g->off);
     const int x0 = x + g->dx, y0 = y + g->dy;
-    uint32_t n = 0;
-    for (int j = 0; j < g->h; j++) {
+    for (int j = 0; g->w && j < g->h; j++) {
       const int yy = y0 + j;
+      int n = (j * g->w) & 1;
+      const uint8_t* p = bitmap.row(g->w, n);
       for (int i = 0; i < g->w; i++, n++) {
         const uint8_t byte = p[n >> 1];
         const uint8_t a = (n & 1) ? (byte & 0x0F) : (byte >> 4);

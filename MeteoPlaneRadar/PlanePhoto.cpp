@@ -1,5 +1,6 @@
 #include "PlanePhoto.h"
 #include "ADSB.h"
+#include "FeedJobs.h"
 #include "NetSink.h"
 
 #include <ArduinoJson.h>
@@ -9,7 +10,6 @@
 #include <esp_heap_caps.h>
 #include <esp32s3/rom/tjpgd.h>
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <memory>
 #include <time.h>
@@ -86,8 +86,6 @@ struct CachedPhoto {
   std::unique_ptr<uint16_t, decltype(&free)> pixels{nullptr, free};
 };
 
-enum class PhotoJob : uint8_t { Idle, Thumbnail, Expanded };
-
 PhotoKey s_selection = {};
 PhotoKey s_request = {};
 CachedPhoto s_thumbnail;
@@ -95,9 +93,10 @@ CachedPhoto s_expanded;
 char s_originalFile[14] = "";
 bool s_expandedAttempted = false;
 unsigned long s_requestedAt = 0;
-// Each job writes its own buffer. The thumbnail can still be drawn while the
-// larger photo is downloading and decoding.
-std::atomic<PhotoJob> s_job{PhotoJob::Idle};
+// Each job writes its own buffer so the thumbnail stays visible during the
+// larger photo's download and decode.
+FeedJob s_job;
+bool s_fetchingThumbnail;
 
 bool sameKey(const PhotoKey& a, const PhotoKey& b) {
   return strcmp(a.hex, b.hex) == 0 && strcmp(a.reg, b.reg) == 0;
@@ -247,13 +246,6 @@ void fetchExpanded() {
   memcpy(s_expanded.view.photographer, s_thumbnail.view.photographer, sizeof(s_expanded.view.photographer));
 }
 
-void photoWorker(void*) {
-  if (s_job.load(std::memory_order_acquire) == PhotoJob::Expanded) fetchExpanded();
-  else fetchThumbnail();
-  s_job.store(PhotoJob::Idle, std::memory_order_release);
-  vTaskDelete(nullptr);
-}
-
 }  // namespace
 
 void PlanePhoto_Select(const Aircraft* aircraft) {
@@ -268,7 +260,7 @@ void PlanePhoto_Select(const Aircraft* aircraft) {
 }
 
 void PlanePhoto_Tick() {
-  if (!s_selection.hex[0] || s_job.load(std::memory_order_acquire) != PhotoJob::Idle) return;
+  if (!s_selection.hex[0] || s_job.busy()) return;
   const bool same = sameKey(s_selection, s_request);
   const bool haveThumbnail = same && s_thumbnail.view.pixels;
   if (haveThumbnail) {
@@ -293,20 +285,22 @@ void PlanePhoto_Tick() {
     s_originalFile[0] = '\0';
     s_expandedAttempted = false;
   }
-  s_job.store(haveThumbnail ? PhotoJob::Expanded : PhotoJob::Thumbnail, std::memory_order_release);
-  if (xTaskCreate(photoWorker, "plane-photo", 8192, nullptr, 1, nullptr) != pdPASS)
-    s_job.store(PhotoJob::Idle, std::memory_order_release);
+  s_fetchingThumbnail = !haveThumbnail;
+  if (!s_job.submit(haveThumbnail ? fetchExpanded : fetchThumbnail, [] {})) {
+    if (haveThumbnail) s_expandedAttempted = false;
+    else s_request = {};
+  }
 }
 
 const PlanePhoto* PlanePhoto_Get() {
-  if (s_job.load(std::memory_order_acquire) == PhotoJob::Thumbnail ||
+  if ((s_job.busy() && s_fetchingThumbnail) ||
       !sameKey(s_selection, s_request) || !s_thumbnail.view.pixels)
     return nullptr;
   return &s_thumbnail.view;
 }
 
 const PlanePhoto* PlanePhoto_GetExpanded() {
-  if (s_job.load(std::memory_order_acquire) != PhotoJob::Idle ||
+  if (s_job.busy() ||
       !sameKey(s_selection, s_request) || !s_expanded.view.pixels)
     return nullptr;
   return &s_expanded.view;

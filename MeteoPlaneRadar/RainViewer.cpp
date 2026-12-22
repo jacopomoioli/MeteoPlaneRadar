@@ -5,12 +5,13 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "RainViewer.h"
+#include "RadarPng.h"
+#include "FeedJobs.h"
 #include "Net.h"
 #include "Status.h"
 #include "Display_ST7701.h"
 #include "TimeUtil.h"
 #include <ArduinoJson.h>
-#include <PNGdec.h>
 #include <esp_heap_caps.h>
 #include <math.h>
 #include <string.h>
@@ -47,6 +48,15 @@ static int     s_frameN = 0;          // frames we intend to build
 static int     s_readyN = 0;          // frames finished, counted from the oldest
 static char    s_host[64] = "";
 
+static FeedJob s_job;
+static bool s_completed, s_ok;
+static int s_wantedFrames;
+static struct IndexResult {
+  char host[64];
+  struct Frame { time_t time; char path[48]; } frames[RV_ANIM_MAX];
+  int count;
+} s_index;
+
 // --- Incremental fetch state ------------------------------------------------
 enum RvState : uint8_t { RV_IDLE, RV_NEED_INDEX, RV_TILES, RV_DONE };
 static RvState s_state = RV_IDLE;
@@ -64,7 +74,6 @@ static int s_tx0, s_ty0, s_txN, s_tyN;
 // One tile's PNG, reused for every download.
 static uint8_t* s_png = nullptr;
 static size_t   s_pngLen = 0;
-static PNG      s_decoder;
 static uint16_t* s_lineBuf = nullptr;
 
 // Where the tile being decoded lands on the display.
@@ -196,7 +205,7 @@ static int rvPngDraw(PNGDRAW* d) {
   // Transparent pixels (no radar coverage) blend to black, which is what the
   // rest of the screen is - so "no data" and "no rain" look the same, exactly
   // as they do on the CHMU composite.
-  s_decoder.getLineAsRGB565(d, s_lineBuf, PNG_RGB565_LITTLE_ENDIAN, 0x00000000);
+  radarPng.getLineAsRGB565(d, s_lineBuf, PNG_RGB565_LITTLE_ENDIAN, 0x00000000);
 
   // Which source pixels can land on screen at all. Working this out once beats
   // clipping inside the inner loop, which at scale 8 runs 2048 times a row.
@@ -248,8 +257,8 @@ static bool fetchIndex(int wantFrames) {
   if (err) { Serial.printf("RAINVIEWER: JSON %s\n", err.c_str()); return false; }
 
   const char* host = doc["host"] | "https://tilecache.rainviewer.com";
-  strncpy(s_host, host, sizeof(s_host) - 1);
-  s_host[sizeof(s_host) - 1] = '\0';
+  strncpy(s_index.host, host, sizeof(s_index.host) - 1);
+  s_index.host[sizeof(s_index.host) - 1] = '\0';
 
   JsonArrayConst past = doc["radar"]["past"];
   if (past.isNull() || past.size() == 0) {
@@ -266,22 +275,31 @@ static bool fetchIndex(int wantFrames) {
   int first = have - take;
   for (int i = 0; i < take; i++) {
     JsonObjectConst f = past[first + i];
-    s_fr[i].t = (time_t)(f["time"] | 0);
+    s_index.frames[i].time = (time_t)(f["time"] | 0);
     const char* p = f["path"] | "";
-    strncpy(s_fr[i].path, p, sizeof(s_fr[i].path) - 1);
-    s_fr[i].path[sizeof(s_fr[i].path) - 1] = '\0';
+    strncpy(s_index.frames[i].path, p, sizeof(s_index.frames[i].path) - 1);
+    s_index.frames[i].path[sizeof(s_index.frames[i].path) - 1] = '\0';
+  }
+  s_index.count = take;
+  return true;
+}
+
+static void applyIndex() {
+  strlcpy(s_host, s_index.host, sizeof(s_host));
+  s_frameN = s_index.count;
+  for (int i = 0; i < s_frameN; ++i) {
+    s_fr[i].t = s_index.frames[i].time;
+    strlcpy(s_fr[i].path, s_index.frames[i].path, sizeof(s_fr[i].path));
     s_fr[i].ready = false;
   }
-  s_frameN = take;
   s_readyN = 0;
 
   // Build the newest frame first: one usable picture beats six that arrive
   // together a minute later. The rest fill in behind it.
-  for (int i = 0; i < take; i++) s_buildOrder[i] = take - 1 - i;
+  for (int i = 0; i < s_frameN; i++) s_buildOrder[i] = s_frameN - 1 - i;
   s_buildPos = 0;
   s_tilePos = 0;
   s_tileTry = 0;
-  return true;
 }
 
 // --- Tiles ------------------------------------------------------------------
@@ -333,24 +351,24 @@ static bool fetchOneTile(int frameIdx, int tileIdx) {
   s_dstY = (int)lround((ty * (double)RV_TILE_SIZE - s_originY) * s_scale);
   s_dstFrame = s_fr[frameIdx].px;
 
-  if (s_decoder.openRAM(s_png, s_pngLen, rvPngDraw) != PNG_SUCCESS) {
+  if (radarPng.openRAM(s_png, s_pngLen, rvPngDraw) != PNG_SUCCESS) {
     Serial.println("RAINVIEWER: tile decode failed");
     return false;
   }
-  s_decoder.decode(nullptr, 0);
-  s_decoder.close();
+  const int result = radarPng.decode(nullptr, 0);
+  radarPng.close();
   poll();
-  return true;
+  return result == PNG_SUCCESS;
 }
 
 // --- Public -----------------------------------------------------------------
 void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
   bool same = (fabs(lat - s_lat) < 1e-6) && (fabs(lon - s_lon) < 1e-6) &&
               (fabsf(radiusKm - s_reqRadius) < 0.01f) && s_state != RV_IDLE;
-  if (same) return;
+  if (same || s_job.busy()) return;
 
-  // A view change abandons whatever was in flight, connection included.
-  Net_SessionEnd();
+  // A change can discard a finished tile before it is published.
+  s_completed = false;
 
   s_lat = lat; s_lon = lon; s_reqRadius = radiusKm;
   computeGrid();
@@ -363,13 +381,11 @@ void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
     s_failed = true;
     return;
   }
-  // Start from black: a partially built frame must not show pixels left over
-  // from the previous view.
+  // The worker clears each frame before starting its first tile.
   for (int i = 0; i < want; i++) {
-    if (s_fr[i].px) memset(s_fr[i].px, 0, (size_t)FRAME_PX * 2);
     s_fr[i].ready = false;
   }
-  s_frameN = want;
+  s_wantedFrames = s_frameN = want;
   s_readyN = 0;
   s_missed = 0;
   s_retryAt = 0;
@@ -378,10 +394,9 @@ void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
 }
 
 void RainViewer_Refresh() {
-  if (s_state == RV_IDLE) return;      // nothing configured yet
-  Net_SessionEnd();
+  if (s_state == RV_IDLE || s_job.busy()) return;
+  s_completed = false;
   for (int i = 0; i < s_frameN; i++) {
-    if (s_fr[i].px) memset(s_fr[i].px, 0, (size_t)FRAME_PX * 2);
     s_fr[i].ready = false;
   }
   s_readyN = 0;
@@ -395,23 +410,27 @@ void RainViewer_Refresh() {
 }
 
 bool RainViewer_Step() {
+  if (s_job.busy()) return false;
   switch (s_state) {
     case RV_IDLE:
     case RV_DONE:
       return false;
 
     case RV_NEED_INDEX:
-      if (!fetchIndex(s_frameN)) {
-        s_failed = true;
-        s_state = RV_DONE;
-        Net_SessionEnd();
+      if (!s_completed) {
+        s_job.submit([] {
+          Net_SessionEnd();
+          s_ok = fetchIndex(s_wantedFrames);
+        }, [] { s_completed = true; });
         return false;
       }
-      computeGrid();                 // the frame count may have shrunk
-      // One TLS connection for the whole build. A handshake per tile needs
-      // ~45 kB of internal RAM, which the device does not reliably have while
-      // the web server is running - the main reason tiles used to go missing.
-      Net_SessionBegin();
+      s_completed = false;
+      if (!s_ok) {
+        s_failed = true;
+        s_state = RV_DONE;
+        return false;
+      }
+      applyIndex();
       s_state = RV_TILES;
       return false;
 
@@ -424,17 +443,23 @@ bool RainViewer_Step() {
       if (s_retryAt && (long)(millis() - s_retryAt) < 0) return false;   // wrap-safe
       s_retryAt = 0;
 
-      bool ok = fetchOneTile(f, s_tilePos);
+      if (!s_completed) {
+        s_job.submit([] {
+          Net_SessionBegin();
+          const int frame = s_buildOrder[s_buildPos];
+          if (s_tilePos == 0 && s_tileTry == 0)
+            memset(s_fr[frame].px, 0, (size_t)FRAME_PX * 2);
+          s_ok = fetchOneTile(frame, s_tilePos);
+          const bool lastTile = s_buildPos == s_frameN - 1 && s_tilePos == s_txN * s_tyN - 1;
+          if (!s_ok || lastTile) Net_SessionEnd();
+        }, [] { s_completed = true; });
+        return false;
+      }
+      s_completed = false;
+      const bool ok = s_ok;
       if (!ok && s_tileTry < RV_TILE_RETRY) {
-        // Do NOT move on: giving up on the first failure leaves a permanent
-        // black square. A dropped connection or a moment of low heap is usually
-        // over by the next attempt.
         s_tileTry++;
         s_retryAt = millis() + RV_TILE_RETRY_MS;
-        // A failure often means the connection is gone. Drop the session so the
-        // next attempt builds a fresh one rather than writing into a dead socket.
-        Net_SessionEnd();
-        Net_SessionBegin();
         return false;
       }
       if (!ok) {
@@ -460,7 +485,6 @@ bool RainViewer_Step() {
         if (s_buildPos >= s_frameN) {
           s_state = RV_DONE;
           s_readyN = s_frameN;
-          Net_SessionEnd();
           Serial.printf("RainViewer: %d frames, zoom %d, radius %.0f km, %d tiles missing\n",
                         s_frameN, s_zoom, s_effRadiusKm, s_missed);
           if (s_missed) Status_Set(ST_RADAR, "RainViewer: %d frames, %d tiles missing",

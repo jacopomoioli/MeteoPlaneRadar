@@ -123,6 +123,8 @@ void     Settings_SetStormKm(uint16_t km);
 PlaneSource Settings_DefaultPlaneSource();
 const char* Settings_Tar1090Url();
 bool Settings_ValidTar1090Url(const char* url);  // empty clears the endpoint
+uint8_t Settings_PlaneTrailMin();              // 0 disables trails
+uint8_t Settings_PlanePollSec();               // 0 uses the radar range
 
 // With PlaneAlert on, the aircraft screen is left out of the cycling and jumps
 // in for PlaneAlertSec seconds whenever an aircraft comes within PlaneAlertKm -

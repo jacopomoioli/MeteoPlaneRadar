@@ -69,7 +69,7 @@
 // nothing at all - the same rule precipitation has always followed here.
 #define WIND_SHOW_KMH 12.0f
 
-static unsigned long s_lastSeen = 0;
+static uint32_t s_lastSeen = 0;
 
 void ScreenForecast_Enter() {
   s_lastSeen = 0;
@@ -78,7 +78,9 @@ void ScreenForecast_Enter() {
 bool ScreenForecast_Tick() {
   static bool lastValid = false;
   static int  lastHour  = -1;
-  bool want = false;
+  const auto revision = Forecast_Revision();
+  bool want = revision != s_lastSeen;
+  s_lastSeen = revision;
 
   bool valid = Forecast_Valid();
   time_t now = time(nullptr);

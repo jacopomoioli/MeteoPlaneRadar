@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ADSB.h"
+#include "FeedJobs.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -16,6 +17,7 @@
 #include <string.h>   // strcmp / strncpy for the hex identity handling
 #include <stdlib.h>   // strtof
 #include "esp_heap_caps.h"   // PSRAM body buffer
+#include "esp_timer.h"
 #include "Outside.h"         // clock is seeded from the response header
 #include "Status.h"          // one-line health note for the web status page
 #include "Config.h"          // SQUAWK_*
@@ -28,12 +30,112 @@ static const float KM_PER_NM = 1.852f;
 
 static Aircraft s_list[ADSB_MAX];   // last GOOD snapshot shown on screen
 static int s_count = 0;
+static uint32_t s_revision = 0;
+static uint32_t s_requestGeneration = 0;
+static FeedJob s_job;
+static struct {
+  double lat, lon;
+  float radius;
+  uint32_t generation;
+  bool local;
+  char url[TAR1090_URL_MAX + 1];
+  void (*done)(bool);
+  int count, code;
+  long retryAfter;
+  const char* status;
+  bool backoff, ok;
+} s_request;
+
+uint32_t ADSB_Revision() { return s_revision; }
+void ADSB_CancelRequest() { ++s_requestGeneration; }
 // Scratch buffer we parse into. The visible list (s_list/s_count) is only
 // overwritten once a fetch has fully and correctly parsed - so a truncated or
 // otherwise broken JSON never blanks the radar, it just keeps the previous
 // aircraft until the next good fetch.
 static Aircraft s_tmp[ADSB_MAX];
 static void (*s_poll)() = nullptr;
+
+// Keep spare tracks for aircraft briefly absent from a snapshot. Sample at
+// most once per five seconds, even when a gesture forces an immediate fetch.
+constexpr int TRAIL_TRACKS = ADSB_MAX * 2;
+constexpr uint32_t TRAIL_SAMPLE_S = 5;
+constexpr uint32_t TRAIL_GAP_S = 45;
+constexpr int TRAIL_POINTS = PLANE_TRAIL_MAX_MIN * 60 / TRAIL_SAMPLE_S + 1;
+struct TrailPoint {
+  float lat, lon;
+  uint32_t time;
+};
+struct AircraftTrail {
+  char hex[8];
+  uint32_t lastSeen;
+  int next, count;
+  TrailPoint points[TRAIL_POINTS];
+};
+static AircraftTrail* s_trails = nullptr;
+
+static uint32_t trailTime() { return esp_timer_get_time() / 1000000; }
+
+static void clearTrails() {
+  free(s_trails);
+  s_trails = nullptr;
+}
+
+static void recordTrails() {
+  if (!Settings_PlaneTrailMin() || !s_count) return;
+  if (!s_trails) {
+    s_trails = static_cast<AircraftTrail*>(
+        heap_caps_calloc(TRAIL_TRACKS, sizeof(AircraftTrail), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!s_trails) return;
+  }
+  const uint32_t now = trailTime();
+  for (int i = 0; i < s_count; i++) {
+    const Aircraft& a = s_list[i];
+    if (!a.hex[0]) continue;
+    AircraftTrail* track = nullptr;
+    AircraftTrail* oldest = &s_trails[0];
+    for (int j = 0; j < TRAIL_TRACKS; j++) {
+      AircraftTrail& candidate = s_trails[j];
+      if (!strcmp(candidate.hex, a.hex)) {
+        track = &candidate;
+        break;
+      }
+      if (!candidate.hex[0] || (oldest->hex[0] && candidate.lastSeen < oldest->lastSeen))
+        oldest = &candidate;
+    }
+    if (!track) {
+      track = oldest;
+      strcpy(track->hex, a.hex);
+      track->next = track->count = 0;
+    } else if (now - track->lastSeen > TRAIL_GAP_S) {
+      // Start a new trail after a long gap in observations.
+      track->next = track->count = 0;
+    }
+    track->lastSeen = now;
+    const int latest = (track->next + TRAIL_POINTS - 1) % TRAIL_POINTS;
+    if (track->count && now - track->points[latest].time < TRAIL_SAMPLE_S) continue;
+    track->points[track->next] = {a.lat, a.lon, now};
+    track->next = (track->next + 1) % TRAIL_POINTS;
+    if (track->count < TRAIL_POINTS) track->count++;
+  }
+}
+
+void ADSB_VisitTrail(const char* hex, void (*visit)(float, float, void*), void* context) {
+  const uint32_t duration = Settings_PlaneTrailMin() * 60UL;
+  if (!s_trails || !duration || !hex[0]) return;
+  for (int i = 0; i < TRAIL_TRACKS; i++) {
+    const AircraftTrail& track = s_trails[i];
+    if (strcmp(track.hex, hex)) continue;
+    const uint32_t now = trailTime();
+    int index = track.next;
+    for (int j = 0; j < track.count; j++) {
+      index = (index + TRAIL_POINTS - 1) % TRAIL_POINTS;
+      const TrailPoint& point = track.points[index];
+      if (now - point.time > duration) break;
+      visit(point.lat, point.lon, context);
+    }
+    return;
+  }
+}
 
 void ADSB_SetPollFn(void (*fn)()) { s_poll = fn; }
 
@@ -53,6 +155,9 @@ static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
 const char* ADSB_SourceName() { return s_source == PLANE_SRC_TAR1090 ? "tar1090" : "adsb.fi"; }
 
 static void resetSnapshot() {
+  ADSB_CancelRequest();
+  ++s_revision;
+  clearTrails();
   s_count = 0;
   s_everOk = false;
   Status_Set(ST_ADSB, "waiting for aircraft data");
@@ -64,6 +169,7 @@ void ADSB_ToggleSource() {
 }
 
 bool ADSB_ApplySettings() {
+  if (s_trails && !Settings_PlaneTrailMin()) clearTrails();
   const PlaneSource previous = s_source;
   const PlaneSource configured = Settings_DefaultPlaneSource();
   if (configured != s_defaultSource) {
@@ -276,22 +382,25 @@ static void buildFilter(JsonDocument& filter, bool local) {
   filter["msg"] = true;
 }
 
-bool ADSB_Fetch(double lat, double lon, float radiusKm) {
+static void fetchFailed(long retryAfter, int code = 0) {
+  s_request.backoff = true;
+  s_request.retryAfter = retryAfter;
+  s_request.code = code;
+}
+
+static bool fetch(double lat, double lon, float radiusKm) {
   // No link -> keep whatever we last drew (do NOT blank the radar).
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("ADSB: no WiFi");
-    Status_Set(ST_ADSB, "no WiFi");
+    s_request.status = "no WiFi";
     return false;
   }
-  if (!Net_HeapOk("ADSB")) { Status_Set(ST_ADSB, "low memory"); return false; }
-  // The gate. Returning at once is the point: the caller's screen and the
-  // cycling keep running instead of waiting on a server that is not answering.
-  if (ADSB_PauseLeftMs() > 0) return false;
+  if (!Net_HeapOk("ADSB")) { s_request.status = "low memory"; return false; }
   long retryAfter = 0;
 
-  const bool local = s_source == PLANE_SRC_TAR1090;
-  if (local && !*s_tar1090Url) {
-    Status_Set(ST_ADSB, "tar1090 endpoint is empty");
+  const bool local = s_request.local;
+  if (local && !*s_request.url) {
+    s_request.status = "tar1090 endpoint is empty";
     return false;
   }
   char adsbFiUrl[128];
@@ -300,7 +409,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
              ADSB_API_BASE, lat, lon, radiusKm / KM_PER_NM);
     Serial.printf("ADSB: %s\n", adsbFiUrl);
   }
-  const char* url = local ? s_tar1090Url : adsbFiUrl;
+  const char* url = local ? s_request.url : adsbFiUrl;
   const bool tls = strncmp(url, "https://", 8) == 0;
 
   // Up to two attempts. A single transient hiccup (dropped TLS, truncated body)
@@ -323,7 +432,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     if (!(tls ? http.begin(tlsClient, url) : http.begin(plainClient, url))) {
       Serial.println("ADSB: begin failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0);
+      fetchFailed(0);
       return false;
     }
     // The response header carries the current time - that is where the clock
@@ -351,7 +460,7 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       // stray 4xx is still worth the one quick retry.
       const bool overloaded = (code == 429 || code >= 500);
       if (!overloaded && attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(retryAfter, code > 0 ? code : 0);
+      fetchFailed(retryAfter, code > 0 ? code : 0);
       return false;   // keep last good data
     }
 
@@ -362,13 +471,13 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     if (len < 0) {
       Serial.println("ADSB: body read failed");
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0, code);
+      fetchFailed(0, code);
       return false;
     }
     if (len < 8) {   // empty / nonsense
       Serial.printf("ADSB: short body %ld (attempt %d)\n", len, attempt);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0, code);
+      fetchFailed(0, code);
       return false;
     }
 
@@ -379,8 +488,8 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     while (*head == ' ' || *head == '\r' || *head == '\n' || *head == '\t') head++;
     if (*head != '{') {
       Serial.printf("ADSB: expected a JSON object, body[0..120]: %.120s\n", s_body);
-      noteFailure(0, code);
-      Status_Set(ST_ADSB, "unexpected response");
+      fetchFailed(0, code);
+      s_request.status = "unexpected response";
       return false;
     }
 
@@ -391,10 +500,9 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     DeserializationError err =
         deserializeJson(doc, s_body, (size_t)len, DeserializationOption::Filter(filter));
     if (err) {
-      Serial.printf("ADSB: JSON %s (attempt %d) - keeping last %d\n",
-                    err.c_str(), attempt, s_count);
+      Serial.printf("ADSB: JSON %s (attempt %d)\n", err.c_str(), attempt);
       if (attempt < MAX_ATTEMPTS) { delay(200); continue; }
-      noteFailure(0, code);
+      fetchFailed(0, code);
       return false;
     }
 
@@ -413,8 +521,8 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       const char* msg = doc["msg"] | "(no message)";
       Serial.printf("ADSB: missing aircraft array, message: %s\n", msg);
       Serial.printf("ADSB: body[0..200]: %.200s\n", s_body);
-      noteFailure(0, code);
-      Status_Set(ST_ADSB, "unexpected response");
+      fetchFailed(0, code);
+      s_request.status = "unexpected response";
       return false;   // valid JSON but wrong shape; a retry would not help
     }
 
@@ -423,10 +531,10 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
     for (JsonObjectConst plane : ac) {
       float plat, plon;
       if (!readFloat(plane, "lat", &plat) || !readFloat(plane, "lon", &plon)) continue;
+      if (!isfinite(plat) || !isfinite(plon) || fabsf(plat) > 90 || fabsf(plon) > 180) continue;
       if (local) {
         float age, distanceKm;
         if (readFloat(plane, "seen_pos", &age) && age > TAR1090_POSITION_MAX_AGE_S) continue;
-        if (!isfinite(plat) || !isfinite(plon) || fabsf(plat) > 90 || fabsf(plon) > 180) continue;
         Geo_DistBearing(lat, lon, plat, plon, &distanceKm, nullptr);
         if (distanceKm > radiusKm) continue;
       }
@@ -493,14 +601,44 @@ bool ADSB_Fetch(double lat, double lon, float radiusKm) {
       n++;
     }
 
-    // Commit the scratch snapshot to the live list in one go.
-    for (int i = 0; i < n; i++) s_list[i] = s_tmp[i];
-    s_count = n;
-    noteSuccess();
+    s_request.count = n;
     Serial.printf("ADSB: %d aircraft (%ld bytes)\n", n, len);
-    Status_Set(ST_ADSB, "OK, %d", n);
     return true;
   }
-  noteFailure(retryAfter);
+  fetchFailed(retryAfter);
   return false;
+}
+
+
+bool ADSB_Request(double lat, double lon, float radiusKm, void (*done)(bool)) {
+  if (s_job.busy()) return false;
+  if (ADSB_PauseLeftMs()) {
+    done(false);
+    return true;
+  }
+  s_request = {};
+  s_request.lat = lat;
+  s_request.lon = lon;
+  s_request.radius = radiusKm;
+  s_request.generation = s_requestGeneration;
+  s_request.local = s_source == PLANE_SRC_TAR1090;
+  strcpy(s_request.url, s_tar1090Url);
+  s_request.done = done;
+  return s_job.submit([] {
+    s_request.ok = fetch(s_request.lat, s_request.lon, s_request.radius);
+  }, [] {
+    if (s_request.generation != s_requestGeneration) return;
+    if (s_request.ok) {
+      s_count = s_request.count;
+      for (int i = 0; i < s_count; ++i) s_list[i] = s_tmp[i];
+      ++s_revision;
+      noteSuccess();
+      recordTrails();
+      Status_Set(ST_ADSB, "OK, %d", s_count);
+    } else {
+      if (s_request.backoff) noteFailure(s_request.retryAfter, s_request.code);
+      if (s_request.status) Status_Set(ST_ADSB, "%s", s_request.status);
+    }
+    s_request.done(s_request.ok);
+  });
 }

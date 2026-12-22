@@ -17,6 +17,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ScreenWeather.h"
+#include "FeedJobs.h"
 #include "AAFont.h"
 #include "CHMU.h"
 #include "Settings.h"
@@ -26,11 +27,14 @@
 #include "Lang.h"
 #include "Status.h"
 #include "RainViewer.h"
+#include "RadarPng.h"
+#include "Canvas16.h"
 #include "Display_ST7701.h"
 #include "EuBorder.h"
 
 #include <WiFi.h>
-#include <PNGdec.h>
+#include <array>
+#include <utility>
 #include <math.h>
 #include <string.h>
 #include <esp_heap_caps.h>
@@ -42,34 +46,67 @@ static const int CX     = LCD_WIDTH  / 2;   // 240
 static const int CY     = LCD_HEIGHT / 2;   // 240
 static const int DISP_R = LCD_WIDTH  / 2 - 2;  // 238 - pixels beyond this are masked off
 
+// Half of each visible row, indexed by its distance from the centre.
+static constexpr auto DISC_HALF_WIDTH = [] {
+  std::array<uint16_t, DISP_R + 1> widths{};
+  int half = DISP_R;
+  for (int dy = 0; dy <= DISP_R; ++dy) {
+    while (half * half + dy * dy > DISP_R * DISP_R) --half;
+    widths[dy] = half;
+  }
+  return widths;
+}();
+
 // Ranges (radius in km, mapped onto the display height).
 static const float RANGES_KM[] = METEO_RANGES_KM;
 static const int   RANGE_COUNT = sizeof(RANGES_KM) / sizeof(RANGES_KM[0]);
 static int s_rangeIdx = 1;
 static float currentRange() { return RANGES_KM[s_rangeIdx]; }
 
-static PNG png;
-static int s_imgW = 600, s_imgH = 480;
-static int s_dataX1 = 100000, s_dataY0 = -1;   // data bounds (outside = title/scale in PNG)
 static String s_status = "Start...";
-static bool s_wide = false;                    // frame too wide for PNGdec
-
-// Shown as a small note under the frame indicator instead of wiping the screen.
-// Refreshing takes a few seconds and blanking the radar for that long - every
-// five minutes - was the most annoying thing about this screen.
-static bool s_loading   = false;   // a download is running right now
-static bool s_lastFail  = false;   // the last attempt did not bring anything
+static bool s_wide = false;
+static bool s_loading = false;
+static bool s_lastFail = false;
 
 struct Crop { int x1, y1, x2, y2; };
-static Crop s_crop;
-static uint16_t* s_lineBuf = nullptr;
-static int       s_lineCap = 0;
+struct Geometry {
+  int width = 600, height = 480;
+  Crop crop{};
+};
+struct Frame {
+  uint16_t* pixels = nullptr;
+  int capacity = 0;
+  String name;
+};
 
-// Decoded frame crops (RGB565) in PSRAM.
-static uint16_t* s_frame565[ANIM_FRAMES] = {0};
-static int       s_frameCap[ANIM_FRAMES] = {0};
-static uint16_t* s_crop565 = nullptr;    // current target (pngDraw) / source (blit)
-static int       s_frameCount = 0;
+static Geometry s_view;
+static int s_cropColumns[LCD_WIDTH];
+static size_t s_cropRowOffsets[LCD_HEIGHT];
+static Frame s_frames[ANIM_FRAMES], s_spare;
+static int s_frameCount;
+static uint16_t* s_loadingPixels;
+static String s_loadingName;
+static uint16_t* s_lineBuf;
+static int s_lineCap;
+
+static FeedJob s_chmuJob;
+static struct {
+  double lat, lon;
+  float range;
+  bool fetch, wide, changedBuffers, unchanged;
+  int count, savedSlot;
+  Geometry view;
+} s_chmu;
+// Worker-owned key for the last complete decode. An unchanged directory
+// can still require decoding after a failed crop or a change of view.
+static struct {
+  double lat, lon;
+  float range;
+  bool complete;
+} s_decodedChmu;
+static uint16_t* s_decodePixels;
+static int s_dataX1, s_dataY0;
+static bool s_chmuChanged;
 
 // Animation state.
 static int  s_curFrame = 0;
@@ -87,11 +124,12 @@ static int clampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 static bool rvMode() { return Settings_RadarSource() == RADAR_SRC_RAINVIEWER; }
 
 static int srcCount() {
-  return rvMode() ? RainViewer_Count() : s_frameCount;
+  return rvMode() ? RainViewer_Count() : (s_loading ? (s_loadingPixels ? 1 : 0) : s_frameCount);
 }
 
 static String srcTimeText(int i) {
-  return rvMode() ? RainViewer_TimeText(i) : CHMU_AnimTimeText(i);
+  if (rvMode()) return RainViewer_TimeText(i);
+  return CHMU_TimeTextFromName(s_loading ? s_loadingName : s_frames[i].name);
 }
 
 // How old the frame is, in minutes. CHMU frames are a fixed five minutes apart
@@ -111,17 +149,17 @@ static int srcMinutesAgo(int i, int n) {
 static float mercY(float latDeg) { float r = latDeg * 0.0174532925f; return logf(tanf(0.7853981634f + r * 0.5f)); }
 static float mercTop()    { return mercY(CHMU_LAT_TOP); }
 static float mercBottom() { return mercY(CHMU_LAT_BOTTOM); }
-static int lonToX(float lon) { return lroundf((lon - CHMU_LON_LEFT) * (s_imgW - 1) / (CHMU_LON_RIGHT - CHMU_LON_LEFT)); }
-static int latToY(float lat) { float yt = mercTop(), yb = mercBottom(); return lroundf((yt - mercY(lat)) * (s_imgH - 1) / (yt - yb)); }
+static int lonToX(const Geometry& view, float lon) { return lroundf((lon - CHMU_LON_LEFT) * (view.width - 1) / (CHMU_LON_RIGHT - CHMU_LON_LEFT)); }
+static int latToY(const Geometry& view, float lat) { float yt = mercTop(), yb = mercBottom(); return lroundf((yt - mercY(lat)) * (view.height - 1) / (yt - yb)); }
 
 // Inverse of lonToX / latToY - the map layer needs the visible window in
 // degrees, and the crop is in image pixels.
-static float xToLon(int x) {
-  return CHMU_LON_LEFT + (float)x * (CHMU_LON_RIGHT - CHMU_LON_LEFT) / (s_imgW - 1);
+static float xToLon(const Geometry& view, int x) {
+  return CHMU_LON_LEFT + (float)x * (CHMU_LON_RIGHT - CHMU_LON_LEFT) / (view.width - 1);
 }
-static float yToLat(int y) {
+static float yToLat(const Geometry& view, int y) {
   float yt = mercTop(), yb = mercBottom();
-  float m = yt - (float)y * (yt - yb) / (s_imgH - 1);
+  float m = yt - (float)y * (yt - yb) / (view.height - 1);
   return (2.0f * atanf(expf(m)) - 1.5707963268f) * 57.29577951f;
 }
 
@@ -139,7 +177,7 @@ static bool isWholeCz() { return currentRange() <= 0.0f; }
 // middle of the display. Near the edge of the CHMU coverage (Cheb, Ostrava at
 // 200 km) the marker could end up tens of kilometres off. Letting the crop run
 // past the image and filling those pixels with black keeps the geometry honest.
-static void makeCrop(double lat, double lon, float radiusKm) {
+static Crop makeCrop(const Geometry& view, double lat, double lon, float radiusKm) {
   int x1, y1, x2, y2;
 
   if (radiusKm <= 0.0f) {          // whole country: fixed centre, fixed radius
@@ -150,171 +188,191 @@ static void makeCrop(double lat, double lon, float radiusKm) {
 
   float degLat = radiusKm / 111.32f;
   float degLon = radiusKm * ASPECT / (111.32f * cosf(lat * 0.0174532925));
-  x1 = lonToX(lon - degLon); x2 = lonToX(lon + degLon);
-  y1 = latToY(lat + degLat); y2 = latToY(lat - degLat);
+  x1 = lonToX(view, lon - degLon); x2 = lonToX(view, lon + degLon);
+  y1 = latToY(view, lat + degLat); y2 = latToY(view, lat - degLat);
   if (x2 < x1) { int t = x1; x1 = x2; x2 = t; }
   if (y2 < y1) { int t = y1; y1 = y2; y2 = t; }
 
-  s_crop.x1 = x1; s_crop.x2 = x2;
-  s_crop.y1 = y1; s_crop.y2 = y2;
+  return {x1, y1, x2, y2};
 }
-static int cropW() { return s_crop.x2 - s_crop.x1 + 1; }
-static int cropH() { return s_crop.y2 - s_crop.y1 + 1; }
+static int cropW(const Crop& c) { return c.x2 - c.x1 + 1; }
+static int cropH(const Crop& c) { return c.y2 - c.y1 + 1; }
 
 // Projection callback for the outline + cities. With CHMU it follows the crop
 // of the source image; with RainViewer the module owns the projection, because
 // the zoom level it picked is what decides the scale.
 static void borderProject(float lat, float lon, int* sx, int* sy) {
   if (rvMode()) { RainViewer_Project(lat, lon, sx, sy); return; }
-  int srcX = lonToX(lon), srcY = latToY(lat);
-  *sx = (int)((int64_t)(srcX - s_crop.x1) * LCD_WIDTH  / cropW());
-  *sy = (int)((int64_t)(srcY - s_crop.y1) * LCD_HEIGHT / cropH());
+  const Crop& crop = s_view.crop;
+  const int srcX = lonToX(s_view, lon), srcY = latToY(s_view, lat);
+  *sx = (int)((int64_t)(srcX - crop.x1) * LCD_WIDTH  / cropW(crop));
+  *sy = (int)((int64_t)(srcY - crop.y1) * LCD_HEIGHT / cropH(crop));
 }
 
 static int pngDraw(PNGDRAW* d) {
-  int srcY = d->y;
-  if (srcY < s_crop.y1 || srcY > s_crop.y2) return 1;
-  if (!s_crop565 || !s_lineBuf) return 1;
-  png.getLineAsRGB565(d, s_lineBuf, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
-  const int cw = cropW();
-  uint16_t* row = s_crop565 + (int64_t)(srcY - s_crop.y1) * cw;
+  const Crop& crop = s_chmu.view.crop;
+  const int srcY = d->y;
+  if (srcY < crop.y1 || srcY > crop.y2) return 1;
+  radarPng.getLineAsRGB565(d, s_lineBuf, PNG_RGB565_LITTLE_ENDIAN, 0xffffffff);
+  const int cw = cropW(crop);
+  uint16_t* row = s_decodePixels + (int64_t)(srcY - crop.y1) * cw;
   for (int i = 0; i < cw; i++) {
-    int srcX = s_crop.x1 + i;
-    // Black for: past the edge of the image (the crop may now stick out), past
-    // the data area on the right (colour scale), above the data area (title).
-    bool have = (srcX >= 0 && srcX < s_imgW && srcX <= s_dataX1 && srcY >= s_dataY0);
-    row[i] = have ? s_lineBuf[srcX] : 0x0000;
+    int srcX = crop.x1 + i;
+    const bool have = srcX >= 0 && srcX < s_chmu.view.width && srcX <= s_dataX1 && srcY >= s_dataY0;
+    row[i] = have ? s_lineBuf[srcX] : 0;
   }
   return 1;
 }
 
-// RainViewer frames are already in display coordinates - the zoom was chosen so
-// one world pixel is one display pixel - so this is a straight masked copy with
-// no scaling at all.
-static void blitRainViewer(const uint16_t* fb) {
-  if (!fb) return;
-  const long R2 = (long)DISP_R * DISP_R;
-  for (int dy = 0; dy < LCD_HEIGHT; dy++) {
-    long ddy = dy - CY;
-    long room = R2 - ddy * ddy;
-    if (room <= 0) continue;
-    int half = (int)sqrtf((float)room);
-    int x0 = CX - half, x1 = CX + half;
-    if (x0 < 0) x0 = 0;
-    if (x1 > LCD_WIDTH - 1) x1 = LCD_WIDTH - 1;
-    const uint16_t* row = fb + (int32_t)dy * LCD_WIDTH;
-    for (int dx = x0; dx <= x1; dx++) gfx->drawPixel(dx, dy, row[dx]);
+// RainViewer frames already have display dimensions. Copy each visible span.
+static void blitRainViewer(uint16_t* dst, const uint16_t* pixels) {
+  if (!pixels) return;
+  // RainViewer omits the two rows that only touch the circle at one pixel.
+  for (int y = CY - DISP_R + 1; y < CY + DISP_R; ++y) {
+    const int half = DISC_HALF_WIDTH[abs(y - CY)];
+    const size_t start = (size_t)y * LCD_WIDTH + CX - half;
+    memcpy(dst + start, pixels + start, (2 * half + 1) * sizeof(uint16_t));
   }
 }
 
-// Stretch the current crop (s_crop565) over the display, masked to the circle
-// (nearest neighbour). Pixels outside the round area are left black.
-static void blitCrop() {
-  if (!s_crop565) return;
-  const int cw = cropW(), ch = cropH();
-  const long R2 = (long)DISP_R * DISP_R;
-  for (int dy = 0; dy < LCD_HEIGHT; dy++) {
-    long ddy = dy - CY;
-    int srcRow = clampI((int)((int64_t)dy * ch / LCD_HEIGHT), 0, ch - 1);
-    const uint16_t* row = s_crop565 + (int64_t)srcRow * cw;
-    for (int dx = 0; dx < LCD_WIDTH; dx++) {
-      long ddx = dx - CX;
-      if (ddx * ddx + ddy * ddy > R2) continue;   // outside the round display
-      int srcCol = clampI((int)((int64_t)dx * cw / LCD_WIDTH), 0, cw - 1);
-      gfx->drawPixel(dx, dy, row[srcCol]);
+// Reuse the nearest-neighbour mapping for every frame with this crop size.
+static void updateCropMapping(int width, int height) {
+  for (int x = 0; x < LCD_WIDTH; ++x)
+    s_cropColumns[x] = (int)((int64_t)x * width / LCD_WIDTH);
+  for (int y = 0; y < LCD_HEIGHT; ++y) {
+    const size_t row = (int64_t)y * height / LCD_HEIGHT;
+    s_cropRowOffsets[y] = row * width;
+  }
+}
+
+static void blitCrop(uint16_t* dst, const uint16_t* pixels) {
+  if (!pixels) return;
+  for (int y = CY - DISP_R; y <= CY + DISP_R; ++y) {
+    const int half = DISC_HALF_WIDTH[abs(y - CY)];
+    const uint16_t* srcRow = pixels + s_cropRowOffsets[y];
+    uint16_t* dstRow = dst + (size_t)y * LCD_WIDTH;
+    for (int x = CX - half; x <= CX + half; ++x)
+      dstRow[x] = srcRow[s_cropColumns[x]];
+  }
+}
+
+// The renderer holds one old frame while the worker reuses the remaining
+// buffers. A spare replaces that frame in the new animation, so even the
+// largest view needs only one extra crop during the handoff.
+static void buildChmu() {
+  s_chmu.count = 0;
+  s_chmu.wide = false;
+  s_chmu.changedBuffers = false;
+  s_chmu.unchanged = false;
+  if (s_chmu.fetch) {
+    const ChmuRefresh result = CHMU_FetchAnim(ANIM_FRAMES);
+    if (result == ChmuRefresh::Failed) return;
+    if (result == ChmuRefresh::Unchanged && s_decodedChmu.complete &&
+        s_chmu.lat == s_decodedChmu.lat && s_chmu.lon == s_decodedChmu.lon &&
+        s_chmu.range == s_decodedChmu.range) {
+      s_chmu.unchanged = true;
+      return;
     }
   }
-}
 
-// -----------------------------------------------------------------------------
-//  Build the crop of every frame (decode PNG -> s_frame565[f]).
-// -----------------------------------------------------------------------------
-static bool rebuildCrops() {
-  int cnt = CHMU_AnimCount();
-  if (cnt <= 0) { s_frameCount = 0; return false; }
-  if (cnt > ANIM_FRAMES) cnt = ANIM_FRAMES;
+  s_decodedChmu.complete = false;
+  const int count = CHMU_AnimCount();
+  if (count <= 0) return;
 
-  // Dimensions + width sanity check from the first frame.
-  if (png.openRAM(CHMU_AnimData(0), CHMU_AnimSize(0), pngDraw) != PNG_SUCCESS) { s_frameCount = 0; return false; }
-  s_imgW = png.getWidth(); s_imgH = png.getHeight();
-  s_dataX1 = lonToX(CHMU_LON_DATA_RIGHT);   // right of this x = scale/edge
-  s_dataY0 = latToY(CHMU_LAT_DATA_TOP);     // above this y = title
-  int bufSize = png.getBufferSize();
-  int pitch = (s_imgH > 0) ? bufSize / s_imgH : bufSize;
-  png.close();
-  if (2 * (pitch + 1) > (int)PNG_MAX_BUFFERED_PIXELS) { s_wide = true; s_frameCount = 0; return false; }
-  s_wide = false;
-
-  if (s_imgW > s_lineCap) {
-    if (s_lineBuf) free(s_lineBuf);
-    s_lineBuf = (uint16_t*)malloc((size_t)s_imgW * sizeof(uint16_t));
-    s_lineCap = s_lineBuf ? s_imgW : 0;
+  if (radarPng.openRAM(CHMU_AnimData(0), CHMU_AnimSize(0), pngDraw) != PNG_SUCCESS) return;
+  auto& view = s_chmu.view;
+  view.width = radarPng.getWidth();
+  view.height = radarPng.getHeight();
+  const int pitch = view.height > 0 ? radarPng.getBufferSize() / view.height : 0;
+  radarPng.close();
+  if (view.width <= 0 || view.height <= 0) return;
+  if (2 * (pitch + 1) > (int)PNG_MAX_BUFFERED_PIXELS) {
+    s_chmu.wide = true;
+    return;
   }
-  if (!s_lineBuf) { s_frameCount = 0; return false; }
 
-  // Size the buffers for the WIDEST range there is, not for the current one.
-  // Switching from 25 km to the whole country used to mean freeing six small
-  // blocks and asking for six of ~480 kB - a fine way to lose to PSRAM
-  // fragmentation. Allocated once at the maximum, they are never touched again.
-  int need = 0;
-  for (int r = 0; r < RANGE_COUNT; r++) {
-    makeCrop(Settings_Lat(), Settings_Lon(), RANGES_KM[r]);
-    int sz = cropW() * cropH();
-    if (sz > need) need = sz;
+  if (view.width > s_lineCap) {
+    free(s_lineBuf);
+    s_lineBuf = (uint16_t*)malloc((size_t)view.width * sizeof(uint16_t));
+    s_lineCap = s_lineBuf ? view.width : 0;
   }
-  makeCrop(Settings_Lat(), Settings_Lon(), currentRange());   // back to the real one
+  if (!s_lineBuf) return;
 
-  int okc = 0;
-  for (int f = 0; f < cnt; f++) {
-    if (s_frameCap[f] < need) {
-      if (s_frame565[f]) free(s_frame565[f]);
-      s_frame565[f] = (uint16_t*)heap_caps_malloc((size_t)need * 2, MALLOC_CAP_SPIRAM);
-      if (!s_frame565[f]) s_frame565[f] = (uint16_t*)malloc((size_t)need * 2);
-      s_frameCap[f] = s_frame565[f] ? need : 0;
+  int capacity = 0;
+  for (float range : RANGES_KM) {
+    const Crop crop = makeCrop(view, s_chmu.lat, s_chmu.lon, range);
+    capacity = max(capacity, cropW(crop) * cropH(crop));
+  }
+  view.crop = makeCrop(view, s_chmu.lat, s_chmu.lon, s_chmu.range);
+  const size_t cropBytes = (size_t)cropW(view.crop) * cropH(view.crop) * 2;
+  s_dataX1 = lonToX(view, CHMU_LON_DATA_RIGHT);
+  s_dataY0 = latToY(view, CHMU_LAT_DATA_TOP);
+
+  if (s_chmu.savedSlot >= 0) std::swap(s_frames[s_chmu.savedSlot], s_spare);
+  s_chmu.changedBuffers = true;
+  for (int i = 0; i < count; ++i) {
+    Frame& frame = s_frames[i];
+    if (frame.capacity < capacity) {
+      free(frame.pixels);
+      frame.pixels = (uint16_t*)heap_caps_malloc((size_t)capacity * 2, MALLOC_CAP_SPIRAM);
+      frame.capacity = frame.pixels ? capacity : 0;
     }
-    if (!s_frame565[f]) break;
-    s_crop565 = s_frame565[f];
-    // Rows of the crop that fall outside the image are never delivered by the
-    // decoder at all, so they have to start out black rather than holding the
-    // previous frame's pixels.
-    memset(s_crop565, 0, (size_t)need * 2);
-    if (png.openRAM(CHMU_AnimData(f), CHMU_AnimSize(f), pngDraw) != PNG_SUCCESS) { png.close(); break; }
-    png.decode(nullptr, 0);
-    png.close();
-    okc++;
+    if (!frame.pixels) break;
+    s_decodePixels = frame.pixels;
+    memset(s_decodePixels, 0, cropBytes);
+    if (radarPng.openRAM(CHMU_AnimData(i), CHMU_AnimSize(i), pngDraw) != PNG_SUCCESS) break;
+    const int decoded = radarPng.decode(nullptr, 0);
+    radarPng.close();
+    if (decoded != PNG_SUCCESS) break;
+    frame.name = CHMU_AnimName(i);
+    ++s_chmu.count;
   }
-  s_frameCount = okc;
-  return okc > 0;
+  if (s_chmu.count == count)
+    s_decodedChmu = {s_chmu.lat, s_chmu.lon, s_chmu.range, true};
 }
 
-// Download frames + build crops. The fetch blocks for a few seconds, so the
-// screen is repainted first WITH the "Nacitam" note on it - the last good
-// animation stays visible the whole time instead of going black.
-//
-// If the download brings nothing (no link, server down, half-received frames),
-// the previous frames are kept and only a small note appears. Blanking the
-// screen would throw away data that is at most five minutes old and still
-// perfectly readable.
-static void loadAndBuild() {
-  s_loading = true;
-  ScreenWeather_Draw();          // last good frame + the note
-  gfx->flush();
-
-  const int prevCount = s_frameCount;   // what we already have on screen
-  int n = CHMU_FetchAnim(ANIM_FRAMES);
-  bool ok = (n > 0) && rebuildCrops();
-
-  // rebuildCrops() zeroes the frame count when it gives up. If we had frames
-  // before, put them back rather than leaving the screen empty.
-  if (!ok && s_frameCount == 0 && prevCount > 0) s_frameCount = prevCount;
-
-  s_loading  = false;
+static void publishChmu() {
+  const bool ok = s_chmu.count > 0 || s_chmu.unchanged;
+  if (s_chmu.count > 0) {
+    const int width = cropW(s_chmu.view.crop), height = cropH(s_chmu.view.crop);
+    if (!s_frameCount || width != cropW(s_view.crop) || height != cropH(s_view.crop))
+      updateCropMapping(width, height);
+    s_view = s_chmu.view;
+    s_frameCount = s_chmu.count;
+  } else if (s_chmu.changedBuffers && s_chmu.savedSlot >= 0) {
+    std::swap(s_frames[s_chmu.savedSlot], s_spare);
+    std::swap(s_frames[0], s_frames[s_chmu.savedSlot]);
+    s_frameCount = 1;
+    s_curFrame = 0;
+  }
+  if (ok) s_curFrame = 0;
+  s_loadingPixels = nullptr;
+  s_loading = false;
+  s_wide = s_chmu.wide;
   s_lastFail = !ok;
-  if (ok) s_status = T(S_OK);
-  else if (s_wide) s_status = T(S_FRAME_WIDE);
-  else s_status = (s_frameCount > 0) ? T(S_OK) : T(S_ERROR);
-  if (CHMU_Masked()) Status_Set(ST_RADAR, ok ? "CHMU masked: %d frames" : "CHMU masked: error", s_frameCount);
-  else               Status_Set(ST_RADAR, ok ? "CHMU: %d frames" : "CHMU: error", s_frameCount);
+  s_status = (ok || s_frameCount > 0) ? T(S_OK) : T(s_wide ? S_FRAME_WIDE : S_ERROR);
+  s_gap = false;
+  s_lastStep = millis();
+  if (s_chmu.fetch) s_lastFetch = s_lastStep;
+  Status_Set(ST_RADAR, "%s: %s (%d frames)", CHMU_Masked() ? "CHMU masked" : "CHMU",
+             ok ? "OK" : "error", s_frameCount);
+  s_chmuChanged = true;
+}
+
+static bool queueChmu(bool fetch) {
+  if (s_chmuJob.busy()) return false;
+  const int slot = s_frameCount - 1;
+  s_chmu.lat = Settings_Lat();
+  s_chmu.lon = Settings_Lon();
+  s_chmu.range = currentRange();
+  s_chmu.fetch = fetch;
+  s_chmu.savedSlot = slot;
+  s_loadingPixels = slot >= 0 ? s_frames[slot].pixels : nullptr;
+  s_loadingName = slot >= 0 ? s_frames[slot].name : String();
+  if (!s_chmuJob.submit(buildChmu, publishChmu)) return false;
+  s_loading = true;
+  s_needRebuild = false;
+  return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -392,16 +450,16 @@ static void drawOverlay() {
   {
     int have = srcCount();
     int n = have > 0 ? have : 1;
-    int minAgo = srcMinutesAgo(s_curFrame, n);
+    int minAgo = srcMinutesAgo(clampI(s_curFrame, 0, n - 1), n);
     char lbl[28];
-    String hhmm = (have > 0) ? srcTimeText(s_curFrame) : String("");
+    String hhmm = (have > 0) ? srcTimeText(clampI(s_curFrame, 0, have - 1)) : String("");
     if (minAgo <= 0) snprintf(lbl, sizeof(lbl), "%s  %s", T(S_NOW), hhmm.c_str());
     else             snprintf(lbl, sizeof(lbl), "-%d %s  %s", minAgo, T(S_MIN), hhmm.c_str());
     gfx->fillRect(CX - 70, LY_SUB, 140, 34, C_BLACK);   // backing
     int gap = 16, totalW = (n - 1) * gap, sx0 = CX - totalW / 2, dy = LY_SUB + 10;
     for (int i = 0; i < n; i++) {
       int x = sx0 + i * gap;
-      if (i == s_curFrame) gfx->fillCircle(x, dy, 4, C_YELLOW);
+      if (i == clampI(s_curFrame, 0, n - 1)) gfx->fillCircle(x, dy, 4, C_YELLOW);
       else                 gfx->drawCircle(x, dy, 4, C_GRAY);
     }
     UI_TextCenteredIn(lbl, 0, LCD_WIDTH, LY_LEGEND, C_CYAN, 1);
@@ -533,29 +591,17 @@ bool ScreenWeather_Tick() {
   if (rvMode()) return tickRainViewer();
   unsigned long now = millis();
 
-  // Range changed -> just re-crop (frames already downloaded).
-  if (s_needRebuild && CHMU_AnimCount() > 0) {
-    rebuildCrops();
-    s_needRebuild = false; s_curFrame = 0; s_gap = false; s_lastStep = now;
+  if (s_chmuChanged) {
+    s_chmuChanged = false;
     return true;
   }
-
-  // First load. A failing index fetch leaves s_frameCount at 0, so without the
-  // delay the whole listing was re-fetched on the very next tick - once a
-  // second, every second.
+  if (s_chmuJob.busy()) return false;
+  if (s_needRebuild && s_frameCount > 0) return queueChmu(false);
   if (s_frameCount == 0) {
-    if (s_lastFail && (now - s_lastFetch < RADAR_RETRY_MS)) return false;
-    loadAndBuild();
-    s_lastFetch = now; s_curFrame = 0; s_gap = false; s_lastStep = now;
-    return true;
+    if (s_lastFail && now - s_lastFetch < RADAR_RETRY_MS) return false;
+    return queueChmu(true);
   }
-
-  // Periodic refresh - only during the pause (last frame shown).
-  if (s_gap && (now - s_lastFetch >= 300000UL)) {
-    loadAndBuild();
-    s_lastFetch = now; s_curFrame = 0; s_gap = false; s_lastStep = now;
-    return true;
-  }
+  if (s_gap && now - s_lastFetch >= 300000UL) return queueChmu(true);
 
   // Animation step.
   if (s_gap) {
@@ -601,11 +647,10 @@ void ScreenWeather_Draw() {
   }
 
   int f = clampI(s_curFrame, 0, have - 1);
-  if (rvMode()) {
-    blitRainViewer(RainViewer_Frame(f));
-  } else {
-    s_crop565 = s_frame565[f];
-    blitCrop();
+  uint16_t* dst = static_cast<Canvas16*>(gfx)->getFramebuffer();
+  if (dst) {
+    if (rvMode()) blitRainViewer(dst, RainViewer_Frame(f));
+    else          blitCrop(dst, s_loading ? s_loadingPixels : s_frames[f].pixels);
   }
 
   // Same map data as the aircraft radar: European outlines and cities, drawn
@@ -621,8 +666,8 @@ void ScreenWeather_Draw() {
     if (rvMode()) {
       RainViewer_Window(&lat0, &lat1, &lon0, &lon1);
     } else {
-      lat1 = yToLat(s_crop.y1); lat0 = yToLat(s_crop.y2);   // y grows south
-      lon0 = xToLon(s_crop.x1); lon1 = xToLon(s_crop.x2);
+      lat1 = yToLat(s_view, s_view.crop.y1); lat0 = yToLat(s_view, s_view.crop.y2);   // y grows south
+      lon0 = xToLon(s_view, s_view.crop.x1); lon1 = xToLon(s_view, s_view.crop.x2);
     }
     float mLat = (lat1 - lat0) * 0.1f, mLon = (lon1 - lon0) * 0.1f;
     lat0 -= mLat; lat1 += mLat; lon0 -= mLon; lon1 += mLon;

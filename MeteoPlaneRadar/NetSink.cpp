@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "NetSink.h"
+#include <atomic>
 #include "Config.h"      // NET_BODY_BUDGET_MS
 #include <HTTPClient.h>
 #include <string.h>      // memcpy / memmove
@@ -12,9 +13,9 @@
 #include <Stream.h>
 
 // 0.9.2: what the network part is doing right now, for the stuck-loop report.
-static const char* s_activity = nullptr;
+static std::atomic<const char*> s_activity{nullptr};
 void Net_SetActivity(const char* what) { s_activity = what; }
-const char* Net_Activity() { return s_activity; }
+const char* Net_Activity() { return s_activity.load(); }
 
 class NetBufSink : public Stream {
 public:

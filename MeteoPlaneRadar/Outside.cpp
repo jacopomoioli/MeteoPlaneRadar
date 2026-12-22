@@ -5,6 +5,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Outside.h"
+#include "FeedJobs.h"
+#include <atomic>
 #include "TimeUtil.h"
 #include "Config.h"
 #include "Net.h"
@@ -17,7 +19,11 @@
 #include <math.h>
 
 // --- Clock ------------------------------------------------------------------
-static bool s_timeOk = false;
+static std::atomic<bool> s_timeOk{false};
+static FeedJob s_job;
+static double s_lat, s_lon;
+static float s_fetchedTemp;
+static bool s_tempFetched;
 
 bool Outside_TimeValid() { return s_timeOk; }
 
@@ -44,8 +50,7 @@ void Outside_NoteHttpDate(const char* date) {
   struct timeval tv = { .tv_sec = utc, .tv_usec = 0 };
   settimeofday(&tv, nullptr);
 
-  if (!s_timeOk) {
-    s_timeOk = true;
+  if (!s_timeOk.exchange(true)) {
     struct tm lt; localtime_r(&utc, &lt);
     Serial.printf("Time set from the Date header: %02d:%02d\n", lt.tm_hour, lt.tm_min);
   }
@@ -78,7 +83,7 @@ static bool fetchTemp() {
   char url[160];
   snprintf(url, sizeof(url),
            "%s?latitude=%.4f&longitude=%.4f&current=temperature_2m",
-           OUTSIDE_TEMP_URL, Settings_Lat(), Settings_Lon());
+           OUTSIDE_TEMP_URL, s_lat, s_lon);
 
   // Same path as every other text response: heap guard, handshake timeout,
   // chunked decoding and the body cap all live in Net_GetString().
@@ -94,8 +99,7 @@ static bool fetchTemp() {
 
   JsonVariant t = doc["current"]["temperature_2m"];
   if (t.isNull()) { Serial.println("TEMPERATURE: response is missing temperature_2m"); return false; }
-  s_tempC = t.as<float>();
-  s_tempOk = true;
+  s_fetchedTemp = t.as<float>();
   Serial.printf("Temperature: %.1f C\n", s_tempC);
   return true;
 }
@@ -112,8 +116,7 @@ static void reseedClockIfNeeded() {
   unsigned long now = millis();
   if (lastTry && now - lastTry < CLOCK_RESEED_MS) return;
   if (!lastTry && now < 20000UL) return;      // give the normal fetches a chance
-  lastTry = now;
-  Net_TouchDate(CLOCK_RESEED_URL);
+  if (s_job.submit([] { Net_TouchDate(CLOCK_RESEED_URL); }, [] {})) lastTry = now;
 }
 
 void Outside_Tick() {
@@ -123,22 +126,37 @@ void Outside_Tick() {
   // the temperature seemed not to work at all.
   if (WiFi.status() != WL_CONNECTED) return;
 
-  reseedClockIfNeeded();
+  if (s_job.busy()) return;
 
   unsigned long now = millis();
 
   // Standing down while the forecast keeps the value fresh.
-  if (s_extOk && (now - s_extAt) < OUTSIDE_EXT_FRESH_MS) return;
+  if (s_extOk && (now - s_extAt) < OUTSIDE_EXT_FRESH_MS) {
+    reseedClockIfNeeded();
+    return;
+  }
 
   if (s_everTried) {
     // Ten minutes once we have a reading, one minute while we still have none.
     unsigned long wait = s_tempOk ? OUTSIDE_TEMP_PERIOD_MS : OUTSIDE_TEMP_RETRY_MS;
-    if (now - s_lastTry < wait) return;
+    if (now - s_lastTry < wait) {
+      reseedClockIfNeeded();
+      return;
+    }
   }
-  s_everTried = true;
-  s_lastTry = now;
-  if (!fetchTemp() && !s_tempOk)
-    Serial.println("TEMPERATURE: request failed, retrying in one minute");
+  s_lat = Settings_Lat();
+  s_lon = Settings_Lon();
+  s_job.submit([] { s_tempFetched = fetchTemp(); }, [] {
+    s_everTried = true;
+    s_lastTry = millis();
+    if (s_extOk && (s_lastTry - s_extAt) < OUTSIDE_EXT_FRESH_MS) return;
+    if (s_tempFetched) {
+      s_tempC = s_fetchedTemp;
+      s_tempOk = true;
+    } else if (!s_tempOk) {
+      Serial.println("TEMPERATURE: request failed, retrying in one minute");
+    }
+  });
 }
 
 // --- Readout ----------------------------------------------------------------

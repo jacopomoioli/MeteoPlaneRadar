@@ -1,6 +1,7 @@
 #pragma once
 #include "ISSOrbit.h"
 #include <stddef.h>
+#include <stdint.h>
 
 enum ISSPort {
   HARMONY_FORWARD, HARMONY_ZENITH, HARMONY_NADIR, UNITY_NADIR,
@@ -20,6 +21,7 @@ struct ISSDock {
 };
 
 void ISSData_Tick();
+uint32_t ISSData_Revision();
 bool ISSData_Position(double utc, ISSPosition& position, bool backup);
 bool ISSData_UsingBackup();
 const char* ISSData_PositionStatus();

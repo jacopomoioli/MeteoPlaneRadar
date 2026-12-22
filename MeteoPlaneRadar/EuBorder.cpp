@@ -14,6 +14,7 @@
 #include "UI.h"
 #include "Layout.h"
 #include "Canvas16.h"   // framebuffer read-back for the label contrast
+#include <array>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -22,50 +23,63 @@
 static inline float ptLon(uint16_t v) { return EU_LON_ORIGIN + v * EU_COORD_SCALE; }
 static inline float ptLat(uint16_t v) { return EU_LAT_ORIGIN + v * EU_COORD_SCALE; }
 
+struct RingBounds {
+  uint16_t west, south, east, north;
+};
+
+// Derive the bounds from the fixed-point data at compile time. The table
+// lives in flash and stays in sync when the source vertices are regenerated.
+static constexpr auto BORDER_BOUNDS = [] {
+  std::array<RingBounds, EU_RING_COUNT> rings{};
+  for (int r = 0; r < EU_RING_COUNT; ++r) {
+    RingBounds bounds{UINT16_MAX, UINT16_MAX, 0, 0};
+    for (uint16_t i = EU_RING_OFFSETS[r]; i < EU_RING_OFFSETS[r + 1]; ++i) {
+      const uint16_t lon = EU_BORDER_PTS[i][0], lat = EU_BORDER_PTS[i][1];
+      if (lon < bounds.west) bounds.west = lon;
+      if (lon > bounds.east) bounds.east = lon;
+      if (lat < bounds.south) bounds.south = lat;
+      if (lat > bounds.north) bounds.north = lat;
+    }
+    rings[r] = bounds;
+  }
+  return rings;
+}();
+
 static void drawOutline(ProjectFn project, uint16_t color, const uint16_t (*points)[2],
                         uint16_t count, float lat0, float lat1, float lon0, float lon1) {
   float prevLon = ptLon(points[0][0]), prevLat = ptLat(points[0][1]);
-  int prevX, prevY;
-  project(prevLat, prevLon, &prevX, &prevY);
+  int prevX = 0, prevY = 0;
+  bool prevProjected = false;
   for (uint16_t i = 1; i < count; i++) {
     const float lon = ptLon(points[i][0]), lat = ptLat(points[i][1]);
-    int sx, sy;
-    project(lat, lon, &sx, &sy);
 
     // Keep segments whose bounds intersect the view, including lines whose
     // endpoints are outside opposite edges of the window.
-    if ((lon >= lon0 || prevLon >= lon0) && (lon <= lon1 || prevLon <= lon1) &&
-        (lat >= lat0 || prevLat >= lat0) && (lat <= lat1 || prevLat <= lat1)) {
+    const bool visible = (lon >= lon0 || prevLon >= lon0) && (lon <= lon1 || prevLon <= lon1) &&
+                         (lat >= lat0 || prevLat >= lat0) && (lat <= lat1 || prevLat <= lat1);
+    if (visible) {
+      if (!prevProjected) project(prevLat, prevLon, &prevX, &prevY);
+      int sx, sy;
+      project(lat, lon, &sx, &sy);
       gfx->drawLine(prevX, prevY, sx, sy, color);
+      prevX = sx; prevY = sy;
     }
 
     prevLon = lon; prevLat = lat;
-    prevX = sx; prevY = sy;
+    prevProjected = visible;
   }
 }
 
 void EuBorder_Draw(ProjectFn project, uint16_t color,
                    float lat0, float lat1, float lon0, float lon1) {
-  const int nRings = EU_RING_COUNT;
-
-  for (int r = 0; r < nRings; r++) {
+  for (int r = 0; r < EU_RING_COUNT; r++) {
     uint16_t start = EU_RING_OFFSETS[r];
     uint16_t end   = EU_RING_OFFSETS[r + 1];   // exclusive
     if (end - start < 2) continue;
 
-    // Ring-level rejection: if the ring's bounding box misses the window
-    // entirely, skip the whole country in one go. This is what keeps the
-    // draw cheap - at 25 km over Prague, nearly every ring dies right here.
-    uint16_t bxmin = 0xFFFF, bxmax = 0, bymin = 0xFFFF, bymax = 0;
-    for (uint16_t i = start; i < end; i++) {
-      uint16_t x = EU_BORDER_PTS[i][0], y = EU_BORDER_PTS[i][1];
-      if (x < bxmin) bxmin = x;
-      if (x > bxmax) bxmax = x;
-      if (y < bymin) bymin = y;
-      if (y > bymax) bymax = y;
-    }
-    if (ptLon(bxmax) < lon0 || ptLon(bxmin) > lon1) continue;
-    if (ptLat(bymax) < lat0 || ptLat(bymin) > lat1) continue;
+    const RingBounds& bounds = BORDER_BOUNDS[r];
+    if (ptLon(bounds.east) < lon0 || ptLon(bounds.west) > lon1 ||
+        ptLat(bounds.north) < lat0 || ptLat(bounds.south) > lat1) continue;
 
     drawOutline(project, color, EU_BORDER_PTS + start, end - start, lat0, lat1, lon0, lon1);
   }

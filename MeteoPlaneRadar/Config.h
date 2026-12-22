@@ -77,6 +77,7 @@
 enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define TAR1090_URL_MAX 255
 #define TAR1090_POSITION_MAX_AGE_S 30.0f
+#define PLANE_TRAIL_MAX_MIN 15
 
 // Selectable ranges in km. Keep them ascending; the count is derived.
 #define PLANE_RANGES_KM { 10.0f, 25.0f, 50.0f, 100.0f }
@@ -89,6 +90,7 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define ADSB_PERIOD_FAR_MS  15000    // beyond ADSB_MID_KM
 #define ADSB_NEAR_KM 25.0f
 #define ADSB_MID_KM  50.0f
+#define PLANE_POLL_MAX_SEC 30       // fixed interval stays below ADSB_STALE_MS
 
 // ---------------------------------------------------------------------------
 //  Weather radar (CHMU)
@@ -305,13 +307,10 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // ---------------------------------------------------------------------------
 #define WDT_TIMEOUT_S 20       // reboot after this many seconds of being stuck
 
-// 0.9.2: the longest one pass of loop() may take while it is waiting on the
-// network. Downloads feed the watchdog from inside (netPoll), which is right
-// for a slow transfer - and wrong for one that never ends: the screen stood
-// still for hours and nothing restarted. Past this, the downloads stop feeding
-// it and the watchdog restarts the board WDT_TIMEOUT_S later. Generous on
-// purpose: a bad network can stack several slow requests into one pass.
-#define WDT_LOOP_MAX_MS 180000UL
+// A feed job may contain multiple requests. If it exceeds this budget, the
+// UI task stops feeding the watchdog so a stuck worker cannot freeze the feeds
+// indefinitely. Connection, read and body timeouts handle ordinary failures.
+#define WDT_FEED_MAX_MS 180000UL
 
 // =============================================================================
 //  0.6.0 additions

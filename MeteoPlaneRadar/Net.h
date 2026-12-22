@@ -15,7 +15,7 @@
 #pragma once
 #include <Arduino.h>
 
-// GET the URL and put the whole body in `out`.
+// GET the URL and put the whole body in `out`. Call on the feed worker.
 //   tag - short name for the serial log ("PREDPOVED", "RAINVIEWER", ...)
 // Returns false on no link, not enough heap, a non-200 status or an empty body;
 // the reason is printed once, so a caller can just retry later.

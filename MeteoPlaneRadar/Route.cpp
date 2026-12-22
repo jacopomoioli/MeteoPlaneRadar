@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Route.h"
+#include "FeedJobs.h"
 #include "Config.h"
 #include "NetSink.h"
 #include "RouteGeo.h"
@@ -264,6 +265,15 @@ enum Res : uint8_t { RES_OK, RES_NONE, RES_FAIL };
 // Which source is asked first (0.9.8): the one that last worked. Kept in NVS,
 // so a device whose adsb.lol has been dead for weeks does not wait for its
 // error after every restart.
+static FeedJob s_job;
+static Entry s_result;
+static float s_jobLat, s_jobLon;
+static uint8_t s_first, s_used, s_nextSource;
+static int s_firstCode, s_secondCode;
+static bool s_askedSecond, s_deferred;
+static unsigned long s_retryAt;
+static Res s_outcome;
+
 static Res askLol(Entry* e, int* httpCode) {
   JsonDocument filter;
   filter["airport_codes"] = true;
@@ -276,7 +286,7 @@ static Res askLol(Entry* e, int* httpCode) {
 
   JsonDocument doc;
   char url[160];
-  snprintf(url, sizeof(url), "%s/%s/%.4f/%.4f", ROUTE_API_BASE, s_wantKey, s_wantLat, s_wantLon);
+  snprintf(url, sizeof(url), "%s/%s/%.4f/%.4f", ROUTE_API_BASE, e->key, s_jobLat, s_jobLon);
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code != HTTP_CODE_OK) {
@@ -303,8 +313,8 @@ static Res askLol(Entry* e, int* httpCode) {
   if (n > 2) {
     float bestD = 1e30f;
     for (int i = 0; i + 1 < n; i++) {
-      const float d = haversineKm(s_wantLat, s_wantLon, aps[i]["lat"] | 0.0f, aps[i]["lon"] | 0.0f) +
-                      haversineKm(s_wantLat, s_wantLon, aps[i + 1]["lat"] | 0.0f, aps[i + 1]["lon"] | 0.0f);
+      const float d = haversineKm(s_jobLat, s_jobLon, aps[i]["lat"] | 0.0f, aps[i]["lon"] | 0.0f) +
+                      haversineKm(s_jobLat, s_jobLon, aps[i + 1]["lat"] | 0.0f, aps[i + 1]["lon"] | 0.0f);
       if (d < bestD) { bestD = d; best = i; }
     }
   }
@@ -338,7 +348,7 @@ static Res askDb(Entry* e, int* httpCode) {
   }
   JsonDocument doc;
   char url[160];
-  snprintf(url, sizeof(url), "%s/%s", ROUTE_DB_BASE, s_wantKey);
+  snprintf(url, sizeof(url), "%s/%s", ROUTE_DB_BASE, e->key);
   const int code = getJson(url, filter, doc);
   *httpCode = code;
   if (code == 404) {                       // {"response":"unknown callsign"}
@@ -355,7 +365,7 @@ static Res askDb(Entry* e, int* httpCode) {
   const float oLat = o["latitude"] | NAN, oLon = o["longitude"] | NAN;
   const float dLat = d["latitude"] | NAN, dLon = d["longitude"] | NAN;
   if (isnan(oLat) || isnan(oLon) || isnan(dLat) || isnan(dLon)) return RES_NONE;
-  if (!RouteGeo_Plausible(s_wantLat, s_wantLon, oLat, oLon, dLat, dLon)) {
+  if (!RouteGeo_Plausible(s_jobLat, s_jobLon, oLat, oLon, dLat, dLon)) {
     Serial.printf("ROUTE %s: adsbdb - route does not match aircraft position\n", e->key);
     return RES_NONE;
   }
@@ -372,69 +382,80 @@ static Res ask(uint8_t src, Entry* e, int* code) {
 }
 static const char* srcName(uint8_t src) { return src == ROUTE_SRC_DB ? "adsbdb" : "adsb.lol"; }
 
-void Route_Tick() {
-  if (!s_pending) return;
-  if (WiFi.status() != WL_CONNECTED) return;
+static void fetchRoute() {
+  s_deferred = WiFi.status() != WL_CONNECTED || !Net_HeapOk("ROUTE");
+  if (s_deferred) return;
+  const uint8_t second = s_first == ROUTE_SRC_DB ? ROUTE_SRC_LOL : ROUTE_SRC_DB;
+  s_firstCode = s_secondCode = 0;
+  s_nextSource = s_used = s_first;
+  s_outcome = ask(s_first, &s_result, &s_firstCode);
+  s_askedSecond = s_outcome != RES_OK;
+  if (!s_askedSecond) return;
 
-  if (!Net_HeapOk("ROUTE")) return;    // zkusi se znovu pristi kolo
-
-  s_pending = false;
-  Entry* e = find(s_wantKey);
-  if (!e) return;
-  // Odsud dal uz kazda cesta zaznam zmeni (vysledek, "neni", nebo zahozeni po
-  // chybe), takze se priznak nastavuje jednou tady.
-  s_changed = true;
-
-  // 0.9.8: "sticky" failover between the two sources.
-  //  - Ask the active one.
-  //  - It FAILS (HTTP error, no connection): ask the other. If the other
-  //    answers at all, it becomes the active one and stays so until it fails.
-  //    If both fail, the other one is active next time anyway - so the two
-  //    take turns rather than the dead one being asked first for ever.
-  //  - It answers but has NO route (or one that does not fit the position):
-  //    ask the other for this one aircraft too, without switching. The other
-  //    failing then changes nothing either.
-  const uint8_t first = Settings_RouteSrc();
-  const uint8_t second = first == ROUTE_SRC_DB ? ROUTE_SRC_LOL : ROUTE_SRC_DB;
-  int c1 = 0, c2 = 0;
-  uint8_t used = first;
-  bool asked2 = false;
-  Res r = ask(first, e, &c1);
-  if (r != RES_OK) {
-    const Res r2 = ask(second, e, &c2);
-    asked2 = true;
-    if (r == RES_FAIL) {
-      Settings_SetRouteSrc(second);      // the active one is down: switch
-      Serial.printf("ROUTE: %s is unavailable, switched to %s\n", srcName(first), srcName(second));
-      r = r2;
-      used = second;
-    } else if (r2 == RES_OK) {           // active had no route, the other one has
-      r = r2;
-      used = second;
-    }
+  const Res alternate = ask(second, &s_result, &s_secondCode);
+  if (s_outcome == RES_FAIL) {
+    s_nextSource = s_used = second;
+    s_outcome = alternate;
+  } else if (alternate == RES_OK) {
+    s_used = second;
+    s_outcome = alternate;
   }
+}
 
-  // The web status: the result, which source gave it, which one is active,
-  // and what a source that failed answered.
-  char how[64];
-  int l = snprintf(how, sizeof(how), "active %s", srcName(Settings_RouteSrc()));
-  if (c1 != HTTP_CODE_OK && c1 != 404)
-    l += snprintf(how + l, sizeof(how) - l, "; %s %d", srcName(first), c1);
-  if (asked2 && c2 != HTTP_CODE_OK && c2 != 404)
-    snprintf(how + l, sizeof(how) - l, "; %s %d", srcName(second), c2);
-  if (r == RES_OK)
-    Status_Set(ST_ROUTE, "%s: %s -> %s (%s; %s)", e->key, e->info.from, e->info.to, srcName(used), how);
-  else if (r == RES_NONE)
-    Status_Set(ST_ROUTE, "%s: route unknown or position mismatch (%s)", e->key, how);
-  else
-    Status_Set(ST_ROUTE, "%s: sources unavailable (%s)", e->key, how);
-
-  if (r == RES_FAIL) {
-    // Neuspech se NEZAPAMATUJE: zaznam se z kese zahodi, at se dotaz zopakuje,
-    // az uzivatel detail otevre znovu. Panel zatim neukaze nic.
-    *e = Entry();
+static void publishRoute() {
+  if (s_deferred) {
+    if (!strcmp(s_wantKey, s_result.key)) {
+      s_pending = true;
+      s_retryAt = millis() + 1000;
+    }
     return;
   }
-  e->state = (r == RES_OK) ? ROUTE_OK : ROUTE_NONE;
-  e->stamp = millis();   // od ted bezi platnost, viz expired()
+  if (s_nextSource != s_first && Settings_RouteSrc() == s_first) {
+    Settings_SetRouteSrc(s_nextSource);
+    Serial.printf("ROUTE: %s is unavailable, switched to %s\n",
+                  srcName(s_first), srcName(s_nextSource));
+  }
+
+  Entry* entry = find(s_result.key);
+  if (!entry || entry->state != ROUTE_WAIT) return;
+  if (!strcmp(s_wantKey, s_result.key)) {
+    s_pending = false;
+    s_changed = true;
+  }
+  char how[64];
+  int len = snprintf(how, sizeof(how), "active %s", srcName(Settings_RouteSrc()));
+  if (s_firstCode != HTTP_CODE_OK && s_firstCode != 404)
+    len += snprintf(how + len, sizeof(how) - len, "; %s %d", srcName(s_first), s_firstCode);
+  if (s_askedSecond && s_secondCode != HTTP_CODE_OK && s_secondCode != 404)
+    snprintf(how + len, sizeof(how) - len, "; %s %d", srcName(s_first == ROUTE_SRC_DB ? ROUTE_SRC_LOL : ROUTE_SRC_DB), s_secondCode);
+
+  if (s_outcome == RES_FAIL) {
+    Status_Set(ST_ROUTE, "%s: sources unavailable (%s)", entry->key, how);
+    *entry = Entry();
+  } else {
+    entry->info = s_result.info;
+    entry->state = s_outcome == RES_OK ? ROUTE_OK : ROUTE_NONE;
+    entry->stamp = millis();
+    if (s_outcome == RES_OK)
+      Status_Set(ST_ROUTE, "%s: %s -> %s (%s; %s)", entry->key,
+                 entry->info.from, entry->info.to, srcName(s_used), how);
+    else
+      Status_Set(ST_ROUTE, "%s: route unknown or position mismatch (%s)", entry->key, how);
+  }
+}
+
+void Route_Tick() {
+  if (!s_pending || s_job.busy() || WiFi.status() != WL_CONNECTED) return;
+  if (s_retryAt && (long)(millis() - s_retryAt) < 0) return;
+  s_retryAt = 0;
+  Entry* entry = find(s_wantKey);
+  if (!entry) {
+    s_pending = false;
+    return;
+  }
+  s_result = *entry;
+  s_jobLat = s_wantLat;
+  s_jobLon = s_wantLon;
+  s_first = Settings_RouteSrc();
+  if (s_job.submit(fetchRoute, publishRoute)) s_pending = false;
 }

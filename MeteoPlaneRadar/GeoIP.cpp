@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "GeoIP.h"
+#include "FeedJobs.h"
 #include "Settings.h"
 #include "Net.h"
 
@@ -20,11 +21,11 @@
 // watchdog feeding and body cap as every other download.
 #define GEOIP_URL "http://ip-api.com/json/?fields=status,lat,lon,city"
 
-bool GeoIP_DetectIfNeeded() {
-  // A user-entered location wins - never overwrite it.
-  if (Settings_HasLocation()) return false;
-  if (WiFi.status() != WL_CONNECTED) return false;
+static FeedJob s_job;
+static bool s_tried, s_found;
+static double s_lat, s_lon;
 
+static bool fetchLocation() {
   String payload;
   if (!Net_GetString(GEOIP_URL, payload, "GeoIP")) return false;
 
@@ -40,8 +41,18 @@ bool GeoIP_DetectIfNeeded() {
     return false;
   }
 
-  Settings_SetLocation(lat, lon);
+  s_lat = lat;
+  s_lon = lon;
   Serial.printf("GeoIP: location from IP: %.4f, %.4f (%s)\n",
                 lat, lon, (const char*)(doc["city"] | "?"));
   return true;
+}
+
+bool GeoIP_Pending() {
+  if (s_job.busy()) return true;
+  if (s_tried || Settings_HasLocation() || WiFi.status() != WL_CONNECTED) return false;
+  s_tried = s_job.submit([] { s_found = fetchLocation(); }, [] {
+    if (s_found && !Settings_HasLocation()) Settings_SetLocation(s_lat, s_lon);
+  });
+  return s_tried;
 }

@@ -1,4 +1,5 @@
 #include "ISSData.h"
+#include "FeedJobs.h"
 #include "Net.h"
 #include "Outside.h"
 #include "SrcHealth.h"
@@ -33,30 +34,35 @@ static std::unique_ptr<ISSOrbit> s_orbit;
 static ISSPosition s_backup[BACKUP_COUNT];
 static time_t s_backupStart;
 
-static bool fetchOrbit() {
+static FeedJob s_job;
+static uint32_t s_revision;
+static const char* s_fetchError;
+static std::unique_ptr<ISSOrbit> s_candidate;
+static ISSPosition s_backupResult[BACKUP_COUNT];
+static time_t s_backupResultStart;
+static ISSDock s_dockResult[ISS_PORT_COUNT];
+static bool s_otherResult;
+
+uint32_t ISSData_Revision() { return s_revision; }
+
+static void fetchOrbit() {
   auto* body = static_cast<uint8_t*>(heap_caps_malloc(OEM_CAPACITY, MALLOC_CAP_SPIRAM));
   if (!body) {
-    s_nasaStatus = "NASA buffer unavailable";
-    return false;
+    s_fetchError = "NASA buffer unavailable";
+    return;
   }
-  std::unique_ptr<ISSOrbit> candidate;
+  s_fetchError = nullptr;
   if (Net_GetBinary(NASA_URL, body, OEM_CAPACITY, nullptr, "ISS NASA", true, 30000)) {
-    candidate.reset(new (std::nothrow) ISSOrbit);
-    if (!candidate || !candidate->load(reinterpret_cast<char*>(body), time(nullptr))) {
-      s_nasaStatus = "NASA file has no usable position";
-      candidate.reset();
+    s_candidate.reset(new (std::nothrow) ISSOrbit);
+    if (!s_candidate || !s_candidate->load(reinterpret_cast<char*>(body), time(nullptr))) {
+      s_fetchError = "NASA file has no usable position";
+      s_candidate.reset();
     }
   } else {
-    s_nasaStatus = "NASA download failed";
+    s_fetchError = "NASA download failed";
   }
   heap_caps_free(body);
-  if (!candidate) {
-    Serial.printf("ISS: %s\n", s_nasaStatus);
-    return false;
-  }
-  s_orbit.swap(candidate);
-  s_nasaStatus = "NASA trajectory";
-  return true;
+  if (!s_candidate) Serial.printf("ISS: %s\n", s_fetchError);
 }
 
 static bool backupPosition(double utc, ISSPosition& point) {
@@ -111,8 +117,8 @@ static bool fetchBackup() {
       return false;
     values[i++] = value;
   }
-  memcpy(s_backup, values, sizeof(values));
-  s_backupStart = start;
+  memcpy(s_backupResult, values, sizeof(values));
+  s_backupResultStart = start;
   return true;
 }
 
@@ -194,8 +200,8 @@ static bool parseDocks(const String& body, time_t now) {
       if (char* dedication = strstr(dock.name, " (")) *dedication = '\0';
     }
   }
-  memcpy(s_ports, latest, sizeof(latest));
-  s_otherPort = other;
+  memcpy(s_dockResult, latest, sizeof(latest));
+  s_otherResult = other;
   return true;
 }
 
@@ -204,38 +210,65 @@ static bool due(const SrcHealth& health) {
 }
 
 void ISSData_Tick() {
-  if (WiFi.status() != WL_CONNECTED || !Outside_TimeValid()) return;
+  if (s_job.busy() || WiFi.status() != WL_CONNECTED || !Outside_TimeValid()) return;
 
-  // At most one connection per loop. Docking data remains usable if the
-  // position feed fails, and vice versa.
   if (due(s_dockHealth)) {
-    String body;
-    if (!Net_GetString(DOCKING_URL, body, "ISS docks", true)) {
-      s_dockError = "Docking download failed";
-      s_dockHealth.failed(2 * MINUTE, DOCK_REFRESH);
-    } else if (!parseDocks(body, time(nullptr))) {
-      s_dockError = "Docking data unreadable";
-      s_dockHealth.failed(2 * MINUTE, DOCK_REFRESH);
-    } else {
-      s_dockHealth.result(true, DOCK_REFRESH);
-    }
+    s_job.submit([] {
+      String body;
+      if (!Net_GetString(DOCKING_URL, body, "ISS docks", true))
+        s_fetchError = "Docking download failed";
+      else
+        s_fetchError = parseDocks(body, time(nullptr)) ? nullptr : "Docking data unreadable";
+    }, [] {
+      if (s_fetchError) {
+        s_dockError = s_fetchError;
+        s_dockHealth.failed(2 * MINUTE, DOCK_REFRESH);
+      } else {
+        memcpy(s_ports, s_dockResult, sizeof(s_ports));
+        s_otherPort = s_otherResult;
+        s_dockHealth.result(true, DOCK_REFRESH);
+      }
+    });
     return;
   }
   if (due(s_nasaHealth)) {
-    if (fetchOrbit()) {
-      const double untilEndMs = (s_orbit->end() - time(nullptr) - 300) * 1000;
-      const auto wait = static_cast<unsigned long>(fmax(MINUTE, fmin(NASA_REFRESH, untilEndMs)));
-      s_nasaHealth.result(true, wait);
-    } else {
-      s_nasaHealth.failed(MINUTE, 15 * MINUTE);
-    }
+    s_job.submit(fetchOrbit, [] {
+      if (s_candidate) {
+        s_orbit = std::move(s_candidate);
+        ++s_revision;
+        s_nasaStatus = "NASA trajectory";
+        const double untilEndMs = (s_orbit->end() - time(nullptr) - 300) * 1000;
+        const auto wait = static_cast<unsigned long>(fmax(MINUTE, fmin(NASA_REFRESH, untilEndMs)));
+        s_nasaHealth.result(true, wait);
+      } else {
+        s_nasaStatus = s_fetchError;
+        s_nasaHealth.failed(MINUTE, 15 * MINUTE);
+      }
+    });
     return;
   }
+
+  if (!due(s_backupHealth)) return;
+  // With a good NASA orbit, check availability at most once per second.
+  static time_t lastBackupCheck;
+  const time_t now = time(nullptr);
+  if (now == lastBackupCheck) return;
+  lastBackupCheck = now;
   ISSPosition current;
-  if ((!s_orbit || !s_orbit->position(time(nullptr), current)) && due(s_backupHealth)) {
-    if (fetchBackup()) s_backupHealth.result(true, ISS_POSITION_REFRESH_MS);
-    else s_backupHealth.failed(MINUTE, 10 * MINUTE);
-  }
+  if (s_orbit && s_orbit->position(now, current)) return;
+  s_job.submit([] {
+    s_backupResultStart = 0;
+    fetchBackup();
+  }, [] {
+    if (s_backupResultStart) {
+      memcpy(s_backup, s_backupResult, sizeof(s_backup));
+      s_backupStart = s_backupResultStart;
+      ++s_revision;
+      s_backupHealth.result(true, ISS_POSITION_REFRESH_MS);
+    } else {
+      s_backupHealth.failed(MINUTE, 10 * MINUTE);
+    }
+  });
 }
 
 bool ISSData_UsingBackup() {

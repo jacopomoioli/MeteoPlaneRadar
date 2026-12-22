@@ -58,21 +58,30 @@ static void drawMap() {
   }
 }
 
-static void drawTrack(double now, bool backup) {
-  int lastX = -1, lastY = 0;
-  for (int seconds = -45 * 60; seconds <= 45 * 60; seconds += 30) {
+static constexpr int TRACK_HALF_SECONDS = 45 * 60;
+static constexpr int TRACK_STEP_SECONDS = 30;
+static constexpr int TRACK_POINTS = 2 * TRACK_HALF_SECONDS / TRACK_STEP_SECONDS + 1;
+struct TrackPoint { int16_t x, y; };
+static TrackPoint s_track[TRACK_POINTS];
+
+static void projectTrack(time_t utc, bool backup) {
+  for (int i = 0; i < TRACK_POINTS; ++i) {
     ISSPosition point;
-    if (!ISSData_Position(now + seconds, point, backup)) {
-      lastX = -1;
-      continue;
-    }
-    int x, y;
-    project(point.latitude, point.longitude, x, y);
-    // Break the line at the map seam rather than connecting the two edges.
-    if (lastX >= 0 && abs(x - lastX) < ISS_MAP_MAX_HALF)
-      gfx->drawLine(lastX, lastY, x, y, seconds <= 0 ? PAST_TRACK : NEXT_TRACK);
-    lastX = x;
-    lastY = y;
+    int x = -1, y = 0;
+    const auto sample = utc - TRACK_HALF_SECONDS + i * TRACK_STEP_SECONDS;
+    if (ISSData_Position(sample, point, backup))
+      project(point.latitude, point.longitude, x, y);
+    s_track[i] = {static_cast<int16_t>(x), static_cast<int16_t>(y)};
+  }
+}
+
+static void drawTrack() {
+  for (int i = 1; i < TRACK_POINTS; ++i) {
+    const auto& a = s_track[i - 1];
+    const auto& b = s_track[i];
+    // Skip unavailable samples and break at the map seam.
+    if (a.x >= 0 && b.x >= 0 && abs(b.x - a.x) < ISS_MAP_MAX_HALF)
+      gfx->drawLine(a.x, a.y, b.x, b.y, i <= TRACK_POINTS / 2 ? PAST_TRACK : NEXT_TRACK);
   }
 }
 
@@ -87,16 +96,22 @@ void ScreenISS_Draw() {
   static ISSPosition current;
   static time_t sampledUtc;
   static unsigned long sampledAt;
+  static uint32_t sampledRevision;
   static bool backup, positionValid;
   const unsigned long now = millis();
-  if (!positionValid || now - sampledAt >= ISS_POSITION_REFRESH_MS) {
-    sampledUtc = time(nullptr);
+  const time_t utc = time(nullptr);
+  const uint32_t revision = ISSData_Revision();
+  if (revision != sampledRevision ||
+      (positionValid ? now - sampledAt >= ISS_POSITION_REFRESH_MS : utc != sampledUtc)) {
+    sampledUtc = utc;
     sampledAt = now;
-    backup = ISSData_UsingBackup();
-    positionValid = ISSData_Position(sampledUtc, current, backup);
+    sampledRevision = revision;
+    backup = !ISSData_Position(utc, current, false);
+    positionValid = !backup || ISSData_Position(utc, current, true);
+    if (positionValid) projectTrack(utc, backup);
   }
   if (positionValid) {
-    drawTrack(sampledUtc, backup);
+    drawTrack();
     int x, y;
     project(current.latitude, current.longitude, x, y);
     gfx->fillCircle(x, y, MARKER_RADIUS, C_DKGRAY);

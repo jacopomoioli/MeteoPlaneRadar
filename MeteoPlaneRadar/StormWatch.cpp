@@ -5,6 +5,8 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "StormWatch.h"
+#include "RadarPng.h"
+#include "FeedJobs.h"
 #include "CHMU.h"
 #include "Settings.h"
 #include "Config.h"
@@ -12,10 +14,8 @@
 #include "Geo.h"
 
 #include <WiFi.h>
-#include <PNGdec.h>
 #include <esp_heap_caps.h>
 #include <math.h>
-#include <new>
 
 // -----------------------------------------------------------------------------
 //  The CHMU colour scale, 4 dBZ per step (scl-dbzmmh.png on opendata.chmi.cz).
@@ -68,6 +68,12 @@ static int    s_pixels = 0;
 static String s_lastName;
 static unsigned long s_nextCheck = 20000;     // let the boot settle first
 
+static FeedJob s_job;
+static double s_lat, s_lon;
+static bool s_masked;
+static String s_previousName, s_resultName;
+static const char* s_failure;
+
 bool   StormWatch_Active()    { return s_active; }
 static bool inCoverage() {
   const double la = Settings_Lat(), lo = Settings_Lon();
@@ -77,12 +83,7 @@ static bool inCoverage() {
 
 // -----------------------------------------------------------------------------
 //  Decoding
-//
-//  The PNG decoder object is ~60 kB. The weather screen's own lives in .bss;
-//  a second one there would come straight out of the internal RAM every TLS
-//  handshake needs, so this one is placed in PSRAM.
 // -----------------------------------------------------------------------------
-static PNG*      s_png = nullptr;
 static uint8_t*  s_buf = nullptr;
 static uint16_t* s_line = nullptr;
 static int       s_lineCap = 0;
@@ -114,9 +115,9 @@ static int drawCb(PNGDRAW* d) {
   // Blend against black: a semi-transparent pixel then comes out darker than
   // any colour of the scale and is ignored, which is exactly right for the
   // paler shades of the masked composite.
-  s_png->getLineAsRGB565(d, s_line, PNG_RGB565_LITTLE_ENDIAN, 0x00000000);
+  radarPng.getLineAsRGB565(d, s_line, PNG_RGB565_LITTLE_ENDIAN, 0x00000000);
   const float lat = yToLat(y);
-  const double myLat = Settings_Lat(), myLon = Settings_Lon();
+  const double myLat = s_lat, myLon = s_lon;
   for (int x = s_x0; x <= s_x1; x++) {
     if (x < 0 || x >= s_imgW || x > s_dataX1) continue;
     const int dbz = toDbz(s_line[x]);
@@ -134,30 +135,23 @@ static int drawCb(PNGDRAW* d) {
 }
 
 static bool ensureBuffers() {
-  if (!s_png) {
-    void* mem = heap_caps_malloc(sizeof(PNG), MALLOC_CAP_SPIRAM);
-    if (!mem) return false;
-    s_png = new (mem) PNG();
-  }
   if (!s_buf) s_buf = (uint8_t*)heap_caps_malloc(CHMU_MAX_PNG, MALLOC_CAP_SPIRAM);
   return s_buf != nullptr;
 }
 
 static bool analyse(uint8_t* data, size_t size) {
-  if (s_png->openRAM(data, (int)size, drawCb) != PNG_SUCCESS) return false;
-  s_imgW = s_png->getWidth();
-  s_imgH = s_png->getHeight();
-  if (s_imgW <= 0 || s_imgH <= 0) { s_png->close(); return false; }
+  if (radarPng.openRAM(data, (int)size, drawCb) != PNG_SUCCESS) return false;
+  s_imgW = radarPng.getWidth();
+  s_imgH = radarPng.getHeight();
+  if (s_imgW <= 0 || s_imgH <= 0) { radarPng.close(); return false; }
   if (s_imgW > s_lineCap) {
     if (s_line) heap_caps_free(s_line);
     s_line = (uint16_t*)heap_caps_malloc((size_t)s_imgW * 2, MALLOC_CAP_SPIRAM);
     s_lineCap = s_line ? s_imgW : 0;
-    if (!s_line) { s_png->close(); return false; }
+    if (!s_line) { radarPng.close(); return false; }
   }
 
-  s_thr   = Settings_StormDbz();
-  s_radKm = (float)Settings_StormKm();
-  const double la = Settings_Lat(), lo = Settings_Lon();
+  const double la = s_lat, lo = s_lon;
   const float dLat = s_radKm / 111.0f;
   const float dLon = s_radKm / (111.0f * cosf(la * 0.0174532925f));
   s_x0 = lonToX(lo - dLon) - 1; s_x1 = lonToX(lo + dLon) + 1;
@@ -167,57 +161,47 @@ static bool analyse(uint8_t* data, size_t size) {
 
   s_maxDbz = -1; s_nearKm = -1; s_pixels = 0;
   memset(s_cacheKey, 0xFF, sizeof(s_cacheKey));   // 0xFFFFFFFF = empty slot
-  s_png->decode(nullptr, 0);
-  s_png->close();
+  radarPng.decode(nullptr, 0);
+  radarPng.close();
   return true;
 }
 
-void StormWatch_Tick() {
-  if (!Settings_StormOnly()) { s_active = false; return; }
-  const unsigned long now = millis();
-  if ((long)(now - s_nextCheck) < 0) return;
-  if (WiFi.status() != WL_CONNECTED) { s_nextCheck = now + STORM_RETRY_MS; return; }
-
-  if (!inCoverage()) {
-    s_active = false;
-    Status_Set(ST_STORM, "outside CHMI coverage");
-    s_nextCheck = now + STORM_PERIOD_MS;
-    return;
-  }
+static void fetchStorm() {
+  s_failure = nullptr;
   if (!ensureBuffers()) {
-    Status_Set(ST_STORM, "low memory");
-    s_nextCheck = now + STORM_RETRY_MS;
+    s_failure = "low memory";
     return;
   }
 
-  const bool masked = (Settings_RadarSource() == RADAR_SRC_CHMU_MASKED);
   uint8_t* data = nullptr;
   size_t size = 0;
-  String name;
-
-  // The weather screen may already hold this very frame.
-  const int n = CHMU_AnimCount();
-  if (n > 0 && CHMU_Masked() == masked && CHMU_AnimName(n - 1) != s_lastName) {
-    data = CHMU_AnimData(n - 1);
-    size = CHMU_AnimSize(n - 1);
-    name = CHMU_AnimName(n - 1);
+  // CHMU animation downloads and storm checks share the same worker.
+  const int count = CHMU_AnimCount();
+  if (count > 0 && CHMU_Masked() == s_masked && CHMU_AnimName(count - 1) != s_previousName) {
+    data = CHMU_AnimData(count - 1);
+    size = CHMU_AnimSize(count - 1);
+    s_resultName = CHMU_AnimName(count - 1);
   }
   if (!data) {
-    if (!CHMU_FetchLatest(masked, s_buf, CHMU_MAX_PNG, &size, &name)) {
-      Status_Set(ST_STORM, "download failed");
-      s_nextCheck = millis() + STORM_RETRY_MS;
+    if (!CHMU_FetchLatest(s_masked, s_buf, CHMU_MAX_PNG, &size, &s_resultName)) {
+      s_failure = "download failed";
       return;
     }
     data = s_buf;
   }
+  if (!analyse(data, size)) s_failure = "decode failed";
+}
 
-  if (!analyse(data, size)) {
-    Status_Set(ST_STORM, "decode failed");
+static void publishStorm() {
+  if (!Settings_StormOnly() || s_thr != Settings_StormDbz() || s_radKm != Settings_StormKm() ||
+      s_lat != Settings_Lat() || s_lon != Settings_Lon()) return;
+  if (s_failure) {
+    Status_Set(ST_STORM, "%s", s_failure);
     s_nextCheck = millis() + STORM_RETRY_MS;
     return;
   }
-  s_lastName  = name;
-  const String frameTime = CHMU_TimeTextFromName(name);
+  s_lastName = s_resultName;
+  const String frameTime = CHMU_TimeTextFromName(s_resultName);
 
   const bool storm = s_pixels >= STORM_MIN_PIXELS;
   if (storm) { s_active = true; s_clear = 0; }
@@ -231,6 +215,28 @@ void StormWatch_Tick() {
                frameTime.c_str(), (int)s_maxDbz);
   }
   Serial.printf("Storm: %s, max %.0f dBZ, %d px >= %d dBZ within %u km\n",
-                s_active ? "active" : "clear", s_maxDbz, s_pixels, s_thr, (unsigned)Settings_StormKm());
+                s_active ? "active" : "clear", s_maxDbz, s_pixels, s_thr, (unsigned)s_radKm);
   s_nextCheck = millis() + STORM_PERIOD_MS;
+}
+
+void StormWatch_Tick() {
+  if (!Settings_StormOnly()) { s_active = false; return; }
+  if (s_job.busy()) return;
+  const unsigned long now = millis();
+  if ((long)(now - s_nextCheck) < 0) return;
+  if (WiFi.status() != WL_CONNECTED) { s_nextCheck = now + STORM_RETRY_MS; return; }
+  if (!inCoverage()) {
+    s_active = false;
+    Status_Set(ST_STORM, "outside CHMI coverage");
+    s_nextCheck = now + STORM_PERIOD_MS;
+    return;
+  }
+
+  s_lat = Settings_Lat();
+  s_lon = Settings_Lon();
+  s_thr = Settings_StormDbz();
+  s_radKm = Settings_StormKm();
+  s_masked = Settings_RadarSource() == RADAR_SRC_CHMU_MASKED;
+  s_previousName = s_lastName;
+  s_job.submit(fetchStorm, publishStorm);
 }

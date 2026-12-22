@@ -5,6 +5,7 @@
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 // =============================================================================
 #include "Forecast.h"
+#include "FeedJobs.h"
 #include "SrcHealth.h"
 #include "TimeZone.h"
 #include "Net.h"
@@ -15,50 +16,55 @@
 #include <WiFi.h>
 
 // --- Forecast state ---
-static FcHour s_hours[FORECAST_HOURS];
-static FcDay  s_days[FORECAST_DAYS];
-static int    s_hourN = 0, s_dayN = 0;
-static bool   s_valid = false;
+struct ForecastSnapshot {
+  FcHour hours[FORECAST_HOURS];
+  FcDay days[FORECAST_DAYS];
+  int hourN, dayN;
+  bool valid, curOk;
+  float temp, precip, wind;
+  int code;
+  time_t sunrise, sunset;
+};
+static ForecastSnapshot s_forecast{}, s_forecastResult{};
 
-static bool  s_curOk = false;
-static float s_curTemp = 0, s_curPrecip = 0, s_curWind = 0;
-static int   s_curCode = 0;
+struct AirQualitySnapshot {
+  bool valid = false;
+  int aqi = -1;
+  float pm25 = 0, pm10 = 0;
+  int pollen = -1;
+  const char* pollenWorst = "";
+};
+static AirQualitySnapshot s_air, s_airResult;
+static FeedJob s_job;
+static double s_lat, s_lon;
+static bool s_fetchOk, s_haveOffset, s_haveCurrent;
+static int s_offset;
 
-static time_t s_sunrise = 0, s_sunset = 0;
+static unsigned long s_lastTry, s_aqLastTry;
+static SrcHealth s_health;
+static bool s_everTried, s_forceNext, s_aqEverTried;
+static uint32_t s_revision;
 
-static unsigned long s_lastTry = 0;
-static SrcHealth     s_health;      // 0.9.7
-static bool          s_everTried = false;
-static bool          s_forceNext = false;
-
-// --- Air quality state ---
-static bool  s_aqOk = false;
-static int   s_aqi = -1;
-static float s_pm25 = 0, s_pm10 = 0;
-static float s_pollen = -1;
-static const char* s_pollenWorst = "";
-static unsigned long s_aqLastTry = 0;
-static bool          s_aqEverTried = false;
-
+uint32_t Forecast_Revision() { return s_revision; }
 void Forecast_Invalidate() { s_forceNext = true; }
 
-bool Forecast_Valid()        { return s_valid; }
+bool Forecast_Valid()        { return s_forecast.valid; }
 const SrcHealth& Forecast_Health() { return s_health; }
-int  Forecast_HourCount()    { return s_hourN; }
-const FcHour* Forecast_Hours() { return s_hours; }
-int  Forecast_DayCount()     { return s_dayN; }
-const FcDay*  Forecast_Days()  { return s_days; }
+int  Forecast_HourCount()    { return s_forecast.hourN; }
+const FcHour* Forecast_Hours() { return s_forecast.hours; }
+int  Forecast_DayCount()     { return s_forecast.dayN; }
+const FcDay*  Forecast_Days()  { return s_forecast.days; }
 
-bool  Forecast_CurrentValid() { return s_curOk; }
-float Forecast_CurrentTemp()  { return s_curTemp; }
-float Forecast_CurrentPrecip(){ return s_curPrecip; }
-float Forecast_CurrentWind()  { return s_curWind; }
-int   Forecast_CurrentCode()  { return s_curCode; }
+bool  Forecast_CurrentValid() { return s_forecast.curOk; }
+float Forecast_CurrentTemp()  { return s_forecast.temp; }
+float Forecast_CurrentPrecip(){ return s_forecast.precip; }
+float Forecast_CurrentWind()  { return s_forecast.wind; }
+int   Forecast_CurrentCode()  { return s_forecast.code; }
 
 bool Forecast_SunTimes(time_t* rise, time_t* set) {
-  if (!s_sunrise || !s_sunset) return false;
-  if (rise) *rise = s_sunrise;
-  if (set)  *set  = s_sunset;
+  if (!s_forecast.sunrise || !s_forecast.sunset) return false;
+  if (rise) *rise = s_forecast.sunrise;
+  if (set)  *set  = s_forecast.sunset;
   return true;
 }
 
@@ -76,12 +82,11 @@ static bool fetchForecast() {
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
     "wind_speed_10m_max,sunrise,sunset"
     "&timeformat=unixtime&timezone=auto&forecast_hours=%d&forecast_days=%d",
-    FORECAST_URL, Settings_Lat(), Settings_Lon(),
+    FORECAST_URL, s_lat, s_lon,
     FORECAST_HOURS, FORECAST_DAYS);
 
   String body;
   if (!Net_GetString(url, body, "FORECAST")) {
-    Status_Set(ST_FORECAST, "download failed");
     return false;
   }
 
@@ -118,25 +123,20 @@ static bool fetchForecast() {
   body = String();                 // free the payload before touching anything else
   if (err) { Serial.printf("FORECAST: JSON %s\n", err.c_str()); return false; }
 
-  // --- time zone ---
-  // Applied BEFORE anything below is turned into a local date, so the sanity
-  // check at the end of this function judges the new offset and not the old one.
-  {
-    JsonVariantConst off = doc["utc_offset_seconds"];
-    if (!off.isNull()) TimeZone_SetOffset(off.as<int>());
-  }
+  JsonVariantConst offset = doc["utc_offset_seconds"];
+  s_haveOffset = !offset.isNull();
+  s_offset = offset.as<int>();
+  s_haveCurrent = false;
 
   // --- current ---
   JsonObjectConst cur = doc["current"];
   if (!cur.isNull() && !cur["temperature_2m"].isNull()) {
-    s_curTemp   = cur["temperature_2m"].as<float>();
-    s_curPrecip = cur["precipitation"] | 0.0f;
-    s_curCode   = cur["weather_code"] | 0;
-    s_curWind   = cur["wind_speed_10m"] | 0.0f;
-    s_curOk = true;
-    // The status line under the screen dots shows this too - hand it over so it
-    // does not have to make the same request again.
-    Outside_NoteTemp(s_curTemp);
+    s_forecastResult.temp   = cur["temperature_2m"].as<float>();
+    s_forecastResult.precip = cur["precipitation"] | 0.0f;
+    s_forecastResult.code   = cur["weather_code"] | 0;
+    s_forecastResult.wind   = cur["wind_speed_10m"] | 0.0f;
+    s_forecastResult.curOk = true;
+    s_haveCurrent = true;
   }
 
   // --- hourly ---
@@ -145,15 +145,15 @@ static bool fetchForecast() {
   JsonArrayConst hP = doc["hourly"]["precipitation"];
   JsonArrayConst hC = doc["hourly"]["weather_code"];
   JsonArrayConst hW = doc["hourly"]["wind_speed_10m"];
-  s_hourN = 0;
+  s_forecastResult.hourN = 0;
   if (!ht.isNull()) {
-    for (size_t i = 0; i < ht.size() && s_hourN < FORECAST_HOURS; i++) {
-      s_hours[s_hourN].t      = (time_t)ht[i].as<long long>();
-      s_hours[s_hourN].temp   = hT.isNull() ? 0 : hT[i].as<float>();
-      s_hours[s_hourN].precip = hP.isNull() ? 0 : hP[i].as<float>();
-      s_hours[s_hourN].code   = hC.isNull() ? 0 : hC[i].as<int>();
-      s_hours[s_hourN].wind   = hW.isNull() ? 0 : hW[i].as<float>();
-      s_hourN++;
+    for (size_t i = 0; i < ht.size() && s_forecastResult.hourN < FORECAST_HOURS; i++) {
+      s_forecastResult.hours[s_forecastResult.hourN].t      = (time_t)ht[i].as<long long>();
+      s_forecastResult.hours[s_forecastResult.hourN].temp   = hT.isNull() ? 0 : hT[i].as<float>();
+      s_forecastResult.hours[s_forecastResult.hourN].precip = hP.isNull() ? 0 : hP[i].as<float>();
+      s_forecastResult.hours[s_forecastResult.hourN].code   = hC.isNull() ? 0 : hC[i].as<int>();
+      s_forecastResult.hours[s_forecastResult.hourN].wind   = hW.isNull() ? 0 : hW[i].as<float>();
+      s_forecastResult.hourN++;
     }
   }
 
@@ -171,24 +171,42 @@ static bool fetchForecast() {
   JsonArrayConst dW  = doc["daily"]["wind_speed_10m_max"];
   JsonArrayConst dSr = doc["daily"]["sunrise"];
   JsonArrayConst dSs = doc["daily"]["sunset"];
-  s_dayN = 0;
+  s_forecastResult.dayN = 0;
   if (!dt.isNull()) {
-    if (!dSr.isNull() && dSr.size() > 0) s_sunrise = (time_t)dSr[0].as<long long>();
-    if (!dSs.isNull() && dSs.size() > 0) s_sunset  = (time_t)dSs[0].as<long long>();
-    for (size_t i = 0; i < dt.size() && s_dayN < FORECAST_DAYS; i++) {
-      s_days[s_dayN].t      = (time_t)dt[i].as<long long>();
-      s_days[s_dayN].code   = dC.isNull()  ? 0 : dC[i].as<int>();
-      s_days[s_dayN].tmax   = dMx.isNull() ? 0 : dMx[i].as<float>();
-      s_days[s_dayN].tmin   = dMn.isNull() ? 0 : dMn[i].as<float>();
-      s_days[s_dayN].precip = dP.isNull()  ? 0 : dP[i].as<float>();
-      s_days[s_dayN].wind   = dW.isNull()  ? 0 : dW[i].as<float>();
-      s_days[s_dayN].sunrise = dSr.isNull() ? 0 : (time_t)dSr[i].as<long long>();
-      s_days[s_dayN].sunset  = dSs.isNull() ? 0 : (time_t)dSs[i].as<long long>();
-      s_dayN++;
+    if (!dSr.isNull() && dSr.size() > 0) s_forecastResult.sunrise = (time_t)dSr[0].as<long long>();
+    if (!dSs.isNull() && dSs.size() > 0) s_forecastResult.sunset  = (time_t)dSs[0].as<long long>();
+    for (size_t i = 0; i < dt.size() && s_forecastResult.dayN < FORECAST_DAYS; i++) {
+      s_forecastResult.days[s_forecastResult.dayN].t      = (time_t)dt[i].as<long long>();
+      s_forecastResult.days[s_forecastResult.dayN].code   = dC.isNull()  ? 0 : dC[i].as<int>();
+      s_forecastResult.days[s_forecastResult.dayN].tmax   = dMx.isNull() ? 0 : dMx[i].as<float>();
+      s_forecastResult.days[s_forecastResult.dayN].tmin   = dMn.isNull() ? 0 : dMn[i].as<float>();
+      s_forecastResult.days[s_forecastResult.dayN].precip = dP.isNull()  ? 0 : dP[i].as<float>();
+      s_forecastResult.days[s_forecastResult.dayN].wind   = dW.isNull()  ? 0 : dW[i].as<float>();
+      s_forecastResult.days[s_forecastResult.dayN].sunrise = dSr.isNull() ? 0 : (time_t)dSr[i].as<long long>();
+      s_forecastResult.days[s_forecastResult.dayN].sunset  = dSs.isNull() ? 0 : (time_t)dSs[i].as<long long>();
+      s_forecastResult.dayN++;
     }
   }
 
-  s_valid = (s_hourN > 0 || s_dayN > 0);
+  s_forecastResult.valid = (s_forecastResult.hourN > 0 || s_forecastResult.dayN > 0);
+
+  return true;
+}
+
+static void publishForecast() {
+  s_lastTry = millis();
+  s_everTried = true;
+  if (s_forceNext) return;
+  if (!s_fetchOk) {
+    Status_Set(ST_FORECAST, "download or parse failed");
+    s_health.result(false, FORECAST_RETRY_MS);
+    return;
+  }
+  s_forecast = s_forecastResult;
+  ++s_revision;
+  if (s_haveOffset) TimeZone_SetOffset(s_offset);
+  if (s_haveCurrent) Outside_NoteTemp(s_forecast.temp);
+  s_health.result(s_forecast.valid, s_forecast.valid ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS);
 
   // Does day zero really land on today?
   //
@@ -202,23 +220,22 @@ static bool fetchForecast() {
   // A mismatch is not fatal and nothing is thrown away: the temperatures are
   // still right, only the labels would be off by a day. It goes in the log and
   // on the status page so it cannot pass unnoticed.
-  if (s_dayN > 0 && Outside_TimeValid()) {
+  if (s_forecast.dayN > 0 && Outside_TimeValid()) {
     const time_t now = time(nullptr);
     struct tm nowLt, dayLt;
     localtime_r(&now, &nowLt);
-    localtime_r(&s_days[0].t, &dayLt);
+    localtime_r(&s_forecast.days[0].t, &dayLt);
     if (nowLt.tm_yday != dayLt.tm_yday) {
       Serial.printf("FORECAST: WARNING, first day is %d/%d, today is %d/%d\n",
                     dayLt.tm_mday, dayLt.tm_mon + 1, nowLt.tm_mday, nowLt.tm_mon + 1);
-      Status_Set(ST_FORECAST, "OK, %d h / %d d - dates do not match", s_hourN, s_dayN);
-      return s_valid;
+      Status_Set(ST_FORECAST, "OK, %d h / %d d - dates do not match", s_forecast.hourN, s_forecast.dayN);
+      return;
     }
   }
 
   Serial.printf("Forecast: %d hours, %d days, sunrise/sunset %s\n",
-                s_hourN, s_dayN, (s_sunrise && s_sunset) ? "ok" : "missing");
-  Status_Set(ST_FORECAST, "OK, %d h / %d d", s_hourN, s_dayN);
-  return s_valid;
+                s_forecast.hourN, s_forecast.dayN, (s_forecast.sunrise && s_forecast.sunset) ? "ok" : "missing");
+  Status_Set(ST_FORECAST, "OK, %d h / %d d", s_forecast.hourN, s_forecast.dayN);
 }
 
 // -----------------------------------------------------------------------------
@@ -230,7 +247,7 @@ static bool fetchAirQuality() {
     "%s?latitude=%.4f&longitude=%.4f"
     "&current=european_aqi,pm2_5,pm10,alder_pollen,birch_pollen,grass_pollen"
     "&timeformat=unixtime&timezone=UTC",
-    AIRQUALITY_URL, Settings_Lat(), Settings_Lon());
+    AIRQUALITY_URL, s_lat, s_lon);
 
   String body;
   if (!Net_GetString(url, body, "OVZDUSI")) return false;
@@ -249,15 +266,15 @@ static bool fetchAirQuality() {
   JsonObjectConst cur = doc["current"];
   if (cur.isNull()) return false;
 
-  s_aqi  = cur["european_aqi"].isNull() ? -1 : cur["european_aqi"].as<int>();
-  s_pm25 = cur["pm2_5"] | 0.0f;
-  s_pm10 = cur["pm10"]  | 0.0f;
+  s_airResult.aqi  = cur["european_aqi"].isNull() ? -1 : cur["european_aqi"].as<int>();
+  s_airResult.pm25 = cur["pm2_5"] | 0.0f;
+  s_airResult.pm10 = cur["pm10"]  | 0.0f;
 
   // Pollen is a European-only product and reads zero out of season, so "no
   // data" and "no pollen" have to stay distinguishable: a missing key means we
   // show nothing at all rather than a confident zero.
-  s_pollen = -1;
-  s_pollenWorst = "";
+  s_airResult.pollen = -1;
+  s_airResult.pollenWorst = "";
   static constexpr struct { const char* key; const char* name; } P[] = {
     { "alder_pollen", "alder" },
     { "birch_pollen", "birch" },
@@ -267,45 +284,50 @@ static bool fetchAirQuality() {
     JsonVariantConst v = cur[p.key];
     if (v.isNull()) continue;
     float f = v.as<float>();
-    if (f > s_pollen) {
-      s_pollen = f;
-      s_pollenWorst = p.name;
+    if (f > s_airResult.pollen) {
+      s_airResult.pollen = f;
+      s_airResult.pollenWorst = p.name;
     }
   }
 
-  s_aqOk = (s_aqi >= 0) || (s_pm25 > 0) || (s_pm10 > 0);
-  Serial.printf("Air quality: AQI %d, PM2.5 %.1f, pollen %.0f\n", s_aqi, s_pm25, s_pollen);
-  return s_aqOk;
+  s_airResult.valid = (s_airResult.aqi >= 0) || (s_airResult.pm25 > 0) || (s_airResult.pm10 > 0);
+  Serial.printf("Air quality: AQI %d, PM2.5 %.1f, pollen %.0f\n", s_airResult.aqi, s_airResult.pm25, s_airResult.pollen);
+  return s_airResult.valid;
 }
 
-bool  AirQuality_Valid()  { return s_aqOk; }
-int   AirQuality_Aqi()    { return s_aqi; }
-float AirQuality_Pm25()   { return s_pm25; }
-float AirQuality_PollenMax() { return s_pollen; }
-const char* AirQuality_PollenWorst() { return s_pollenWorst; }
+bool  AirQuality_Valid()  { return s_air.valid; }
+int   AirQuality_Aqi()    { return s_air.aqi; }
+float AirQuality_Pm25()   { return s_air.pm25; }
+float AirQuality_PollenMax() { return s_air.pollen; }
+const char* AirQuality_PollenWorst() { return s_air.pollenWorst; }
 
 // -----------------------------------------------------------------------------
 void Forecast_Tick() {
-  // No link: do not start the timer either. An attempt made while the WiFi was
-  // still coming up would otherwise count as "tried" and push the next one half
-  // an hour out - which is exactly why the temperature used to look broken.
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  unsigned long now = millis();
-
-  if (s_forceNext) { s_everTried = false; s_aqEverTried = false; s_forceNext = false; }
-
-  if (!s_everTried || now - s_lastTry >= (s_valid ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS)) {
-    s_everTried = true;
-    s_lastTry = now;
-    const bool ok = fetchForecast();
-    s_health.result(ok, ok ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS);
-    return;                    // one request per tick - never two back to back
+  if (s_job.busy() || WiFi.status() != WL_CONNECTED) return;
+  if (s_forceNext) {
+    s_everTried = false;
+    s_aqEverTried = false;
+    s_forceNext = false;
   }
 
-  if (!s_aqEverTried || now - s_aqLastTry >= (s_aqOk ? AQ_PERIOD_MS : AQ_RETRY_MS)) {
-    s_aqEverTried = true;
-    s_aqLastTry = now;
-    fetchAirQuality();
+  const unsigned long now = millis();
+  s_lat = Settings_Lat();
+  s_lon = Settings_Lon();
+  if (!s_everTried || now - s_lastTry >= (s_forecast.valid ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS)) {
+    s_forecastResult = s_forecast;
+    s_job.submit([] { s_fetchOk = fetchForecast(); }, publishForecast);
+    return;
+  }
+
+  if (!s_aqEverTried || now - s_aqLastTry >= (s_air.valid ? AQ_PERIOD_MS : AQ_RETRY_MS)) {
+    s_airResult = s_air;
+    s_job.submit([] { fetchAirQuality(); }, [] {
+      if (!s_forceNext) {
+        s_air = s_airResult;
+        ++s_revision;
+      }
+      s_aqEverTried = true;
+      s_aqLastTry = millis();
+    });
   }
 }

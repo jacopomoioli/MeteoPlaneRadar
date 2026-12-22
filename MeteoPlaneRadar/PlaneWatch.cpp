@@ -42,15 +42,23 @@ static float watchRadiusKm() {
   return r;
 }
 
-// The same rule the map uses for its filters (ScreenPlanes passesFilter), so
-// what is hidden there does not pop up here.
-static bool passes(const Aircraft& a) {
-  if (Settings_OnlyWithCallsign() && !a.callsign[0]) return false;
-  const uint16_t lo = Settings_AltMinFt(), hi = Settings_AltMaxFt();
-  if (lo == 0 && hi >= 60000) return true;
-  if (a.altFt <= 0) return true;
-  return a.altFt >= (float)lo && a.altFt <= (float)hi;
-}
+struct AlertFilter {
+  double lat, lon;
+  uint16_t nearKm, windowKm, width, azimuth, low, high;
+  bool window, callsign;
+
+  bool operator==(const AlertFilter& f) const {
+    return lat == f.lat && lon == f.lon && nearKm == f.nearKm && windowKm == f.windowKm &&
+           width == f.width && azimuth == f.azimuth && low == f.low && high == f.high &&
+           window == f.window && callsign == f.callsign;
+  }
+
+  bool passes(const Aircraft& a) const {
+    if (callsign && !a.callsign[0]) return false;
+    return (low == 0 && high >= 60000) || a.altFt <= 0 ||
+           (a.altFt >= low && a.altFt <= high);
+  }
+};
 
 void PlaneWatch_Tick(bool planesShowing) {
   if (!Settings_PlaneAlert()) return;
@@ -59,11 +67,11 @@ void PlaneWatch_Tick(bool planesShowing) {
   if ((long)(now - s_next) < 0) return;
   if (WiFi.status() != WL_CONNECTED) { s_next = now + PLANE_WATCH_PERIOD_MS; return; }
 
-  const float r = watchRadiusKm();
-  const bool ok = ADSB_Fetch(Settings_Lat(), Settings_Lon(), r);
-  s_next = millis() + (ok ? PLANE_WATCH_PERIOD_MS : PLANE_WATCH_PERIOD_MS * 2);
-  if (ok) Status_Set(ST_PLANEWATCH, "OK, %d within %.0f km", ADSB_Count(), r);
-  else    Status_Set(ST_PLANEWATCH, "retry in %lu s", ADSB_PauseLeftMs() / 1000UL);
+  ADSB_Request(Settings_Lat(), Settings_Lon(), watchRadiusKm(), [](bool ok) {
+    s_next = millis() + (ok ? PLANE_WATCH_PERIOD_MS : PLANE_WATCH_PERIOD_MS * 2);
+    if (ok) Status_Set(ST_PLANEWATCH, "OK, %d within %.0f km", ADSB_Count(), watchRadiusKm());
+    else    Status_Set(ST_PLANEWATCH, "retry in %lu s", ADSB_PauseLeftMs() / 1000UL);
+  });
 }
 
 bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
@@ -71,35 +79,64 @@ bool PlaneWatch_Take(char* hex, size_t hexCap, float* km, bool* inWindow) {
   // An aircraft from data a minute old is no longer where the list says - an
   // alert would point at an empty patch of sky.
   if (ADSB_DataStale()) return false;
+  const AlertFilter filter{
+    Settings_Lat(), Settings_Lon(), Settings_PlaneAlertKm(), Settings_WindowKm(),
+    Settings_WindowWidth(), Settings_WindowAz(), Settings_AltMinFt(), Settings_AltMaxFt(),
+    Settings_WindowOn(), Settings_OnlyWithCallsign()
+  };
+  static AlertFilter lastFilter{};
+  static uint32_t lastRevision;
+  static bool checked = false;
+  static unsigned long checkedAt, recheckAfter;
+  const auto now = millis();
+  const auto revision = ADSB_Revision();
+  if (checked && revision == lastRevision && filter == lastFilter &&
+      now - checkedAt < recheckAfter) return false;
+
   const Aircraft* list = ADSB_List();
   const int n = ADSB_Count();
-  const bool winOn = Settings_WindowOn();
-  const float winKm = (float)Settings_WindowKm();
-  const float winHalf = Settings_WindowWidth() * 0.5f;
-  const float winAz = (float)Settings_WindowAz();
-  const float nearKm = (float)Settings_PlaneAlertKm();
-
+  const double eastKm = 111.0 * cos(filter.lat * 0.017453292519943);
+  const float near2 = (float)filter.nearKm * filter.nearKm;
+  const float window2 = (float)filter.windowKm * filter.windowKm;
   // Skip aircraft already shown so one parked in the window does not
   // block alerts for everyone else.
-  int best = -1; bool bestIsWin = false; float bestKm = 1e9f;
+  int best = -1;
+  bool bestIsWin = false;
+  float best2 = 1e9f;
   for (int i = 0; i < n; i++) {
     const Aircraft& a = list[i];
-    if (a.onGround || !a.hex[0] || !passes(a) || seenRecently(a.hex)) continue;
-    float d, brg;
-    Geo_DistBearing(Settings_Lat(), Settings_Lon(), a.lat, a.lon, &d, &brg);
-    const bool w = winOn && d <= winKm && Geo_AngleDiff(brg, winAz) <= winHalf;
-    const bool nr = d <= nearKm;
-    if (!w && !nr) continue;
-    // A window aircraft beats any non-window one; within the same class the
-    // nearer one wins.
-    if (best < 0 || (w && !bestIsWin) || (w == bestIsWin && d < bestKm)) {
-      best = i; bestIsWin = w; bestKm = d;
+    if (a.onGround || !a.hex[0] || !filter.passes(a) || seenRecently(a.hex)) continue;
+    const float dx = (a.lon - filter.lon) * eastKm;
+    const float dy = (a.lat - filter.lat) * 111.0;
+    const float d2 = dx * dx + dy * dy;
+    bool w = false;
+    if (filter.window && d2 <= window2) {
+      const float bearing = atan2f(dx, dy) * 57.2957795f;
+      w = Geo_AngleDiff(bearing, filter.azimuth) <= filter.width * 0.5f;
+    }
+    if (!w && d2 > near2) continue;
+    if (best < 0 || (w && !bestIsWin) || (w == bestIsWin && d2 < best2)) {
+      best = i;
+      bestIsWin = w;
+      best2 = d2;
     }
   }
-  if (best < 0) return false;
+  checked = best < 0;
+  if (checked) {
+    lastFilter = filter;
+    lastRevision = revision;
+    checkedAt = now;
+    recheckAfter = ADSB_STALE_MS;
+    for (const Seen& entry : s_seen) {
+      const auto age = now - entry.at;
+      if (entry.hex[0] && age < PLANE_ALERT_FORGET_MS)
+        recheckAfter = min(recheckAfter, PLANE_ALERT_FORGET_MS - age);
+    }
+    return false;
+  }
   strncpy(hex, list[best].hex, hexCap - 1);
   hex[hexCap - 1] = '\0';
-  if (km) *km = bestKm;
+  if (km) *km = sqrtf(best2);
   if (inWindow) *inWindow = bestIsWin;
   remember(list[best].hex);
   return true;

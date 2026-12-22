@@ -327,6 +327,10 @@ td:first-child{color:var(--mut);width:50%}
              placeholder="http://192.168.1.10/tar1090/data/aircraft.json">
     </div>
     <p class="hint">Enter the full aircraft.json URL. Swipe up or down on the aircraft radar to switch sources until the device restarts.</p>
+    <div class="row"><label for="planePollSec">Radar update interval (seconds)</label>
+      <input type="number" id="planePollSec" min="0" max="30" step="1" required aria-describedby="planePollHint">
+    </div>
+    <p class="hint" id="planePollHint">0 uses the radar range (5, 10 or 15 seconds). A fixed interval applies to both sources while the radar is visible.</p>
   </div>
   <div class="card">
     <h2 data-copy="planes">Aircraft</h2>
@@ -340,6 +344,10 @@ td:first-child{color:var(--mut);width:50%}
 
   <div class="card">
     <h2 data-copy="planesView">Radar view</h2>
+    <div class="row"><label for="planeTrailMin">Aircraft trail (minutes)</label>
+      <input type="number" id="planeTrailMin" min="0" max="15" step="1" required aria-describedby="planeTrailHint">
+    </div>
+    <p class="hint" id="planeTrailHint">Set to 0 to turn trails off. Trails build from positions received by the device.</p>
     <div class="row"><label data-copy="topBearing">Window faces (top of the radar)</label>
       <select id="topBearing">
         <option value="0" data-copy="dir0">north (N)</option>
@@ -1007,6 +1015,12 @@ function wireAutoSave(){
   const el=$(id); if(!el) return;
   el.addEventListener(ev,()=>autoSave(key,get(el)));
  });
+ ["planeTrailMin","planePollSec"].forEach(id=>{
+  const field=$(id);
+  field.addEventListener("change",()=>{
+   if(field.reportValidity())autoSave(id,field.valueAsNumber);
+  });
+ });
 }
 
 async function load(){
@@ -1051,6 +1065,8 @@ async function load(){
  (CFG.altColors||[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));
  $("stormOnly").checked=!!CFG.stormOnly;$("stormDbz").value=CFG.stormDbz||20;$("stormKm").value=CFG.stormKm||50;
  $("planeSource").value=CFG.planeSource||0;$("tar1090Url").value=CFG.tar1090Url||"";
+ $("planePollSec").value=CFG.planePollSec??0;
+ $("planeTrailMin").value=CFG.planeTrailMin??0;
  $("planeAlert").checked=!!CFG.planeAlert;$("planeAlertKm").value=CFG.planeAlertKm||5;$("planeAlertSec").value=CFG.planeAlertSec||15;$("planeAlertMode").value=CFG.planeAlertMode||0;
  $("windowOn").checked=!!CFG.windowOn;
  $("windowWidth").value=CFG.windowWidth||90;$("windowKm").value=CFG.windowKm||15;

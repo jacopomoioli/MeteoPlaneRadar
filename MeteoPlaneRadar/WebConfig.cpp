@@ -14,6 +14,7 @@
 #include "Version.h"
 #include "Config.h"
 #include "Net.h"
+#include "FeedJobs.h"
 #include "Forecast.h"
 #include "NightMode.h"
 #include "UI.h"
@@ -61,9 +62,7 @@ static bool          s_pendOn = false;
 static unsigned long s_pendAt = 0;       // millis() of the last such change
 static volatile bool s_updating = false;
 
-// The page picks a downsample factor (1, 2 or 4). The buffer holds the
-// largest frame; each request writes only the bytes it needs.
-static constexpr size_t PREVIEW_MAX_BYTES = (size_t)LCD_WIDTH * LCD_HEIGHT * sizeof(uint16_t);
+// The snapshot buffer is sized to the most recently requested resolution.
 static NetworkClient s_previewClient;
 static uint16_t* s_previewFrame = nullptr;
 static size_t s_previewBytes = 0;
@@ -96,7 +95,7 @@ static bool readBody(JsonDocument& doc) {
   return deserializeJson(doc, s_srv.arg("plain")) == DeserializationError::Ok;
 }
 
-static bool validPlaneSourceConfig(JsonObjectConst cfg) {
+static bool validAircraftConfig(JsonObjectConst cfg) {
   JsonVariantConst source = cfg["planeSource"];
   if (!source.isNull() && (!source.is<uint8_t>() || source.as<uint8_t>() > PLANE_SRC_TAR1090)) {
     s_srv.send(400, "application/json", "{\"error\":\"planeSource\"}");
@@ -105,6 +104,16 @@ static bool validPlaneSourceConfig(JsonObjectConst cfg) {
   JsonVariantConst url = cfg["tar1090Url"];
   if (!url.isNull() && !Settings_ValidTar1090Url(url.as<const char*>())) {
     s_srv.send(400, "application/json", "{\"error\":\"tar1090Url\"}");
+    return false;
+  }
+  JsonVariantConst trail = cfg["planeTrailMin"];
+  if (!trail.isNull() && (!trail.is<uint8_t>() || trail.as<uint8_t>() > PLANE_TRAIL_MAX_MIN)) {
+    s_srv.send(400, "application/json", "{\"error\":\"planeTrailMin\"}");
+    return false;
+  }
+  JsonVariantConst poll = cfg["planePollSec"];
+  if (!poll.isNull() && (!poll.is<uint8_t>() || poll.as<uint8_t>() > PLANE_POLL_MAX_SEC)) {
+    s_srv.send(400, "application/json", "{\"error\":\"planePollSec\"}");
     return false;
   }
   return true;
@@ -204,6 +213,30 @@ static void handleAirlineGallery() {
   s_srv.send_P(200, "application/json", Airline_WebGallery());
 }
 
+// Average each block in RGB565 to preserve thin lines and small text.
+template<int Factor>
+static void downsamplePreview(const uint16_t* frame, uint16_t* out) {
+  constexpr int ow = LCD_WIDTH / Factor, oh = LCD_HEIGHT / Factor;
+  constexpr unsigned samples = Factor * Factor;
+  for (int oy = 0; oy < oh; ++oy) {
+    for (int ox = 0; ox < ow; ++ox) {
+      unsigned red = 0, green = 0, blue = 0;
+      for (int dy = 0; dy < Factor; ++dy) {
+        const uint16_t* row = frame + (size_t)(oy * Factor + dy) * LCD_WIDTH;
+        for (int dx = 0; dx < Factor; ++dx) {
+          const uint16_t p = row[ox * Factor + dx];
+          red += p >> 11;
+          green += (p >> 5) & 63;
+          blue += p & 31;
+        }
+      }
+      *out++ = (((red + samples / 2) / samples) << 11) |
+               (((green + samples / 2) / samples) << 5) |
+                ((blue + samples / 2) / samples);
+    }
+  }
+}
+
 static void handlePreview() {
   s_srv.sendHeader("Cache-Control", "no-store");
   const uint16_t* frame = LCD_DisplayedFrame();
@@ -215,42 +248,28 @@ static void handlePreview() {
     s_srv.send(204);
     return;
   }
-  if (!s_previewFrame) {
-    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(PREVIEW_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!s_previewFrame) {
-      s_srv.send(503, "text/plain", "Preview unavailable");
-      return;
-    }
-  }
 
-  // A new request always wins the slot: close whatever stream was still open.
-  // Its client sees a truncated body and retries, so the Save PNG button is
-  // never refused with a 503 just because the live preview was mid-stream.
+  // Stop the previous stream before changing or overwriting its buffer.
   if (s_previewClient.fd() >= 0) s_previewClient.stop();
 
-  // Capture on the drawing loop so it cannot swap buffers halfway through.
-  // Average f x f blocks to preserve thin lines and small text in the preview.
   const int f = s_srv.arg("f").toInt();
   const int factor = f == 1 || f == 2 || f == 4 ? f : 2;
-  const int ow = LCD_WIDTH / factor, oh = LCD_HEIGHT / factor;
-  uint16_t* out = s_previewFrame;
-  for (int oy = 0; oy < oh; ++oy) {
-    for (int ox = 0; ox < ow; ++ox) {
-      unsigned red = 0, green = 0, blue = 0;
-      for (int dy = 0; dy < factor; ++dy) {
-        const uint16_t* row = frame + (size_t)(oy * factor + dy) * LCD_WIDTH;
-        for (int dx = 0; dx < factor; ++dx) {
-          const uint16_t p = row[ox * factor + dx];
-          red += p >> 11;
-          green += (p >> 5) & 63;
-          blue += p & 31;
-        }
-      }
-      const unsigned n = (unsigned)factor * factor;
-      *out++ = (((red + n / 2) / n) << 11) | (((green + n / 2) / n) << 5) | (blue + n / 2) / n;
-    }
+  const size_t bytes = (size_t)(LCD_WIDTH / factor) * (LCD_HEIGHT / factor) * sizeof(uint16_t);
+  if (bytes != s_previewBytes) {
+    // The old pixels will be discarded, so release them before allocating.
+    heap_caps_free(s_previewFrame);
+    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    s_previewBytes = s_previewFrame ? bytes : 0;
   }
-  s_previewBytes = (size_t)ow * oh * sizeof(uint16_t);
+  if (!s_previewFrame) {
+    s_srv.send(503, "text/plain", "Preview unavailable");
+    return;
+  }
+
+  // Capture on the drawing loop so it cannot swap buffers halfway through.
+  if (factor == 1) memcpy(s_previewFrame, frame, bytes);
+  else if (factor == 4) downsamplePreview<4>(frame, s_previewFrame);
+  else downsamplePreview<2>(frame, s_previewFrame);
 
   // Keep the shared socket alive after WebServer releases its copy. Send the
   // snapshot a chunk at a time from the loop, using nonblocking socket writes.
@@ -304,7 +323,7 @@ static void handleGetConfig() {
 static void handlePostConfig() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!validPlaneSourceConfig(doc.as<JsonObjectConst>())) return;
+  if (!validAircraftConfig(doc.as<JsonObjectConst>())) return;
 
   // 0.8.6: the admin password is NOT changed here any more - see
   // handlePassword(). A "newPassword" or "password" key in the body is ignored.
@@ -506,34 +525,25 @@ static void handleWifi() {
   sendJson(200, res);
 }
 
-// Town name -> coordinates, so nobody has to look up their latitude by hand.
-// Proxied through the device because the page is served from the device and a
-// browser would refuse the cross-origin call.
-static void handleGeocode() {
-  String q = s_srv.arg("q");
-  if (q.length() == 0) { s_srv.send(400, "application/json", "[]"); return; }
+static FeedJob s_geocodeJob;
+static NetworkClient s_geocodeClient;
+static char s_geocodeUrl[220];
+static String s_geocodeBody, s_geocodeResponse;
+static bool s_geocodeOk;
+static size_t s_geocodeOffset;
+static unsigned long s_geocodeSentAt;
 
-  String enc;
-  for (size_t i = 0; i < q.length(); i++) {
-    char ch = q[i];
-    if (isalnum((unsigned char)ch)) enc += ch;
-    else { char b[4]; snprintf(b, sizeof(b), "%%%02X", (unsigned char)ch); enc += b; }
-  }
-
-  char url[220];
-  snprintf(url, sizeof(url), "%s?name=%s&count=8&language=en&format=json",
-           GEOCODE_URL, enc.c_str());
-
+static bool fetchGeocode() {
+  s_geocodeBody = "";
   String body;
-  if (!Net_GetString(url, body, "GEOKOD")) { s_srv.send(502, "application/json", "[]"); return; }
+  if (!Net_GetString(s_geocodeUrl, body, "GEOKOD")) return false;
 
   JsonDocument filter;
   JsonObject f = filter["results"].add<JsonObject>();
   f["name"] = true; f["latitude"] = true; f["longitude"] = true; f["country"] = true;
   JsonDocument doc;
   if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
-    s_srv.send(502, "application/json", "[]");
-    return;
+    return false;
   }
 
   JsonDocument out;
@@ -545,7 +555,68 @@ static void handleGeocode() {
     o["lat"] = r["latitude"];
     o["lon"] = r["longitude"];
   }
-  sendJson(200, out);
+  return serializeJson(out, s_geocodeBody) > 0;
+}
+
+static void publishGeocode() {
+  if (s_geocodeClient.fd() < 0) { s_geocodeBody = String(); return; }
+  const char* body = s_geocodeOk ? s_geocodeBody.c_str() : "[]";
+  char header[144];
+  snprintf(header, sizeof(header),
+           "HTTP/1.1 %s\r\nContent-Type: application/json\r\n"
+           "Content-Length: %u\r\nConnection: close\r\n\r\n",
+           s_geocodeOk ? "200 OK" : "502 Bad Gateway", (unsigned)strlen(body));
+  s_geocodeResponse = header;
+  s_geocodeResponse += body;
+  s_geocodeBody = String();
+  s_geocodeOffset = 0;
+  s_geocodeSentAt = millis();
+}
+
+static void sendGeocode() {
+  const int fd = s_geocodeClient.fd();
+  if (fd < 0 || !s_geocodeResponse.length()) return;
+  const int written = ::send(fd, s_geocodeResponse.c_str() + s_geocodeOffset,
+                             s_geocodeResponse.length() - s_geocodeOffset, MSG_DONTWAIT);
+  if (written > 0) {
+    s_geocodeOffset += written;
+    s_geocodeSentAt = millis();
+    if (s_geocodeOffset < s_geocodeResponse.length()) return;
+  } else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) &&
+             millis() - s_geocodeSentAt < 3000) {
+    return;
+  }
+  s_geocodeClient.stop();
+  s_geocodeResponse = String();
+}
+
+// Town name -> coordinates, so nobody has to look up their latitude by hand.
+// Proxied through the device because the page is served from the device and a
+// browser would refuse the cross-origin call.
+static void handleGeocode() {
+  String q = s_srv.arg("q");
+  if (q.length() == 0) { s_srv.send(400, "application/json", "[]"); return; }
+
+  if (s_geocodeJob.busy() || s_geocodeClient.fd() >= 0) {
+    s_srv.send(503, "application/json", "[]");
+    return;
+  }
+  String enc;
+  for (size_t i = 0; i < q.length(); i++) {
+    char ch = q[i];
+    if (isalnum((unsigned char)ch)) enc += ch;
+    else { char b[4]; snprintf(b, sizeof(b), "%%%02X", (unsigned char)ch); enc += b; }
+  }
+
+  snprintf(s_geocodeUrl, sizeof(s_geocodeUrl), "%s?name=%s&count=8&language=en&format=json",
+           GEOCODE_URL, enc.c_str());
+
+  if (!s_geocodeJob.submit([] { s_geocodeOk = fetchGeocode(); }, publishGeocode)) {
+    s_srv.send(503, "application/json", "[]");
+    return;
+  }
+  // Retain the socket while WebServer goes back to servicing other clients.
+  s_geocodeClient = s_srv.client();
 }
 
 static void handleExport() {
@@ -574,7 +645,7 @@ static void handleImport() {
   if (!authed(doc)) return;
   JsonObjectConst cfg = doc["config"];
   if (cfg.isNull()) { s_srv.send(400, "application/json", "{\"error\":\"config\"}"); return; }
-  if (!validPlaneSourceConfig(cfg)) return;
+  if (!validAircraftConfig(cfg)) return;
   Settings_FromJson(cfg);
   NightMode_Apply();
   s_pend.clear(); s_pendOn = false;      // the import is the newer word
@@ -637,6 +708,7 @@ static void handleNotFound() {
 // the drawing code can do about it, so the backlight goes off for the duration
 // and the browser shows the real progress bar.
 static void otaStart() {
+  FeedJobs_Pause(true);
   s_updating = true;
   gfx->fillScreen(C_BLACK);
   UI_TextCentered("Updating firmware...",
@@ -656,6 +728,7 @@ static void otaEnd(bool ok) {
                   LCD_HEIGHT / 2, ok ? C_GREEN : C_RED, 2);
   gfx->flush();
   s_updating = false;
+  if (!ok) FeedJobs_Pause(false);
 }
 
 // --- Firmware update --------------------------------------------------------
@@ -860,6 +933,7 @@ void WebConfig_Loop() {
   if (s_apMode) s_dns.processNextRequest();
   s_srv.handleClient();
   sendPreviewChunk();
+  sendGeocode();
   if (s_pendOn && millis() - s_pendAt >= RESTART_DELAY_MS) {
     Serial.println("Settings have been pending for 2 min, restarting");
     applyPending();

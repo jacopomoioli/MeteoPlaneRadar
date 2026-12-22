@@ -52,8 +52,10 @@ const char* ADSB_SourceName();
 void   ADSB_ToggleSource();
 bool   ADSB_ApplySettings();  // true when the active feed changed
 
-// Fetch aircraft within radiusKm of the location. Returns true on success.
-bool   ADSB_Fetch(double lat, double lon, float radiusKm);
+// Queue a poll. Completion runs on the UI task after publishing the snapshot.
+bool ADSB_Request(double lat, double lon, float radiusKm, void (*done)(bool));
+void ADSB_CancelRequest();
+uint32_t ADSB_Revision();
 
 // --- Overload protection (0.8.4) - see the note in Config.h ----------------
 // ms since the last successful fetch; ULONG_MAX-ish when there never was one.
@@ -65,6 +67,9 @@ unsigned long ADSB_PauseLeftMs();
 
 int    ADSB_Count();
 const Aircraft* ADSB_List();
+
+// Visit the enabled trail's samples within the configured duration, newest first.
+void ADSB_VisitTrail(const char* hex, void (*visit)(float lat, float lon, void* context), void* context);
 
 // Look up an aircraft by its ICAO hex address. Returns the current index in the
 // list, or -1 if that aircraft is not in the latest data (it left the area, or

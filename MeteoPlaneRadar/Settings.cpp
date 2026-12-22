@@ -95,6 +95,8 @@ static uint8_t  s_stDbz  = STORM_DBZ_DEFAULT;
 static uint16_t s_stKm   = STORM_KM_DEFAULT;
 static PlaneSource s_planeSource = PLANE_SRC_ADSBFI;
 static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
+static uint8_t s_planeTrailMin = 0;
+static uint8_t s_planePollSec = 0;
 static bool     s_paOn   = false;
 static uint16_t s_paKm   = PLANE_ALERT_KM_DEFAULT;
 static uint16_t s_paSec  = PLANE_ALERT_SEC_DEFAULT;
@@ -196,6 +198,10 @@ void Settings_Begin() {
     s_planeSource = prefs.getUChar("planeSrc", PLANE_SRC_ADSBFI) == PLANE_SRC_TAR1090
                     ? PLANE_SRC_TAR1090 : PLANE_SRC_ADSBFI;
     if (prefs.isKey("tar1090Url")) prefs.getString("tar1090Url", s_tar1090Url, sizeof(s_tar1090Url));
+    s_planeTrailMin = prefs.getUChar("planeTrailMin", 0);
+    if (s_planeTrailMin > PLANE_TRAIL_MAX_MIN) s_planeTrailMin = 0;
+    s_planePollSec = prefs.getUChar("planePollSec", 0);
+    if (s_planePollSec > PLANE_POLL_MAX_SEC) s_planePollSec = 0;
     s_paOn   = prefs.getBool("paOn", false);
     s_paKm   = prefs.getUShort("paKm", PLANE_ALERT_KM_DEFAULT);
     s_paSec  = prefs.getUShort("paSec", PLANE_ALERT_SEC_DEFAULT);
@@ -465,6 +471,8 @@ void     Settings_SetStormKm(uint16_t km) {
 // --- Aircraft nearby, window ------------------------------------------------
 PlaneSource Settings_DefaultPlaneSource() { return s_planeSource; }
 const char* Settings_Tar1090Url() { return s_tar1090Url; }
+uint8_t Settings_PlaneTrailMin() { return s_planeTrailMin; }
+uint8_t Settings_PlanePollSec() { return s_planePollSec; }
 
 bool Settings_ValidTar1090Url(const char* url) {
   if (!url || strlen(url) > TAR1090_URL_MAX) return false;
@@ -693,6 +701,8 @@ void Settings_ToJson(JsonObject o) {
   o["stormKm"]   = s_stKm;
   o["planeSource"]   = s_planeSource;
   o["tar1090Url"]    = s_tar1090Url;
+  o["planeTrailMin"] = s_planeTrailMin;
+  o["planePollSec"]  = s_planePollSec;
   o["planeAlert"]    = s_paOn;
   o["planeAlertKm"]  = s_paKm;
   o["planeAlertSec"] = s_paSec;
@@ -784,6 +794,22 @@ bool Settings_FromJson(JsonObjectConst in) {
   if (Settings_ValidTar1090Url(tar1090Url) && strcmp(s_tar1090Url, tar1090Url) != 0) {
     strcpy(s_tar1090Url, tar1090Url);
     putStr("tar1090Url", s_tar1090Url);
+  }
+  if (in["planeTrailMin"].is<uint8_t>()) {
+    const uint8_t minutes = in["planeTrailMin"].as<uint8_t>();
+    if (minutes <= PLANE_TRAIL_MAX_MIN && minutes != s_planeTrailMin) {
+      s_planeTrailMin = minutes;
+      putU8("planeTrailMin", minutes);
+      changed = true;
+    }
+  }
+  if (in["planePollSec"].is<uint8_t>()) {
+    const uint8_t seconds = in["planePollSec"].as<uint8_t>();
+    if (seconds <= PLANE_POLL_MAX_SEC && seconds != s_planePollSec) {
+      s_planePollSec = seconds;
+      putU8("planePollSec", seconds);
+      changed = true;
+    }
   }
   setIf("planeAlert",   [](JsonVariantConst v){ Settings_SetPlaneAlert(v.as<bool>()); });
   setIf("planeAlertKm", [](JsonVariantConst v){ Settings_SetPlaneAlertKm(v.as<uint16_t>()); });
@@ -886,6 +912,8 @@ void Settings_ClearAll() {
   s_altCol[2] = ALT_COL2_DEFAULT; s_altCol[3] = ALT_COL3_DEFAULT;
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
   s_planeSource = PLANE_SRC_ADSBFI; s_tar1090Url[0] = '\0';
+  s_planeTrailMin = 0;
+  s_planePollSec = 0;
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;
   s_winOn = false; s_winW = WINDOW_WIDTH_DEFAULT; s_winKm = WINDOW_KM_DEFAULT;
   s_altMin = 0; s_altMax = 60000; s_onlyCs = false; s_sqAlert = true; s_watch[0] = '\0';
