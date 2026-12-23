@@ -16,6 +16,7 @@
 #include "Route.h"
 #include "EuBorder.h"
 #include "UI.h"
+#include "Canvas16.h"
 #include "Layout.h"
 #include "Lang.h"
 #include "Status.h"
@@ -62,6 +63,7 @@ static unsigned long s_lastPollAt = 0;
 static bool s_pollNow = true;
 static bool  s_dataOk = false;
 static uint8_t s_drawnPlaneMap = 0;
+static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
 static uint8_t s_drawnTrailMin = 0;
 static bool s_hasDrawnTrail = false;
 static unsigned long s_trailDrawnAt = 0;
@@ -203,14 +205,32 @@ static uint16_t altColor(float altFt, bool known) {
 }
 
 static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerRadius) {
-  const int y = sy - logo.height / 2;
+  const int width = (logo.width * s_drawnAirlineLogoScale + 50) / 100;
+  const int height = (logo.height * s_drawnAirlineLogoScale + 50) / 100;
+  const int y = sy - height / 2;
   const int gap = markerRadius + 4;
   int x = sx + gap;
-  if (!Layout_Claim(x - 1, y - 1, logo.width + 2, logo.height + 2)) {
-    x = sx - gap - logo.width;
-    if (!Layout_Claim(x - 1, y - 1, logo.width + 2, logo.height + 2)) return;
+  if (!Layout_Claim(x - 1, y - 1, width + 2, height + 2)) {
+    x = sx - gap - width;
+    if (!Layout_Claim(x - 1, y - 1, width + 2, height + 2)) return;
   }
-  gfx->draw16bitRGBBitmap(x, y, logo.pixels, logo.width, logo.height);
+  auto* frame = static_cast<Canvas16*>(gfx)->getFramebuffer();
+  if (!frame) return;
+  const bool transparent = s_drawnPlaneMap & PLANE_MAP_AIRLINE_TRANSPARENT;
+  // Layout_Claim keeps the entire badge inside the drawable area.
+  for (int row = 0; row < height; ++row) {
+    auto* out = frame + (y + row) * LCD_WIDTH + x;
+    const int sourceRow = (2 * row + 1) * logo.height / (2 * height);
+    for (int col = 0; col < width; ++col) {
+      const int sourceCol = (2 * col + 1) * logo.width / (2 * width);
+      const int i = sourceRow * logo.width + sourceCol;
+      const unsigned packed = logo.alpha[i / 2];
+      const unsigned alpha = (i % 2 == 0) ? (packed >> 4) : (packed & 15);
+      if (alpha || !transparent) {
+        out[col] = UI_Blend565(transparent ? out[col] : C_WHITE, logo.pixels[i], alpha);
+      }
+    }
+  }
 }
 
 // --- Filters ----------------------------------------------------------------
@@ -339,6 +359,7 @@ static void aircraftUpdated(bool ok) {
 
 bool ScreenPlanes_Tick() {
   if (Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+      Settings_AirlineLogoScalePct() != s_drawnAirlineLogoScale ||
       Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
   if (WiFi.status() != WL_CONNECTED) {
     return (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || photoNeedsRedraw();
@@ -551,6 +572,7 @@ void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
   s_drawnPlaneMap = Settings_PlaneMapFlags();
+  s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
   s_drawnTrailMin = Settings_PlaneTrailMin();
   s_hasDrawnTrail = false;
   s_trailDrawnAt = millis();
@@ -948,6 +970,7 @@ void ScreenPlanes_Draw() {
 
     const AirlineOperator* airline = (s_drawnPlaneMap & PLANE_DETAIL_AIRLINE_NAME)
                                       ? Airline_Find(ac.callsign, ac.reg) : nullptr;
+    if (airline && !airline->name) airline = nullptr;
 
     // Callsign (heading) and, when known, the airline operating the flight.
     gfx->setTextSize(3); gfx->setTextColor(C_YELLOW);

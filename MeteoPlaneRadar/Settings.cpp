@@ -67,6 +67,12 @@ static constexpr uint8_t PLANE_MAP_AIRLINE_SETTINGS_SAVED = 1u << 7;
 static uint8_t s_planeMap = PLANE_MAP_DEFAULT;
 // Icon size on the radar, in percent of the base silhouette size.
 static uint16_t s_iconScale = PLANE_ICON_SCALE_DEFAULT;
+static uint16_t s_airlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
+static uint16_t clampAirlineLogoScale(uint16_t pct) {
+  if (pct < AIRLINE_LOGO_SCALE_MIN) return AIRLINE_LOGO_SCALE_MIN;
+  if (pct > AIRLINE_LOGO_SCALE_MAX) return AIRLINE_LOGO_SCALE_MAX;
+  return pct;
+}
 static constexpr struct { const char* key; PlaneMapFlag flag; } PLANE_MAP_TOGGLES[] = {
   {"planeLakes", PLANE_MAP_LAKES},
   {"planeAirports", PLANE_MAP_AIRPORTS},
@@ -182,9 +188,10 @@ void Settings_Begin() {
     s_plLegend = prefs.getBool("plLeg", true);
     s_route    = prefs.getBool("route", true);
     const uint8_t savedPlaneMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT);
-    s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA);
+    s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA | PLANE_MAP_AIRLINE_TRANSPARENT);
     if (!(savedPlaneMap & PLANE_MAP_AIRLINE_SETTINGS_SAVED)) s_planeMap |= AIRLINE_DISPLAY_DEFAULT;
     s_iconScale = prefs.getUShort("icSc", PLANE_ICON_SCALE_DEFAULT);
+    s_airlineLogoScale = prefs.getUShort("airLogoSc", AIRLINE_LOGO_SCALE_DEFAULT);
     s_routeSrc = prefs.getUChar("rtSrc", ROUTE_SRC_LOL) == ROUTE_SRC_DB ? ROUTE_SRC_DB : ROUTE_SRC_LOL;
     s_secStyle = prefs.getUChar("secSt", SEC_STYLE_DOTS);
     s_clockCol = prefs.getUShort("clkC", 0xFFFF);
@@ -260,6 +267,7 @@ void Settings_Begin() {
   if (s_radarSrc > RADAR_SRC_MAX) s_radarSrc = RADAR_SRC_CHMU;
   if (s_iconScale < PLANE_ICON_SCALE_MIN) s_iconScale = PLANE_ICON_SCALE_MIN;
   if (s_iconScale > PLANE_ICON_SCALE_MAX) s_iconScale = PLANE_ICON_SCALE_MAX;
+  s_airlineLogoScale = clampAirlineLogoScale(s_airlineLogoScale);
   if (s_clkFont > CLOCK_FONT_MAX) s_clkFont = CLOCK_FONT_DEFAULT;
   if (!(s_altBand[0] < s_altBand[1] && s_altBand[1] < s_altBand[2])) {
     s_altBand[0] = ALT_BAND1_M_DEFAULT; s_altBand[1] = ALT_BAND2_M_DEFAULT; s_altBand[2] = ALT_BAND3_M_DEFAULT;
@@ -546,6 +554,7 @@ void Settings_SetPlaneIconScalePct(uint16_t pct) {
 bool Settings_ShowRoute() { return s_route; }
 void Settings_SetShowRoute(bool on) { if (on != s_route) { s_route = on; putBool("route", on); } }
 uint8_t Settings_PlaneMapFlags() { return s_planeMap; }
+uint16_t Settings_AirlineLogoScalePct() { return s_airlineLogoScale; }
 
 // --- Flight route source (0.9.8) ---------------------------------------------
 uint8_t Settings_RouteSrc() { return s_routeSrc; }
@@ -682,6 +691,8 @@ void Settings_ToJson(JsonObject o) {
     o[layer.key] = (s_planeMap & layer.flag) != 0;
   }
   o["planeIconScale"] = s_iconScale;
+  o["planeAirlineLogoScale"] = s_airlineLogoScale;
+  o["planeAirlineLogoBackground"] = (s_planeMap & PLANE_MAP_AIRLINE_TRANSPARENT) ? "transparent" : "white";
   o["airportCodeFormat"] = (s_planeMap & PLANE_MAP_IATA) ? "iata" : "icao";
   o["autoRotate"] = s_autoRot;   // seconds
   o["dotsHide"]   = s_dotsHide;  // seconds, 0 = always shown
@@ -758,6 +769,15 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("planeLegend",   [](JsonVariantConst v){ Settings_SetPlaneLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
   setIf("planeIconScale",[](JsonVariantConst v){ Settings_SetPlaneIconScalePct(v.as<uint16_t>()); });
+  const JsonVariantConst logoScale = in["planeAirlineLogoScale"];
+  if (logoScale.is<uint16_t>()) {
+    const uint16_t pct = clampAirlineLogoScale(logoScale.as<uint16_t>());
+    if (pct != s_airlineLogoScale) {
+      s_airlineLogoScale = pct;
+      putU16("airLogoSc", pct);
+      changed = true;
+    }
+  }
   uint8_t planeMap = s_planeMap;
   for (const auto& layer : PLANE_MAP_TOGGLES) {
     JsonVariantConst enabled = in[layer.key];
@@ -768,6 +788,9 @@ bool Settings_FromJson(JsonObjectConst in) {
   const char* airportCodeFormat = in["airportCodeFormat"] | "";
   if (!strcmp(airportCodeFormat, "iata")) planeMap |= PLANE_MAP_IATA;
   else if (!strcmp(airportCodeFormat, "icao")) planeMap &= ~PLANE_MAP_IATA;
+  const char* logoBackground = in["planeAirlineLogoBackground"] | "";
+  if (!strcmp(logoBackground, "transparent")) planeMap |= PLANE_MAP_AIRLINE_TRANSPARENT;
+  else if (!strcmp(logoBackground, "white")) planeMap &= ~PLANE_MAP_AIRLINE_TRANSPARENT;
   if (planeMap != s_planeMap) {
     s_planeMap = planeMap;
     putU8("planeMap", s_planeMap | PLANE_MAP_AIRLINE_SETTINGS_SAVED);
@@ -904,6 +927,7 @@ void Settings_ClearAll() {
   s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_plLegend = true; s_route = true;
   s_planeMap = PLANE_MAP_DEFAULT;
   s_iconScale = PLANE_ICON_SCALE_DEFAULT;
+  s_airlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
   s_routeSrc = ROUTE_SRC_LOL;
   s_secStyle = SEC_STYLE_DOTS; s_clockCol = 0xFFFF; s_secCol = 0x05FF;
   s_clkFont = CLOCK_FONT_DEFAULT;

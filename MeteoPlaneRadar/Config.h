@@ -589,6 +589,11 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define PLANE_ICON_SCALE_MIN      50
 #define PLANE_ICON_SCALE_MAX     200
 
+// Airline badges start at their native 16x16 size.
+#define AIRLINE_LOGO_SCALE_DEFAULT 100
+#define AIRLINE_LOGO_SCALE_MIN      50
+#define AIRLINE_LOGO_SCALE_MAX     200
+
 // ---------------------------------------------------------------------------
 //  WiFi - up to three remembered networks
 // ---------------------------------------------------------------------------

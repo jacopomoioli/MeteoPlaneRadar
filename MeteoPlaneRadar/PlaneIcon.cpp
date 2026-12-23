@@ -173,16 +173,6 @@ const uint8_t* PlaneIcon_Legend(size_t& length) {
   return PLANE_ICON_LEGEND;
 }
 
-static inline uint16_t blend565(uint16_t bg, uint16_t fg, unsigned alpha) {
-  if (alpha == 0) return bg;
-  if (alpha == 15) return fg;
-  const unsigned back = 15 - alpha;
-  const unsigned r = ((bg >> 11) * back + (fg >> 11) * alpha + 7) / 15;
-  const unsigned g = (((bg >> 5) & 63) * back + ((fg >> 5) & 63) * alpha + 7) / 15;
-  const unsigned b = ((bg & 31) * back + (fg & 31) * alpha + 7) / 15;
-  return (r << 11) | (g << 5) | b;
-}
-
 static inline unsigned interpolate(unsigned a, unsigned b, unsigned c, unsigned d,
                                    unsigned fx, unsigned fy) {
   const unsigned top = a * (16 - fx) + b * fx;
@@ -232,7 +222,7 @@ void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, u
         out[sx] = col;
       } else {
         const unsigned outline = interpolate(a >> 4, b >> 4, c >> 4, d >> 4, fx, fy);
-        if (outline) out[sx] = blend565(blend565(out[sx], C_BLACK, outline), col, fill);
+        if (outline) out[sx] = UI_Blend565(UI_Blend565(out[sx], C_BLACK, outline), col, fill);
       }
     }
   }

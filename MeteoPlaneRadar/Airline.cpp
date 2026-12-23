@@ -56,7 +56,3 @@ const AirlineOperator* Airline_Find(const char* callsign, const char* registrati
 const AirlineLogo* Airline_Logo(const AirlineOperator& airline) {
   return airline.logoIndex ? &AIRLINE_LOGOS[airline.logoIndex - 1] : nullptr;
 }
-
-const char* Airline_WebGallery() {
-  return AIRLINE_WEB_GALLERY;
-}

@@ -21,6 +21,17 @@
 #define C_CYAN   0x05FF
 #define C_ORANGE 0xFC00   // altitude band 2-6 km
 
+// Blend an RGB565 pixel using a four-bit opacity.
+static inline uint16_t UI_Blend565(uint16_t bg, uint16_t fg, unsigned alpha) {
+  if (alpha == 0) return bg;
+  if (alpha == 15) return fg;
+  const unsigned back = 15 - alpha;
+  const unsigned r = ((bg >> 11) * back + (fg >> 11) * alpha + 7) / 15;
+  const unsigned g = (((bg >> 5) & 63) * back + ((fg >> 5) & 63) * alpha + 7) / 15;
+  const unsigned b = ((bg & 31) * back + (fg & 31) * alpha + 7) / 15;
+  return (r << 11) | (g << 5) | b;
+}
+
 // Global display (defined in the .ino).
 extern Arduino_GFX* gfx;
 

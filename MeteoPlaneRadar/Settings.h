@@ -175,8 +175,10 @@ enum PlaneMapFlag : uint8_t {
   PLANE_MAP_IATA = 1u << 3,
   PLANE_MAP_AIRLINE_LOGOS = 1u << 4,
   PLANE_DETAIL_AIRLINE_NAME = 1u << 5,
+  PLANE_MAP_AIRLINE_TRANSPARENT = 1u << 6,
 };
 uint8_t Settings_PlaneMapFlags();
+uint16_t Settings_AirlineLogoScalePct();
 
 // Size of the aircraft icons on the radar, as a percentage of the base
 // silhouette size (PLANE_ICON_SCALE_MIN .. PLANE_ICON_SCALE_MAX, 100 = as
