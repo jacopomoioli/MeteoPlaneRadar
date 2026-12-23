@@ -112,15 +112,15 @@ static void field(const char* s, int x, int y, uint8_t size, uint16_t col) {
 
 // A number with its unit beside it. The pair claims its space together, so a
 // unit can never be drawn without the number it belongs to.
-static void valueWithUnit(const char* val, const char* unit,
+static bool valueWithUnit(const char* val, const char* unit,
                           int x, int y, uint16_t col) {
-  if (!val || !*val) return;
+  if (!val || !*val) return false;
   const int vw  = Layout_TextW(val, 2);
   const int uw  = (unit && *unit) ? Layout_TextW(unit, 1) : 0;
   const int gap = uw ? 3 : 0;
   const int tot = vw + gap + uw;
 
-  if (!Layout_Claim(x - 2, y - 2, tot + 4, LY_CHAR_H(2) + 4)) return;
+  if (!Layout_Claim(x - 2, y - 2, tot + 4, LY_CHAR_H(2) + 4)) return false;
 
   gfx->setTextSize(2);
   gfx->setTextColor(col);
@@ -133,6 +133,7 @@ static void valueWithUnit(const char* val, const char* unit,
     gfx->setCursor(x + vw + gap, y + 8);   // sits on the baseline of the digits
     gfx->print(unit);
   }
+  return true;
 }
 
 // The row label. One string, one size: the labels are now self-explanatory
@@ -144,7 +145,7 @@ static void rowLabel(const char* s, int y, uint16_t col) {
 
 // Shared tail of both row kinds: icon, temperature, rain, wind.
 static void drawValues(int y, int code, const char* temp, uint16_t tempCol,
-                       float precip, float wind, int iconR) {
+                       float precip, float wind, int windDir, int iconR) {
   char buf[16];
 
   if (Layout_Claim(COL_ICON - iconR, y - iconR + 8, 2 * iconR, 2 * iconR))
@@ -161,7 +162,10 @@ static void drawValues(int y, int code, const char* temp, uint16_t tempCol,
 
   if (wind >= WIND_SHOW_KMH) {
     snprintf(buf, sizeof(buf), "%d", (int)lroundf(wind));
-    valueWithUnit(buf, "km/h", COL_WIND, y, C_GRAY);
+    char unit[9];
+    Forecast_FormatWindUnit(unit, sizeof(unit), windDir);
+    if (!valueWithUnit(buf, unit, COL_WIND, y, C_GRAY) && windDir >= 0)
+      valueWithUnit(buf, "km/h", COL_WIND, y, C_GRAY);
   }
 }
 
@@ -174,17 +178,19 @@ static void drawNowRow(int y) {
   if (Forecast_HourCount() < 1 && !Forecast_CurrentValid()) return;
 
   float temp, precip, wind;
-  int   code;
+  int   code, windDir;
 
   if (Forecast_CurrentValid()) {
     temp   = Forecast_CurrentTemp();
     precip = Forecast_CurrentPrecip();
     wind   = Forecast_CurrentWind();
+    windDir = Forecast_CurrentWindDir();
     code   = Forecast_CurrentCode();
   } else {
     temp   = hrs[0].temp;
     precip = hrs[0].precip;
     wind   = hrs[0].wind;
+    windDir = hrs[0].windDir;
     code   = hrs[0].code;
   }
 
@@ -192,7 +198,7 @@ static void drawNowRow(int y) {
 
   char tbuf[12];
   snprintf(tbuf, sizeof(tbuf), "%d %s", (int)lroundf(temp), OUTSIDE_DEG_TEXT);
-  drawValues(y + 7, code, tbuf, WxIcon_Color(code), precip, wind, 11);
+  drawValues(y + 7, code, tbuf, WxIcon_Color(code), precip, wind, windDir, 11);
 }
 
 // --- Window rows ------------------------------------------------------------
@@ -214,11 +220,14 @@ static void drawWindowRow(int i0, int y) {
   if (i1 >= n) return;
 
   float sumT = 0, sumP = 0, maxW = 0;
-  int   code = 0;
+  int   code = 0, windDir = -1;
   for (int i = i0; i <= i1; i++) {
     sumT += hrs[i].temp;
     sumP += hrs[i].precip;
-    if (hrs[i].wind > maxW) maxW = hrs[i].wind;
+    if (hrs[i].wind > maxW) {
+      maxW = hrs[i].wind;
+      windDir = hrs[i].windDir;
+    }
     if (hrs[i].code > code) code = hrs[i].code;
   }
   const float temp = sumT / (float)FORECAST_WIN_H;
@@ -240,7 +249,7 @@ static void drawWindowRow(int i0, int y) {
   rowLabel(lbl, y + 7, C_GRAY);
 
   snprintf(tbuf, sizeof(tbuf), "%d %s", (int)lroundf(temp), OUTSIDE_DEG_TEXT);
-  drawValues(y + 7, code, tbuf, WxIcon_Color(code), sumP, maxW, 11);
+  drawValues(y + 7, code, tbuf, WxIcon_Color(code), sumP, maxW, windDir, 11);
 }
 
 // --- Daily rows -------------------------------------------------------------
@@ -263,7 +272,7 @@ static void drawDayRow(const FcDay& d, int index, int y) {
   // suffix would run into the precipitation column, and the hourly rows above
   // already label what this column is.
   snprintf(buf, sizeof(buf), "%d/%d", (int)lroundf(d.tmax), (int)lroundf(d.tmin));
-  drawValues(y + 9, d.code, buf, WxIcon_Color(d.code), d.precip, d.wind, 13);
+  drawValues(y + 9, d.code, buf, WxIcon_Color(d.code), d.precip, d.wind, -1, 13);
 }
 
 // --- Air quality ------------------------------------------------------------

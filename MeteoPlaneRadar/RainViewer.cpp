@@ -66,6 +66,7 @@ static int  s_tilePos  = 0;
 static int  s_tileTry  = 0;   // attempts spent on the current tile
 static unsigned long s_retryAt = 0;   // do not try again before this
 static bool s_failed = false;
+static int  s_frameHits = 0;  // Successful tiles in the frame being built.
 static int  s_missed = 0;     // tiles given up on, reported on the status page
 
 // Tile grid for the current view.
@@ -373,36 +374,24 @@ void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames) {
   s_lat = lat; s_lon = lon; s_reqRadius = radiusKm;
   computeGrid();
 
-  int want = wantFrames;
-  if (want > RV_ANIM_MAX) want = RV_ANIM_MAX;
-  if (!ensureBuffers(want)) {
-    Serial.println("RAINVIEWER: not enough PSRAM for frames");
-    s_state = RV_DONE;
-    s_failed = true;
-    return;
-  }
-  // The worker clears each frame before starting its first tile.
-  for (int i = 0; i < want; i++) {
-    s_fr[i].ready = false;
-  }
-  s_wantedFrames = s_frameN = want;
-  s_readyN = 0;
-  s_missed = 0;
-  s_retryAt = 0;
-  s_failed = false;
-  s_state = RV_NEED_INDEX;
+  s_wantedFrames = max(1, min(wantFrames, RV_ANIM_MAX));
+  s_frameN = s_readyN = 0;
+  s_state = RV_DONE;
+  RainViewer_Refresh();
 }
 
 void RainViewer_Refresh() {
   if (s_state == RV_IDLE || s_job.busy()) return;
   s_completed = false;
-  for (int i = 0; i < s_frameN; i++) {
-    s_fr[i].ready = false;
+  // Keep the last animation visible if requesting the new index fails.
+  // Allocation can be retried after a transient low-memory startup.
+  if (!ensureBuffers(s_wantedFrames)) {
+    Serial.println("RAINVIEWER: not enough memory for frames");
+    s_failed = true;
+    s_state = RV_DONE;
+    return;
   }
-  s_readyN = 0;
-  s_buildPos = 0;
-  s_tilePos = 0;
-  s_tileTry = 0;
+  s_frameHits = 0;
   s_retryAt = 0;
   s_missed = 0;
   s_failed = false;
@@ -462,7 +451,8 @@ bool RainViewer_Step() {
         s_retryAt = millis() + RV_TILE_RETRY_MS;
         return false;
       }
-      if (!ok) {
+      if (ok) s_frameHits++;
+      else {
         Serial.printf("RAINVIEWER: tile %d of frame %d failed after %d attempts\n",
                       s_tilePos, f, RV_TILE_RETRY + 1);
         s_missed++;
@@ -471,6 +461,13 @@ bool RainViewer_Step() {
       s_tilePos++;
 
       if (s_tilePos >= tiles) {
+        if (s_frameHits == 0) {
+          // A blank result from a failed fetch is not a dry radar frame.
+          s_failed = true;
+          s_state = RV_DONE;
+          return true;
+        }
+        s_frameHits = 0;
         s_fr[f].ready = true;
         s_tilePos = 0;
         s_tileTry = 0;

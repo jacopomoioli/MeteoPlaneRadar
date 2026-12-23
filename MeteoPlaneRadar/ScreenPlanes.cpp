@@ -22,6 +22,7 @@
 #include "Status.h"
 #include "Display_ST7701.h"
 #include "PlaneIcon.h"
+#include "AircraftTypes.h"
 #include "PlanePhoto.h"
 #include "Geo.h"
 
@@ -63,6 +64,7 @@ static unsigned long s_lastPollAt = 0;
 static bool s_pollNow = true;
 static bool  s_dataOk = false;
 static uint8_t s_drawnPlaneMap = 0;
+static bool s_drawnMilitary = false;
 static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
 static uint8_t s_drawnTrailMin = 0;
 static bool s_hasDrawnTrail = false;
@@ -359,6 +361,7 @@ static void aircraftUpdated(bool ok) {
 
 bool ScreenPlanes_Tick() {
   if (Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+      Settings_PlaneMilitary() != s_drawnMilitary ||
       Settings_AirlineLogoScalePct() != s_drawnAirlineLogoScale ||
       Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
   if (WiFi.status() != WL_CONNECTED) {
@@ -572,6 +575,7 @@ void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
   s_drawnPlaneMap = Settings_PlaneMapFlags();
+  s_drawnMilitary = Settings_PlaneMilitary();
   s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
   s_drawnTrailMin = Settings_PlaneTrailMin();
   s_hasDrawnTrail = false;
@@ -742,8 +746,9 @@ void ScreenPlanes_Draw() {
     }
     // An emergency gets a red ring, a watched aircraft a green one. Both are
     // drawn wider than the selection ring so they read at a glance.
-    if (em || watched) {
-      const uint16_t color = em ? C_RED : C_GREEN;
+    const bool militaryMark = s_drawnMilitary && list[i].military && !em && !watched && !alertMark;
+    if (em || watched || militaryMark) {
+      const uint16_t color = em ? C_RED : watched ? C_GREEN : C_ORANGE;
       gfx->drawCircle(sx, sy, priorityRadius - 1, color);
       gfx->drawCircle(sx, sy, priorityRadius, color);
     }
@@ -756,7 +761,7 @@ void ScreenPlanes_Draw() {
     // Stale data is drawn grey: the positions are where the aircraft WERE.
     PlaneIcon_Draw(sx, sy, screenTrack, list[i].hasTrack, list[i].icon,
                    stale ? C_GRAY : altColor(list[i].altFt, altKnown), iconScale);
-    const int markerRadius = alertMark ? alertRadius : (em || watched) ? priorityRadius
+    const int markerRadius = alertMark ? alertRadius : (em || watched || militaryMark) ? priorityRadius
                                              : (i == selIdx) ? selectionRadius : iconRadius;
     // Label under the icon: the callsign, or the ICAO address when the aircraft
     // broadcasts none. The fallback lives HERE and nowhere else - Aircraft::
@@ -802,7 +807,7 @@ void ScreenPlanes_Draw() {
   if (s_drawnPlaneMap & PLANE_MAP_AIRPORTS) {
     const uint8_t airportTier = range <= 25.0f ? 3 : 2;
     EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier,
-                          (s_drawnPlaneMap & PLANE_MAP_IATA) != 0, lat0, lat1, lon0, lon1);
+                          (s_drawnPlaneMap & PLANE_MAP_IATA) != 0, range <= 25.0f, lat0, lat1, lon0, lon1);
   }
   if (s_drawnPlaneMap & PLANE_MAP_CITY_NAMES) {
     const uint8_t cityTier = range <= 50.0f ? 3 : 2;
@@ -1082,9 +1087,7 @@ void ScreenPlanes_Draw() {
     // "Frankfurt am Main"). Anything that still would not fit is cut and ends
     // with a full stop rather than running over the border.
     const int avail = pw - 36;
-    if (!showRoute) {
-      // nothing - the line stays empty
-    } else if (Route_GetState() == ROUTE_WAIT) {
+    if (showRoute && Route_GetState() == ROUTE_WAIT) {
       gfx->setTextSize(2); gfx->setTextColor(C_GRAY);
       gfx->setCursor(px + 18, ty); gfx->print(T(S_ROUTE_WAIT));
     } else if (rt && (rt->from[0] || rt->to[0])) {
@@ -1102,6 +1105,14 @@ void ScreenPlanes_Draw() {
 
       gfx->setTextSize(size); gfx->setTextColor(C_WHITE);
       gfx->setCursor(px + 18, ty); gfx->print(route);
+    } else if (const char* description = AircraftType_Name(typ)) {
+      const uint8_t size = Layout_TextW(description, 2) <= avail ? 2 : 1;
+      gfx->setTextSize(size); gfx->setTextColor(C_WHITE);
+      gfx->setCursor(px + 18, ty); gfx->print(description);
+    }
+    if (s_drawnMilitary && ac.military) {
+      gfx->setTextSize(1); gfx->setTextColor(C_ORANGE);
+      gfx->setCursor(px + 18, py + ph - 30); gfx->print("Military");
     }
     gfx->setTextSize(2); gfx->setTextColor(C_WHITE);
 

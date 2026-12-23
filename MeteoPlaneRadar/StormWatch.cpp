@@ -65,13 +65,11 @@ static int    s_clear  = 0;
 static float  s_maxDbz = -1;
 static float  s_nearKm = -1;
 static int    s_pixels = 0;
-static String s_lastName;
 static unsigned long s_nextCheck = 20000;     // let the boot settle first
 
 static FeedJob s_job;
 static double s_lat, s_lon;
-static bool s_masked;
-static String s_previousName, s_resultName;
+static String s_resultName;
 static const char* s_failure;
 
 bool   StormWatch_Active()    { return s_active; }
@@ -172,24 +170,12 @@ static void fetchStorm() {
     s_failure = "low memory";
     return;
   }
-
-  uint8_t* data = nullptr;
   size_t size = 0;
-  // CHMU animation downloads and storm checks share the same worker.
-  const int count = CHMU_AnimCount();
-  if (count > 0 && CHMU_Masked() == s_masked && CHMU_AnimName(count - 1) != s_previousName) {
-    data = CHMU_AnimData(count - 1);
-    size = CHMU_AnimSize(count - 1);
-    s_resultName = CHMU_AnimName(count - 1);
+  if (!CHMU_FetchLatest(s_buf, CHMU_MAX_PNG, &size, &s_resultName)) {
+    s_failure = "download failed";
+    return;
   }
-  if (!data) {
-    if (!CHMU_FetchLatest(s_masked, s_buf, CHMU_MAX_PNG, &size, &s_resultName)) {
-      s_failure = "download failed";
-      return;
-    }
-    data = s_buf;
-  }
-  if (!analyse(data, size)) s_failure = "decode failed";
+  if (!analyse(s_buf, size)) s_failure = "decode failed";
 }
 
 static void publishStorm() {
@@ -200,7 +186,6 @@ static void publishStorm() {
     s_nextCheck = millis() + STORM_RETRY_MS;
     return;
   }
-  s_lastName = s_resultName;
   const String frameTime = CHMU_TimeTextFromName(s_resultName);
 
   const bool storm = s_pixels >= STORM_MIN_PIXELS;
@@ -236,7 +221,5 @@ void StormWatch_Tick() {
   s_lon = Settings_Lon();
   s_thr = Settings_StormDbz();
   s_radKm = Settings_StormKm();
-  s_masked = Settings_RadarSource() == RADAR_SRC_CHMU_MASKED;
-  s_previousName = s_lastName;
   s_job.submit(fetchStorm, publishStorm);
 }

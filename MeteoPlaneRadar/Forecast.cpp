@@ -23,6 +23,7 @@ struct ForecastSnapshot {
   bool valid, curOk;
   float temp, precip, wind;
   int code;
+  int16_t windDir;
   time_t sunrise, sunset;
 };
 static ForecastSnapshot s_forecast{}, s_forecastResult{};
@@ -59,6 +60,13 @@ bool  Forecast_CurrentValid() { return s_forecast.curOk; }
 float Forecast_CurrentTemp()  { return s_forecast.temp; }
 float Forecast_CurrentPrecip(){ return s_forecast.precip; }
 float Forecast_CurrentWind()  { return s_forecast.wind; }
+int Forecast_CurrentWindDir() { return s_forecast.windDir; }
+
+void Forecast_FormatWindUnit(char* out, size_t cap, int direction) {
+  static const char* const points[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+  if (direction < 0 || direction > 360) snprintf(out, cap, "km/h");
+  else snprintf(out, cap, "km/h %s", points[((direction + 22) / 45) % 8]);
+}
 int   Forecast_CurrentCode()  { return s_forecast.code; }
 
 bool Forecast_SunTimes(time_t* rise, time_t* set) {
@@ -71,14 +79,19 @@ bool Forecast_SunTimes(time_t* rise, time_t* set) {
 // -----------------------------------------------------------------------------
 //  Forecast
 // -----------------------------------------------------------------------------
+static int16_t windDirection(JsonVariantConst value) {
+  const float degrees = value | -1.0f;
+  return degrees >= 0.0f && degrees <= 360.0f ? lroundf(degrees) : -1;
+}
+
 static bool fetchForecast() {
-  char url[420];
+  char url[512];
   // forecast_hours starts at the CURRENT hour, so hourly[0] is always "now" and
   // no searching through a day-aligned array is needed.
   snprintf(url, sizeof(url),
     "%s?latitude=%.4f&longitude=%.4f"
-    "&current=temperature_2m,precipitation,weather_code,wind_speed_10m"
-    "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m"
+    "&current=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m"
+    "&hourly=temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
     "wind_speed_10m_max,sunrise,sunset"
     "&timeformat=unixtime&timezone=auto&forecast_hours=%d&forecast_days=%d",
@@ -108,9 +121,10 @@ static bool fetchForecast() {
   filter["current"]["precipitation"]  = true;
   filter["current"]["weather_code"]   = true;
   filter["current"]["wind_speed_10m"] = true;
+  filter["current"]["wind_direction_10m"] = true;
   JsonObject fh = filter["hourly"].to<JsonObject>();
   fh["time"] = true; fh["temperature_2m"] = true; fh["precipitation"] = true;
-  fh["weather_code"] = true; fh["wind_speed_10m"] = true;
+  fh["weather_code"] = true; fh["wind_speed_10m"] = true; fh["wind_direction_10m"] = true;
   JsonObject fd = filter["daily"].to<JsonObject>();
   fd["time"] = true; fd["weather_code"] = true;
   fd["temperature_2m_max"] = true; fd["temperature_2m_min"] = true;
@@ -135,6 +149,7 @@ static bool fetchForecast() {
     s_forecastResult.precip = cur["precipitation"] | 0.0f;
     s_forecastResult.code   = cur["weather_code"] | 0;
     s_forecastResult.wind   = cur["wind_speed_10m"] | 0.0f;
+    s_forecastResult.windDir = windDirection(cur["wind_direction_10m"]);
     s_forecastResult.curOk = true;
     s_haveCurrent = true;
   }
@@ -145,6 +160,7 @@ static bool fetchForecast() {
   JsonArrayConst hP = doc["hourly"]["precipitation"];
   JsonArrayConst hC = doc["hourly"]["weather_code"];
   JsonArrayConst hW = doc["hourly"]["wind_speed_10m"];
+  JsonArrayConst hDir = doc["hourly"]["wind_direction_10m"];
   s_forecastResult.hourN = 0;
   if (!ht.isNull()) {
     for (size_t i = 0; i < ht.size() && s_forecastResult.hourN < FORECAST_HOURS; i++) {
@@ -153,6 +169,7 @@ static bool fetchForecast() {
       s_forecastResult.hours[s_forecastResult.hourN].precip = hP.isNull() ? 0 : hP[i].as<float>();
       s_forecastResult.hours[s_forecastResult.hourN].code   = hC.isNull() ? 0 : hC[i].as<int>();
       s_forecastResult.hours[s_forecastResult.hourN].wind   = hW.isNull() ? 0 : hW[i].as<float>();
+      s_forecastResult.hours[s_forecastResult.hourN].windDir = windDirection(hDir[i]);
       s_forecastResult.hourN++;
     }
   }

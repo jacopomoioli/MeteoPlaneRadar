@@ -132,7 +132,7 @@ require attribution. Please review them before any commercial deployment.
   there if you fork this project.
 
 - CHMI / Cesky hydrometeorologicky ustav (https://opendata.chmi.cz/) -
-  precipitation radar composite for the Czech Republic.
+  precipitation radar composite for storm-only screen cycling in its coverage area.
   ATTRIBUTION REQUIRED: the source must be credited when the data is used.
 
 - Energy-Charts (https://api.energy-charts.info/), operated by Fraunhofer ISE -

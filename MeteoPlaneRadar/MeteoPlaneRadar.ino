@@ -85,17 +85,18 @@
 #include "GeoIP.h"
 #include "ADSB.h"
 #include "ScreenPlanes.h"
-#include "CHMU.h"
 #include "RainViewer.h"
 #include "ScreenWeather.h"
 #include "ScreenClock.h"
 #include "ScreenForecast.h"
 #include "ScreenISS.h"
+#include "ScreenChatGPT.h"
 #include "ScreenSettings.h"
 #include "Forecast.h"
 #include "NightMode.h"
 #include "TimeZone.h"
 #include "Watchdog.h"
+#include "Reboot.h"
 #include "Outside.h"
 #include "Route.h"
 #include "StormWatch.h"
@@ -220,7 +221,7 @@ static void checkBootReset() {
       gfx->flush();
       Settings_ClearAll();
       delay(800);
-      ESP.restart();
+      Reboot_Now(RebootReason::FactoryReset);
     }
     delay(20);
   }
@@ -239,7 +240,7 @@ static void checkBootReset() {
 // The display order is independent of the screen IDs used by settings and the web API.
 static constexpr int SCREEN_ORDER[SCREEN_N] = {
   SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
-  SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_SETTINGS_I
+  SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_SETTINGS_I
 };
 
 static int orderStep(int idx, int dir) {
@@ -357,6 +358,7 @@ static void drawActive() {
     case SCREEN_FORECAST_I: ScreenForecast_Draw(); break;
     case SCREEN_SETTINGS_I: ScreenSettings_Draw(); break;
     case SCREEN_ISS_I:      ScreenISS_Draw();      break;
+    case SCREEN_CHATGPT_I:  ScreenChatGPT_Draw();  break;
   }
   drawScreenDots();
   gfx->flush();    // hand the framebuffer over; Canvas16 switches to the other
@@ -411,6 +413,7 @@ static bool activeTick() {
     case SCREEN_FORECAST_I: return ScreenForecast_Tick();
     case SCREEN_SETTINGS_I: return ScreenSettings_Tick();
     case SCREEN_ISS_I:      return ScreenISS_Tick();
+    case SCREEN_CHATGPT_I:  return ScreenChatGPT_Tick();
   }
   return false;
 }
@@ -602,6 +605,7 @@ static void planeAlertTick() {
 }
 
 static const char* resetReasonText() {
+  if (const char* reason = Reboot_LastRequestedReason()) return reason;
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:   return "power on";
     case ESP_RST_EXT:       return "external reset (button)";
@@ -626,7 +630,6 @@ void setup() {
 
   Settings_Begin();
   ADSB_ApplySettings();
-  CHMU_SetMasked(Settings_RadarSource() == RADAR_SRC_CHMU_MASKED);
   TimeZone_Begin();      // compiled-in default; the forecast may correct it
   Layout_SelfTest();         // no-op unless LAYOUT_DEBUG is on
 
@@ -647,7 +650,7 @@ void setup() {
   if (!ST7701_Init()) {
     Serial.println("Display initialization failed, restarting in 5 s");
     delay(5000);
-    ESP.restart();
+    Reboot_Now(RebootReason::DisplayInitialization);
   }
 
   Canvas16* canvas = new Canvas16(LCD_WIDTH, LCD_HEIGHT);
@@ -737,7 +740,7 @@ static void displayWatchdog() {
   } else if (stalled >= DISPLAY_WD_REBOOT_MS) {
     Serial.printf("Display: recovery failed after %lu ms, restarting\n", stalled);
     Serial.flush();
-    ESP.restart();
+    Reboot_Now(RebootReason::DisplayRecovery);
   }
 #endif
 }
@@ -776,7 +779,7 @@ void loop() {
       Serial.println("Settings changed, restarting");
       Serial.flush();
       delay(400);
-      ESP.restart();
+      Reboot_Now(RebootReason::Settings);
     }
     // No Outside_Tick/Forecast_Tick here - there is no route to the internet and
     // every attempt would just burn the loop on timeouts.
@@ -842,13 +845,13 @@ void loop() {
   }
 
   // Some settings only take effect from a clean start (which screens exist,
-  // which radar source, where we are). The web handler asks for it; doing it
+  // and where we are). The web handler asks for it; doing it
   // here means the browser has already had its reply.
   if (WebConfig_WantsRestart()) {
     Serial.println("Settings changed, restarting");
     Serial.flush();
     delay(400);
-    ESP.restart();
+    Reboot_Now(RebootReason::Settings);
   }
 
   // Redrawing is decoupled from reading the touch and capped at ~12 FPS.

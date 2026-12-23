@@ -44,6 +44,7 @@ struct Aircraft {
   char  cat[3] = "";
   uint8_t icon = 0;           // PlaneIconKind, worked out once per fetch
   bool  onGround = false;
+  bool  military = false;     // source database flag
   bool  hasTrack = false;     // false = track unknown (drawn differently)
 };
 

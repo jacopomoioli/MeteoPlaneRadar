@@ -12,6 +12,7 @@
 #include "UI.h"
 #include "Display_ST7701.h"
 #include "Watchdog.h"
+#include "Reboot.h"
 
 #include <WiFi.h>
 #include <string.h>
@@ -177,7 +178,7 @@ static void apUpkeep() {
     Serial.println("WiFi: access point idle for 30 min, restarting");
     Serial.flush();
     delay(200);
-    ESP.restart();
+    Reboot_Now(RebootReason::AccessPointIdle);
   }
   if ((long)(now - s_apNextRetry) < 0) return;
   s_apNextRetry = now + WIFI_AP_RETRY_MS;
@@ -201,6 +202,8 @@ static void apUpkeep() {
 }
 
 void WiFi_Begin() {
+  // Settings owns the saved networks. Keep the driver's active configuration in RAM.
+  WiFi.persistent(false);
   if (Settings_HasWifi() && connectAny(true, -1, false)) return;
   startAP();
 }

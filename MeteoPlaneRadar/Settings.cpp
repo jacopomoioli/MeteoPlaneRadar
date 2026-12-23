@@ -46,14 +46,15 @@ static bool    s_metric = false;
 // The data-screen bits in NVS keep their existing indices.
 static constexpr uint8_t LEGACY_SCREEN_MASK = (1u << SCREEN_SETTINGS_I) - 1;
 static constexpr uint8_t ISS_SCREEN_BIT = 1u << SCREEN_ISS_I;
-static constexpr uint8_t DATA_SCREEN_MASK = LEGACY_SCREEN_MASK | ISS_SCREEN_BIT;
-static uint8_t  s_scrMask = DATA_SCREEN_MASK;
+static constexpr uint8_t DEFAULT_SCREEN_MASK = LEGACY_SCREEN_MASK | ISS_SCREEN_BIT;
+static constexpr uint8_t DATA_SCREEN_MASK = DEFAULT_SCREEN_MASK | (1u << SCREEN_CHATGPT_I);
+static uint8_t  s_scrMask = DEFAULT_SCREEN_MASK;
 // Keep the stored Settings index stable across firmware versions.
 static constexpr uint8_t SETTINGS_STORAGE_INDEX = 6;
 static constexpr uint8_t ISS_STORAGE_INDEX = 7;
+static constexpr uint8_t CHATGPT_STORAGE_INDEX = 8;
 static uint16_t s_autoRot = 0;
 static uint8_t  s_dotsHide = 0;               // 0.9.1: seconds, 0 = always shown
-static uint8_t s_radarSrc = RADAR_SRC_CHMU;
 static bool    s_mtLegend = true;
 static bool    s_plLegend = true;           // colour/altitude legend on the aircraft radar
 static bool    s_route = true;                // 0.9.1: "from - to" in the aircraft detail
@@ -65,6 +66,7 @@ static constexpr uint8_t PLANE_MAP_DEFAULT = PLANE_MAP_LAKES | PLANE_MAP_AIRPORT
 // from a new preference byte in which both airline options were turned off.
 static constexpr uint8_t PLANE_MAP_AIRLINE_SETTINGS_SAVED = 1u << 7;
 static uint8_t s_planeMap = PLANE_MAP_DEFAULT;
+static bool s_planeMilitary = false;
 // Icon size on the radar, in percent of the base silhouette size.
 static uint16_t s_iconScale = PLANE_ICON_SCALE_DEFAULT;
 static uint16_t s_airlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
@@ -101,6 +103,7 @@ static uint8_t  s_stDbz  = STORM_DBZ_DEFAULT;
 static uint16_t s_stKm   = STORM_KM_DEFAULT;
 static PlaneSource s_planeSource = PLANE_SRC_ADSBFI;
 static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
+static char s_chatGPTQuotaUrl[CHATGPT_QUOTA_URL_MAX + 1] = "";
 static uint8_t s_planeTrailMin = 0;
 static uint8_t s_planePollSec = 0;
 static bool     s_paOn   = false;
@@ -172,7 +175,7 @@ void Settings_Begin() {
     s_metric = prefs.getBool("metric", false);
     const uint8_t legacyMask = prefs.getUChar("scrM", LEGACY_SCREEN_MASK) & LEGACY_SCREEN_MASK;
     s_scrMask = prefs.getUChar("scrM2", legacyMask | ISS_SCREEN_BIT) & DATA_SCREEN_MASK;
-    if (s_scrMask == 0) s_scrMask = DATA_SCREEN_MASK;
+    if (s_scrMask == 0) s_scrMask = DEFAULT_SCREEN_MASK;
     // Cycling interval moved from minutes to seconds - see Settings.h. The old
     // key is converted exactly once, so an updated device keeps its setting.
     if (prefs.isKey("autoRS")) {
@@ -183,10 +186,10 @@ void Settings_Begin() {
     }
     s_dotsHide = prefs.getUChar("dotsH", 0);
     if (s_dotsHide > 60) s_dotsHide = 60;
-    s_radarSrc = prefs.getUChar("radSrc", RADAR_SRC_CHMU);
     s_mtLegend = prefs.getBool("mtLeg", true);
     s_plLegend = prefs.getBool("plLeg", true);
     s_route    = prefs.getBool("route", true);
+    s_planeMilitary = prefs.getBool("plMil", false);
     const uint8_t savedPlaneMap = prefs.getUChar("planeMap", PLANE_MAP_DEFAULT);
     s_planeMap = savedPlaneMap & (PLANE_MAP_DEFAULT | PLANE_MAP_IATA | PLANE_MAP_AIRLINE_TRANSPARENT);
     if (!(savedPlaneMap & PLANE_MAP_AIRLINE_SETTINGS_SAVED)) s_planeMap |= AIRLINE_DISPLAY_DEFAULT;
@@ -205,6 +208,7 @@ void Settings_Begin() {
     s_planeSource = prefs.getUChar("planeSrc", PLANE_SRC_ADSBFI) == PLANE_SRC_TAR1090
                     ? PLANE_SRC_TAR1090 : PLANE_SRC_ADSBFI;
     if (prefs.isKey("tar1090Url")) prefs.getString("tar1090Url", s_tar1090Url, sizeof(s_tar1090Url));
+    if (prefs.isKey("quotaUrl")) prefs.getString("quotaUrl", s_chatGPTQuotaUrl, sizeof(s_chatGPTQuotaUrl));
     s_planeTrailMin = prefs.getUChar("planeTrailMin", 0);
     if (s_planeTrailMin > PLANE_TRAIL_MAX_MIN) s_planeTrailMin = 0;
     s_planePollSec = prefs.getUChar("planePollSec", 0);
@@ -230,7 +234,9 @@ void Settings_Begin() {
     s_rngP   = prefs.getUChar("rngP", 1);
     s_rngM   = prefs.getUChar("rngM", 1);
     const uint8_t storedScreen = prefs.getUChar("scr", SCREEN_PLANES_I);
-    if (storedScreen == ISS_STORAGE_INDEX) {
+    if (storedScreen == CHATGPT_STORAGE_INDEX) {
+      s_scr = SCREEN_CHATGPT_I;
+    } else if (storedScreen == ISS_STORAGE_INDEX) {
       s_scr = SCREEN_ISS_I;
     } else if (storedScreen == SETTINGS_STORAGE_INDEX) {
       s_scr = SCREEN_SETTINGS_I;
@@ -264,7 +270,6 @@ void Settings_Begin() {
 
   if (s_altMax == 0) s_altMax = 60000;
   if (s_autoRot > 3600) s_autoRot = 3600;
-  if (s_radarSrc > RADAR_SRC_MAX) s_radarSrc = RADAR_SRC_CHMU;
   if (s_iconScale < PLANE_ICON_SCALE_MIN) s_iconScale = PLANE_ICON_SCALE_MIN;
   if (s_iconScale > PLANE_ICON_SCALE_MAX) s_iconScale = PLANE_ICON_SCALE_MAX;
   s_airlineLogoScale = clampAirlineLogoScale(s_airlineLogoScale);
@@ -453,13 +458,6 @@ void    Settings_SetDotsHideSec(uint8_t s) {
   putU8("dotsH", s);
 }
 
-// --- Weather radar ----------------------------------------------------------
-uint8_t Settings_RadarSource() { return s_radarSrc; }
-void    Settings_SetRadarSource(uint8_t s) {
-  s_radarSrc = (s <= RADAR_SRC_MAX) ? s : RADAR_SRC_CHMU;
-  putU8("radSrc", s_radarSrc);
-}
-
 // --- Storm watch ------------------------------------------------------------
 bool     Settings_StormOnly() { return s_stOnly; }
 void     Settings_SetStormOnly(bool on) { s_stOnly = on; putBool("stOnly", on); }
@@ -479,11 +477,12 @@ void     Settings_SetStormKm(uint16_t km) {
 // --- Aircraft nearby, window ------------------------------------------------
 PlaneSource Settings_DefaultPlaneSource() { return s_planeSource; }
 const char* Settings_Tar1090Url() { return s_tar1090Url; }
+const char* Settings_ChatGPTQuotaUrl() { return s_chatGPTQuotaUrl; }
 uint8_t Settings_PlaneTrailMin() { return s_planeTrailMin; }
 uint8_t Settings_PlanePollSec() { return s_planePollSec; }
 
-bool Settings_ValidTar1090Url(const char* url) {
-  if (!url || strlen(url) > TAR1090_URL_MAX) return false;
+static bool validFeedUrl(const char* url, size_t maxLength) {
+  if (!url || strlen(url) > maxLength) return false;
   if (!*url) return true;
   const char* host = nullptr;
   if (strncmp(url, "http://", 7) == 0) host = url + 7;
@@ -495,6 +494,14 @@ bool Settings_ValidTar1090Url(const char* url) {
     if ((unsigned char)*p <= ' ' || *p == '#' || *p == '\\' || *p == '\x7f') return false;
   }
   return true;
+}
+
+bool Settings_ValidTar1090Url(const char* url) {
+  return validFeedUrl(url, TAR1090_URL_MAX);
+}
+
+bool Settings_ValidChatGPTQuotaUrl(const char* url) {
+  return validFeedUrl(url, CHATGPT_QUOTA_URL_MAX);
 }
 
 bool     Settings_PlaneAlert() { return s_paOn; }
@@ -554,6 +561,7 @@ void Settings_SetPlaneIconScalePct(uint16_t pct) {
 bool Settings_ShowRoute() { return s_route; }
 void Settings_SetShowRoute(bool on) { if (on != s_route) { s_route = on; putBool("route", on); } }
 uint8_t Settings_PlaneMapFlags() { return s_planeMap; }
+bool Settings_PlaneMilitary() { return s_planeMilitary; }
 uint16_t Settings_AirlineLogoScalePct() { return s_airlineLogoScale; }
 
 // --- Flight route source (0.9.8) ---------------------------------------------
@@ -683,7 +691,6 @@ void Settings_ToJson(JsonObject o) {
   o["darkTo"]     = s_darkTo;
   o["darkAlerts"] = s_darkAlerts;
   o["clockLayout"] = s_clockLay;   // 0.9.3
-  o["radarSrc"] = s_radarSrc;
   o["meteoLegend"] = s_mtLegend;
   o["planeLegend"] = s_plLegend;
   o["showRoute"]   = s_route;
@@ -691,6 +698,7 @@ void Settings_ToJson(JsonObject o) {
     o[layer.key] = (s_planeMap & layer.flag) != 0;
   }
   o["planeIconScale"] = s_iconScale;
+  o["planeMilitary"] = s_planeMilitary;
   o["planeAirlineLogoScale"] = s_airlineLogoScale;
   o["planeAirlineLogoBackground"] = (s_planeMap & PLANE_MAP_AIRLINE_TRANSPARENT) ? "transparent" : "white";
   o["airportCodeFormat"] = (s_planeMap & PLANE_MAP_IATA) ? "iata" : "icao";
@@ -712,6 +720,7 @@ void Settings_ToJson(JsonObject o) {
   o["stormKm"]   = s_stKm;
   o["planeSource"]   = s_planeSource;
   o["tar1090Url"]    = s_tar1090Url;
+  o["chatGPTQuotaUrl"] = s_chatGPTQuotaUrl;
   o["planeTrailMin"] = s_planeTrailMin;
   o["planePollSec"]  = s_planePollSec;
   o["planeAlert"]    = s_paOn;
@@ -733,6 +742,7 @@ void Settings_ToJson(JsonObject o) {
   scr["meteo"]    = Settings_ScreenEnabled(SCREEN_METEO_I);
   scr["forecast"] = Settings_ScreenEnabled(SCREEN_FORECAST_I);
   scr["iss"]      = Settings_ScreenEnabled(SCREEN_ISS_I);
+  scr["chatgpt"]  = Settings_ScreenEnabled(SCREEN_CHATGPT_I);
 }
 
 bool Settings_FromJson(JsonObjectConst in) {
@@ -764,11 +774,16 @@ bool Settings_FromJson(JsonObjectConst in) {
   setIf("darkTo",       [](JsonVariantConst v){ Settings_SetDarkWindow(s_darkFrom, v.as<uint16_t>()); });
   setIf("darkAlerts",   [](JsonVariantConst v){ Settings_SetDarkAlerts(v.as<bool>()); });
   setIf("clockLayout",  [](JsonVariantConst v){ Settings_SetClockLayout(v.as<uint8_t>()); });
-  setIf("radarSrc",     [](JsonVariantConst v){ Settings_SetRadarSource(v.as<uint8_t>()); });
   setIf("meteoLegend",  [](JsonVariantConst v){ Settings_SetMeteoLegend(v.as<bool>()); });
   setIf("planeLegend",   [](JsonVariantConst v){ Settings_SetPlaneLegend(v.as<bool>()); });
   setIf("showRoute",    [](JsonVariantConst v){ Settings_SetShowRoute(v.as<bool>()); });
   setIf("planeIconScale",[](JsonVariantConst v){ Settings_SetPlaneIconScalePct(v.as<uint16_t>()); });
+  const JsonVariantConst military = in["planeMilitary"];
+  if (military.is<bool>() && military.as<bool>() != s_planeMilitary) {
+    s_planeMilitary = military.as<bool>();
+    putBool("plMil", s_planeMilitary);
+    changed = true;
+  }
   const JsonVariantConst logoScale = in["planeAirlineLogoScale"];
   if (logoScale.is<uint16_t>()) {
     const uint16_t pct = clampAirlineLogoScale(logoScale.as<uint16_t>());
@@ -817,6 +832,12 @@ bool Settings_FromJson(JsonObjectConst in) {
   if (Settings_ValidTar1090Url(tar1090Url) && strcmp(s_tar1090Url, tar1090Url) != 0) {
     strcpy(s_tar1090Url, tar1090Url);
     putStr("tar1090Url", s_tar1090Url);
+  }
+  const char* quotaUrl = in["chatGPTQuotaUrl"].as<const char*>();
+  if (Settings_ValidChatGPTQuotaUrl(quotaUrl) && strcmp(s_chatGPTQuotaUrl, quotaUrl) != 0) {
+    strcpy(s_chatGPTQuotaUrl, quotaUrl);
+    putStr("quotaUrl", s_chatGPTQuotaUrl);
+    changed = true;
   }
   if (in["planeTrailMin"].is<uint8_t>()) {
     const uint8_t minutes = in["planeTrailMin"].as<uint8_t>();
@@ -879,6 +900,7 @@ bool Settings_FromJson(JsonObjectConst in) {
       { "meteo",    SCREEN_METEO_I },
       { "forecast", SCREEN_FORECAST_I },
       { "iss",      SCREEN_ISS_I },
+      { "chatgpt",  SCREEN_CHATGPT_I },
     };
     // Enable replacements first so a swap works when only one screen is on.
     for (bool enabled : {true, false}) {
@@ -905,6 +927,7 @@ void Settings_Tick() {
       uint8_t storedScreen = s_scr;
       if (s_scr == SCREEN_SETTINGS_I) storedScreen = SETTINGS_STORAGE_INDEX;
       if (s_scr == SCREEN_ISS_I) storedScreen = ISS_STORAGE_INDEX;
+      if (s_scr == SCREEN_CHATGPT_I) storedScreen = CHATGPT_STORAGE_INDEX;
       prefs.putUChar("scr", storedScreen);
     }
     prefs.putUShort("topb", s_top);
@@ -923,9 +946,10 @@ void Settings_ClearAll() {
   s_darkOn = false; s_darkFrom = 23 * 60; s_darkTo = 6 * 60; s_darkAlerts = true;
   s_clockLay = CLOCK_LAYOUT_BASIC;
   s_metric = false;
-  s_scrMask = DATA_SCREEN_MASK;
-  s_autoRot = 0; s_dotsHide = 0; s_radarSrc = RADAR_SRC_CHMU; s_mtLegend = true; s_plLegend = true; s_route = true;
+  s_scrMask = DEFAULT_SCREEN_MASK;
+  s_autoRot = 0; s_dotsHide = 0; s_mtLegend = true; s_plLegend = true; s_route = true;
   s_planeMap = PLANE_MAP_DEFAULT;
+  s_planeMilitary = false;
   s_iconScale = PLANE_ICON_SCALE_DEFAULT;
   s_airlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
   s_routeSrc = ROUTE_SRC_LOL;
@@ -936,6 +960,7 @@ void Settings_ClearAll() {
   s_altCol[2] = ALT_COL2_DEFAULT; s_altCol[3] = ALT_COL3_DEFAULT;
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
   s_planeSource = PLANE_SRC_ADSBFI; s_tar1090Url[0] = '\0';
+  s_chatGPTQuotaUrl[0] = '\0';
   s_planeTrailMin = 0;
   s_planePollSec = 0;
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;

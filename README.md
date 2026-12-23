@@ -1,25 +1,26 @@
 # MeteoPlaneRadar
 
-A little round screen for seeing what's flying overhead, running on a Waveshare ESP32-S3 touchscreen and configurable from browser.
+A little round screen for seeing what's flying overhead, running on a Waveshare ESP32-S3 touchscreen and configurable from a browser.
 
 - see nearby aircraft from adsb.fi or your own tar1090 receiver
 - tap a plane to see what it is, where it's going and a photo when available
 - check the time, the forecast and which way the rain is moving
-- track the position of the ISS and its visiting spacecrafts
+- track the position of the ISS and its visiting spacecraft
 - mirror the display in your browser and save a PNG
 
-|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)
-|-|-|-|-|
+|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)|![ChatGPT quota](media/chatgpt.png)|
+|-|-|-|-|-|
 
 ## Screens
 
 | Screen | Content |
 | --- | --- |
-| Aircraft | Live positions, altitude-coloured aircraft silhouettes, airline badges and tap-to-open flight details |
+| Aircraft | Live positions, altitude-coloured silhouettes, airline badges and tap-to-open flight details |
 | ISS | Visiting spacecraft and docking ports, with the station’s predicted position and ground track on a world map |
-| Weather radar | Animated rain radar from CHMI or CHMI masked for Czechia, or RainViewer for wider coverage |
-| Clock | Time, date, current weather and a configurable seconds ring. Optional layouts show the Sun and Moon or the next few hours of weather |
+| Weather radar | Animated RainViewer precipitation radar |
+| Clock | Time, date, ISO week, current weather and a configurable seconds ring. Optional layouts show the Sun and Moon or the next few hours of weather |
 | Forecast | Current weather, two three-hour windows, a seven-day outlook, air quality and pollen where available |
+| ChatGPT | Remaining Codex quota, five-hour and weekly reset countdowns, and banked resets |
 | Settings | On-device controls and the IP address for the web UI |
 
 ## Getting started
@@ -31,7 +32,7 @@ You need a **Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** a
 3. Open <http://192.168.4.1/>, choose your Wi-Fi network and connect.
 4. Rejoin your usual Wi-Fi and open <http://meteoplaneradar.local/> or use the IP address on the board's Settings screen. Set your location under **Location**.
 
-Most browser settings apply as soon as you change them. Location, enabled screens and the weather radar source apply after a restart. Use **Restart now** when prompted or let the board restart automatically after two minutes.
+Most browser settings apply as soon as you change them. Location and enabled screens apply after a restart. Use **Restart now** when prompted or let the board restart automatically after two minutes. The web UI's **Restart** status shows why the board last rebooted, including requested restarts and firmware updates.
 
 ## Aircraft radar
 
@@ -41,10 +42,20 @@ On either feed, set **Aircraft → Radar view → Aircraft trail (minutes)** to 
 
 - Set **Aircraft source → Radar update interval (seconds)** to a fixed delay of 1–30 seconds for either feed. **0** keeps automatic timing by range (5, 10 or 15 seconds). The setting applies while the radar is visible.
 - Set **Window faces (top of the radar)** to the direction you look out of the window. Enable **Window view** to draw that sector and give aircraft in it priority for nearby alerts.
-- Under **Map layers**, toggle lake outlines, airports, city names and airline badges. Airport labels can use ICAO or IATA codes. Choose a white or transparent logo background and set the logo size from 50% to 200%. All 1,425 airline logos are embedded in the firmware and available offline.
+- Under **Map layers**, toggle lake outlines, airports, city names and airline badges. Airport labels can use ICAO or IATA codes. Airports with runway data show their longest open runway at ranges of 25 km or less.
+- Enable **Highlight military aircraft** to mark aircraft your feed identifies as military.
+- All 1,425 airline logos are embedded in the firmware and available offline. Choose a white or transparent background and set the logo size from 50% to 200%. At 100%, logos are 16 × 16 pixels.
 - Change the icon size, altitude colours and units, or hide the altitude legend to make more room on the map.
-- Tap an aircraft for altitude, speed, type, registration and route when available. Tap the photo for a larger view. Routes are looked up by callsign and can be wrong.
+- Tap an aircraft for altitude, speed, type, registration and route when available. When no route is shown, details can display the full name for one of 72 common aircraft types from an on-device lookup. Tap the photo for a larger view. Routes are looked up by callsign and can be wrong.
 - Turn on **Aircraft nearby** to bring up the radar or flight details automatically. You can also highlight a callsign or ICAO address and show emergency squawks.
+
+## Weather radar, clock and forecast
+
+The weather radar screen uses RainViewer for animated precipitation maps. Swipe left or right to change the range. If a refresh request fails, the screen retries automatically.
+
+Under **Weather radar**, enable **Weather radar only for storms** to show the screen in automatic cycling when nearby precipitation crosses the configured threshold. This optional filter uses CHMI within its coverage area.
+
+The clock and forecast show wind direction where space allows. The clock also shows the ISO week number when it fits. In the Sun and Moon layout, a `+1` after a moonrise or moonset time means the event occurs on the following local day.
 
 ## ISS tracker
 
@@ -53,6 +64,12 @@ Select **ISS** from the browser’s **Control** tab or cycle to it by holding th
 The station diagram shows the current visiting spacecraft at eight commonly used docking and berthing ports. Each lettered port has a card that shows its name and whether it is open or has a visiting vehicle. Docking data refreshes every 30 minutes while the screen is active.
 
 The bottom map updates the station’s predicted position and altitude every two minutes. It uses NASA Johnson Space Center’s orbital prediction and switches to the Where the ISS at? backup feed if NASA’s data is unavailable. The map has built-in land polygons and shows the previous and upcoming ground track.
+
+## ChatGPT quota
+
+Start the [Codex quota bridge](helpers/codex-quota/README.md) on your Mac and bind it to a LAN address reachable by the radar. In MeteoPlaneRadar's web interface, open **ChatGPT**, enter the full endpoint URL such as `http://192.168.1.20:8765/quota`, and enable the screen. After the screen settings restart, select **ChatGPT** in **Control** or cycle to it on the display.
+
+The outer ring shows weekly quota remaining and the inner ring shows five-hour quota remaining. The screen refreshes the feed once a minute while visible and marks the last reading stale if updates fail.
 
 ## Controls
 
@@ -74,14 +91,15 @@ Open **Preview** and click **Start preview** to mirror the screen. Choose 120 ×
 
 ## What this fork changes
 
-This fork started from the original project and reworked it into a leaner version, adding features I care about and completely removing the one I find useless:
+This fork adapts the original project for aircraft tracking, weather and ISS monitoring.
 
 - Removed the electricity price dial, Czech power generation mix, currency rates, crypto prices, 3D-print monitor screens and the Home Assistant data endpoint
-- Removed the Czech and Slovak interface languages, making the fork english-only
+- Removed the Czech and Slovak interface languages, making the fork English-only
 - Added an ISS tracker screen with visiting spacecraft, docking ports and the predicted ground track
 - Added support for your own tar1090 receiver as an aircraft source, alongside adsb.fi
-- Added airline names and logos on the radar, and aircraft photos in the flight details
-- Added map layers for lake outlines and airports with ICAO or IATA codes
+- Added airline badges on the radar, and airline names, full aircraft type names and photos in flight details
+- Added lake outlines, airport labels with runway bars, and optional military aircraft highlighting
+- Made RainViewer the weather radar source and added wind direction, ISO week numbers and next-day Moon times
 - Added toggles for the altitude legend and an aircraft icon size multiplier
 - Added a live screen preview and PNG capture in the web UI
 - Added a Dockerized build and flashing workflow
@@ -96,7 +114,7 @@ Forked from Petr / chiptron.cz's MeteoPlaneRadar. [Original project](https://git
 - Aircraft silhouettes are adapted from tar1090, with C-130 artwork by Peter Lowden. Aircraft photos come from Airport-Data. [tar1090 silhouettes](https://github.com/wiedehopf/tar1090/blob/5d59b1ba2c5e30eb23f1161940367b7767f10ad5/html/markers.js) – [Airport-Data](https://airport-data.com/api/doc/)
 - Aircraft positions come from adsb.fi or your receiver. Routes come from adsb.lol with adsbdb as a fallback. Airline names come from Virtual Radar Server standing data, with 16×16 badges converted from the FlightAware PNGs in `flightaware_logos`. [adsb.fi](https://adsb.fi) – [adsb.lol](https://adsb.lol) – [adsbdb](https://www.adsbdb.com) – [VRS airline data](https://github.com/vradarserver/standing-data/tree/main/airlines/schema-01) – [Jxck-S/airline-logos](https://github.com/Jxck-S/airline-logos) – [Badge sources](MeteoPlaneRadar/AirlineData.h)
 - ISS data comes from NASA with Launch Library 2 for visits and docking ports, and a backup position feed from Where the ISS at?. The world map uses Natural Earth land polygons. [NASA Spot the Station](https://www.nasa.gov/spot-the-station/) – [Launch Library 2](https://ll.thespacedevs.com/docs) – [Backup position API](https://wheretheiss.at/w/developer)
-- Map data comes from Natural Earth, GeoNames and OurAirports. [Natural Earth](https://www.naturalearthdata.com/) – [GeoNames](https://www.geonames.org/) – [OurAirports](https://ourairports.com/data/)
-- Weather and forecast data come from Open-Meteo, with precipitation radar from CHMI and RainViewer. Approximate location by IP comes from ip-api.com. [Open-Meteo](https://open-meteo.com/) – [CHMI](https://opendata.chmi.cz/) – [RainViewer](https://www.rainviewer.com/) – [ip-api.com](http://ip-api.com/)
+- Map data comes from Natural Earth, GeoNames and OurAirports, including airport and runway coordinates from OurAirports. [Natural Earth](https://www.naturalearthdata.com/) – [GeoNames](https://www.geonames.org/) – [OurAirports](https://ourairports.com/data/)
+- Weather and forecast data come from Open-Meteo, with precipitation radar from RainViewer. The optional storm-only cycling filter uses CHMI within its coverage area. Approximate location by IP comes from ip-api.com. [Open-Meteo](https://open-meteo.com/) – [CHMI](https://opendata.chmi.cz/) – [RainViewer](https://www.rainviewer.com/) – [ip-api.com](http://ip-api.com/)
 
 The code is MIT-licensed. Data, fonts and bundled artwork have their own terms. [Licence and data terms](LICENSE.txt) – [Upstream changelog](CHANGELOG.md)

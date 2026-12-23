@@ -43,4 +43,4 @@ void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
 // Draw airport squares with ICAO codes or IATA codes where available.
 // Tiers 1, 2 and 3 include large, medium and small airports respectively.
 void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
-                           bool useIata, float lat0, float lat1, float lon0, float lon1);
+                           bool useIata, bool drawRunways, float lat0, float lat1, float lon0, float lon1);

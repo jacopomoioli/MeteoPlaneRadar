@@ -356,6 +356,7 @@ static void fillFields(JsonObject o) {
   o["t"]            = true;
   o["r"]            = true;   // registration - free, in the same answer
   o["squawk"]       = true;
+  o["dbFlags"]      = true;   // bit 0 is the military classification
   o["category"]     = true;   // emitter category - icon fallback
 }
 
@@ -549,6 +550,7 @@ static bool fetch(double lat, double lon, float radiusKm) {
       s_tmp[n].lat = plat;
       s_tmp[n].lon = plon;
       s_tmp[n].onGround = false;
+      s_tmp[n].military = ((plane["dbFlags"] | 0u) & 1u) != 0;
       // Ground track - record whether it is present at all.
       float tr = 0;
       if (readFloat(plane, "track", &tr) || readFloat(plane, "true_heading", &tr)) {

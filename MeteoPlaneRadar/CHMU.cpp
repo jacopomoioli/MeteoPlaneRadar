@@ -1,12 +1,11 @@
 // MeteoPlaneRadar - vyvoj / development: chiptron.cz
 // =============================================================================
-//  MeteoPlaneRadar - meteoradar CHMU: stahovani do PSRAM (1 snimek + animace).
+//  MeteoPlaneRadar - meteoradar CHMU: latest composite for storm monitoring.
 // =============================================================================
 #include "CHMU.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include "esp_heap_caps.h"
 #include "Config.h"
 #include "TimeUtil.h"
 #include "Outside.h"
@@ -14,14 +13,6 @@
 #include <string.h>      // strstr / memcmp
 
 static const char* NAME_PREFIX = "pacz2gmaps3.z_max3d.";
-
-static void (*s_poll)() = nullptr;
-void CHMU_SetPollFn(void (*fn)()) { s_poll = fn; }
-
-static bool s_masked = false;
-void CHMU_SetMasked(bool masked) { s_masked = masked; }
-bool CHMU_Masked() { return s_masked; }
-static const char* baseUrl(bool masked) { return masked ? CHMU_INDEX_URL_MASKED : CHMU_INDEX_URL; }
 
 // -----------------------------------------------------------------------------
 //  Spolecne pomucky
@@ -45,7 +36,7 @@ static String extractTimestamp(const String& name) {
 // Reading "now" instead used to put the labels an hour out whenever NTP had not
 // answered yet, because the unset clock sits in January (CET) while the frame
 // is from summer (CEST).
-static String timeTextFromName(const String& name) {
+String CHMU_TimeTextFromName(const String& name) {
   String ts = extractTimestamp(name);
   if (ts.length() < 12) return "";
   int Y  = ts.substring(0, 4).toInt();
@@ -64,11 +55,11 @@ static String timeTextFromName(const String& name) {
 }
 
 // Stahne dany PNG do zadaneho bufferu. Vraci true a naplni *outSize.
-static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t cap, size_t* outSize) {
+static bool downloadNameTo(const String& name, uint8_t* buf, size_t cap, size_t* outSize) {
   *outSize = 0;
   if (!buf) return false;
   if (!Net_HeapOk("CHMU")) return false;
-  String url = String(baseUrl(masked)) + name;
+  String url = String(CHMU_INDEX_URL) + name;
   WiFiClientSecure client; client.setInsecure();
   client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
   HTTPClient http;
@@ -78,7 +69,7 @@ static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t
   if (http.GET() != HTTP_CODE_OK) { http.end(); return false; }
   int total = http.getSize();
   if (total > (int)cap) { http.end(); return false; }
-  long got = Net_ReadBody(http, buf, cap, "CHMU", s_poll);
+  long got = Net_ReadBody(http, buf, cap, "CHMU");
   http.end();
   if (got < 0) return false;
 
@@ -94,40 +85,6 @@ static bool downloadNameTo(bool masked, const String& name, uint8_t* buf, size_t
 }
 
 // -----------------------------------------------------------------------------
-//  Animace - nejnovejsich N ramcu
-// -----------------------------------------------------------------------------
-static uint8_t* s_animBuf[CHMU_ANIM_MAX] = {0};
-static size_t   s_animSize[CHMU_ANIM_MAX] = {0};
-static String   s_animName[CHMU_ANIM_MAX];
-static int      s_animCount = 0;
-static bool     s_animMasked = false;
-
-int      CHMU_AnimCount() { return s_animCount; }
-uint8_t* CHMU_AnimData(int i) { return (i >= 0 && i < s_animCount) ? s_animBuf[i] : nullptr; }
-size_t   CHMU_AnimSize(int i) { return (i >= 0 && i < s_animCount) ? s_animSize[i] : 0; }
-String   CHMU_AnimTimeText(int i) { return (i >= 0 && i < s_animCount) ? timeTextFromName(s_animName[i]) : String(""); }
-String   CHMU_TimeTextFromName(const String& name) { return timeTextFromName(name); }
-String   CHMU_AnimName(int i) { return (i >= 0 && i < s_animCount) ? s_animName[i] : String(""); }
-
-// Bezici "top-N" nejnovejsich nazvu (vzestupne dle casu).
-static String s_topName[CHMU_ANIM_MAX];
-static String s_topTs[CHMU_ANIM_MAX];
-static int    s_topCount = 0;
-
-static void topInsert(const String& name, const String& ts) {
-  for (int i = 0; i < s_topCount; i++) if (s_topTs[i] == ts) return;   // duplicita
-  if (s_topCount < CHMU_ANIM_MAX) {
-    int p = s_topCount;
-    while (p > 0 && s_topTs[p - 1] > ts) { s_topTs[p] = s_topTs[p - 1]; s_topName[p] = s_topName[p - 1]; p--; }
-    s_topTs[p] = ts; s_topName[p] = name; s_topCount++;
-  } else if (ts > s_topTs[0]) {   // nahradime nejstarsi
-    int p = 0;
-    while (p < CHMU_ANIM_MAX - 1 && s_topTs[p + 1] < ts) { s_topTs[p] = s_topTs[p + 1]; s_topName[p] = s_topName[p + 1]; p++; }
-    s_topTs[p] = ts; s_topName[p] = name;
-  }
-}
-
-// -----------------------------------------------------------------------------
 //  Index directory listing
 //
 //  Scanned as it arrives, never stored. Reading it into a buffer first put a
@@ -137,32 +94,22 @@ static void topInsert(const String& name, const String& ts) {
 //  overlap, so the scan below has to tolerate seeing a name twice.
 // -----------------------------------------------------------------------------
 
-// topInsert() drops a timestamp it already holds, so a name seen twice at a
-// window boundary does not take two slots.
+struct LatestFrame { String name, timestamp; };
 static void scanTop(const char* text, void* user) {
-  (void)user;
+  auto& latest = *static_cast<LatestFrame*>(user);
   const char* pos = text;
   while (true) {
     const char* idx = strstr(pos, NAME_PREFIX); if (!idx) break;
     const char* end = strstr(idx, ".png");      if (!end) break;
     String name; name.concat(idx, (size_t)(end + 4 - idx));
     String ts = extractTimestamp(name);
-    if (ts.length()) topInsert(name, ts);
+    if (ts > latest.timestamp) { latest.name = name; latest.timestamp = ts; }
     pos = end + 4;
   }
 }
 
-static bool ensureAnimBuffer(int i) {
-  if (s_animBuf[i]) return true;
-  s_animBuf[i] = (uint8_t*)heap_caps_malloc(CHMU_MAX_PNG, MALLOC_CAP_SPIRAM);   // PSRAM only, viz vyse
-  return s_animBuf[i] != nullptr;
-}
-
-// Scan the directory listing into the top-N table. Shared by the animation and
-// the storm watch's single-frame fetch.
-static bool scanIndex(bool masked) {
+static bool scanIndex(LatestFrame& latest) {
   if (!Net_HeapOk("CHMU")) return false;
-  s_topCount = 0;
   WiFiClientSecure client; client.setInsecure();
   client.setHandshakeTimeout(NET_TLS_HANDSHAKE_S);
   HTTPClient http;
@@ -170,55 +117,23 @@ static bool scanIndex(bool masked) {
   http.setTimeout(15000);
   static const char* WANTED[] = { "Date" };
   http.collectHeaders(WANTED, 1);
-  if (!http.begin(client, baseUrl(masked))) return false;
+  if (!http.begin(client, CHMU_INDEX_URL)) return false;
   int code = http.GET();
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
   if (code != HTTP_CODE_OK) { http.end(); return false; }
-  long ilen = Net_ScanBody(http, scanTop, nullptr, "CHMU", s_poll);
+  long ilen = Net_ScanBody(http, scanTop, &latest, "CHMU");
   http.end();
-  return ilen > 0 && s_topCount > 0;
+  return ilen > 0 && latest.name.length() > 0;
 }
 
-bool CHMU_FetchLatest(bool masked, uint8_t* buf, size_t cap, size_t* outSize, String* name) {
+bool CHMU_FetchLatest(uint8_t* buf, size_t cap, size_t* outSize, String* name) {
   if (outSize) *outSize = 0;
   if (WiFi.status() != WL_CONNECTED || !buf) return false;
-  if (!scanIndex(masked)) return false;
-  const String& newest = s_topName[s_topCount - 1];
+  LatestFrame latest;
+  if (!scanIndex(latest)) return false;
   size_t sz = 0;
-  if (!downloadNameTo(masked, newest, buf, cap, &sz)) return false;
+  if (!downloadNameTo(latest.name, buf, cap, &sz)) return false;
   if (outSize) *outSize = sz;
-  if (name) *name = newest;
+  if (name) *name = latest.name;
   return true;
-}
-
-ChmuRefresh CHMU_FetchAnim(int wantN) {
-  if (WiFi.status() != WL_CONNECTED) return ChmuRefresh::Failed;
-  if (wantN > CHMU_ANIM_MAX) wantN = CHMU_ANIM_MAX;
-  if (wantN < 1) wantN = 1;
-
-  if (!scanIndex(s_masked)) return ChmuRefresh::Failed;
-  Serial.printf("CHMU%s: found %d filenames\n", s_masked ? " (masked)" : "", s_topCount);
-
-  int n = s_topCount < wantN ? s_topCount : wantN;
-  int startIdx = s_topCount - n;
-  // Both source directories publish the same filenames. Only reuse a
-  // complete set from the same directory.
-  if (s_animMasked == s_masked && s_animCount == n) {
-    int i = 0;
-    while (i < n && s_animName[i] == s_topName[startIdx + i]) ++i;
-    if (i == n) return ChmuRefresh::Unchanged;
-  }
-
-  int got = 0;
-  for (int i = 0; i < n; i++) {
-    if (!ensureAnimBuffer(i)) break;
-    size_t sz = 0;
-    if (downloadNameTo(s_masked, s_topName[startIdx + i], s_animBuf[i], CHMU_MAX_PNG, &sz)) {
-      s_animSize[i] = sz; s_animName[i] = s_topName[startIdx + i]; got++;
-    } else break;
-  }
-  s_animCount = got;
-  s_animMasked = s_masked;
-  Serial.printf("Weather radar: %d frames\n", got);
-  return got > 0 ? ChmuRefresh::Updated : ChmuRefresh::Failed;
 }

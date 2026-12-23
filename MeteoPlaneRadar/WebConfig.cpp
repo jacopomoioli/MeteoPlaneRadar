@@ -21,6 +21,7 @@
 #include "Display_ST7701.h"
 #include "PlaneIcon.h"
 #include "Watchdog.h"
+#include "Reboot.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -56,7 +57,7 @@ static bool s_wantRestart = false;
 // change is never left hanging until the next power cut, and ticking five
 // boxes in a row still costs one restart.
 #define RESTART_DELAY_MS 120000UL
-static JsonDocument  s_pend;             // lat, lon, radarSrc, screens{...}
+static JsonDocument  s_pend;             // lat, lon, screens{...}
 static bool          s_pendOn = false;
 static unsigned long s_pendAt = 0;       // millis() of the last such change
 static volatile bool s_updating = false;
@@ -94,7 +95,7 @@ static bool readBody(JsonDocument& doc) {
   return deserializeJson(doc, s_srv.arg("plain")) == DeserializationError::Ok;
 }
 
-static bool validAircraftConfig(JsonObjectConst cfg) {
+static bool validFeedConfig(JsonObjectConst cfg) {
   JsonVariantConst source = cfg["planeSource"];
   if (!source.isNull() && (!source.is<uint8_t>() || source.as<uint8_t>() > PLANE_SRC_TAR1090)) {
     s_srv.send(400, "application/json", "{\"error\":\"planeSource\"}");
@@ -103,6 +104,11 @@ static bool validAircraftConfig(JsonObjectConst cfg) {
   JsonVariantConst url = cfg["tar1090Url"];
   if (!url.isNull() && !Settings_ValidTar1090Url(url.as<const char*>())) {
     s_srv.send(400, "application/json", "{\"error\":\"tar1090Url\"}");
+    return false;
+  }
+  JsonVariantConst quotaUrl = cfg["chatGPTQuotaUrl"];
+  if (!quotaUrl.isNull() && !Settings_ValidChatGPTQuotaUrl(quotaUrl.as<const char*>())) {
+    s_srv.send(400, "application/json", "{\"error\":\"chatGPTQuotaUrl\"}");
     return false;
   }
   JsonVariantConst trail = cfg["planeTrailMin"];
@@ -122,6 +128,7 @@ static bool validAircraftConfig(JsonObjectConst cfg) {
 static const struct { const char* key; uint8_t idx; } SCR_KEYS[] = {
   { "clock",    SCREEN_CLOCK_I },  { "planes", SCREEN_PLANES_I }, { "meteo", SCREEN_METEO_I },
   { "forecast", SCREEN_FORECAST_I }, { "iss", SCREEN_ISS_I },
+  { "chatgpt", SCREEN_CHATGPT_I },
 };
 
 // Does anything held back differ from what the device runs with? Ticking a
@@ -130,7 +137,6 @@ static bool pendDiffers() {
   JsonObjectConst p = s_pend.as<JsonObjectConst>();
   if (!p["lat"].isNull() && fabs(p["lat"].as<double>() - Settings_Lat()) > 1e-6) return true;
   if (!p["lon"].isNull() && fabs(p["lon"].as<double>() - Settings_Lon()) > 1e-6) return true;
-  if (!p["radarSrc"].isNull() && p["radarSrc"].as<uint8_t>() != Settings_RadarSource()) return true;
   JsonObjectConst scr = p["screens"];
   if (!scr.isNull())
     for (auto& m : SCR_KEYS) {
@@ -172,7 +178,6 @@ static void pendOverlay(JsonObject o) {
     JsonObjectConst p = s_pend.as<JsonObjectConst>();
     if (!p["lat"].isNull())      o["lat"] = p["lat"];
     if (!p["lon"].isNull())      o["lon"] = p["lon"];
-    if (!p["radarSrc"].isNull()) o["radarSrc"] = p["radarSrc"];
     JsonObjectConst scr = p["screens"];
     if (!scr.isNull()) {
       JsonObject os = o["screens"];
@@ -317,7 +322,7 @@ static void handleGetConfig() {
 static void handlePostConfig() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!validAircraftConfig(doc.as<JsonObjectConst>())) return;
+  if (!validFeedConfig(doc.as<JsonObjectConst>())) return;
 
   // 0.8.6: the admin password is NOT changed here any more - see
   // handlePassword(). A "newPassword" or "password" key in the body is ignored.
@@ -325,7 +330,7 @@ static void handlePostConfig() {
   // 0.9.8: the restart-bound keys are taken out and held back (see s_pend).
   JsonObject in = doc.as<JsonObject>();
   bool held = false;
-  for (const char* k : { "lat", "lon", "radarSrc" }) {
+  for (const char* k : { "lat", "lon" }) {
     if (!in[k].isNull()) { s_pend[k] = in[k]; in.remove(k); held = true; }
   }
   JsonObjectConst screens = in["screens"];
@@ -425,6 +430,7 @@ static void handleStatus() {
     case ESP_RST_EXT:      rr = "reset pin"; break;
     default: break;
   }
+  if (const char* reason = Reboot_LastRequestedReason()) rr = reason;
   // 0.9.2: a watchdog restart the stuck-loop guard caused says what hung.
   if (const char* w = Watchdog_StuckWhat()) {
     static char rb[48];
@@ -639,7 +645,7 @@ static void handleImport() {
   if (!authed(doc)) return;
   JsonObjectConst cfg = doc["config"];
   if (cfg.isNull()) { s_srv.send(400, "application/json", "{\"error\":\"config\"}"); return; }
-  if (!validAircraftConfig(cfg)) return;
+  if (!validFeedConfig(cfg)) return;
   Settings_FromJson(cfg);
   NightMode_Apply();
   s_pend.clear(); s_pendOn = false;      // the import is the newer word
@@ -668,10 +674,11 @@ static void handlePassword() {
 
 static void handleReboot() {
   // 0.9.8: "Restart now" on the page - what was held back goes in first.
+  const auto reason = s_pendOn ? RebootReason::Settings : RebootReason::Requested;
   if (s_pendOn) { applyPending(); Serial.println("Settings changed, restarting on request"); }
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
-  ESP.restart();
+  Reboot_Now(reason);
 }
 
 static void handleReset() {
@@ -681,7 +688,7 @@ static void handleReset() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   Settings_ClearAll();
-  ESP.restart();
+  Reboot_Now(RebootReason::FactoryReset);
 }
 
 // Captive portal: whatever the phone asks for, hand it the setup page. Without
@@ -848,7 +855,7 @@ static void handleUpdateDone() {
   if (s_updOk) {
     s_srv.send(200, "text/plain", "OK");
     delay(400);
-    ESP.restart();
+    Reboot_Now(RebootReason::FirmwareUpdate);
     return;
   }
   s_srv.send(500, "text/plain", s_updErr.length() ? s_updErr : String("update failed"));

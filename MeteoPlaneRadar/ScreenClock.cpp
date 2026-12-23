@@ -211,7 +211,7 @@ static time_t moonNow() { return s_moonTest ? s_moonTest : time(nullptr); }
 
 // Rise and set for the local day of lt at the place the forecast is for,
 // worked out on the device (Moon.cpp) - once a day, or after the place changes.
-// Either time is "--" on a day the Moon does not rise or does not set.
+// A missing event can fall on the following local day.
 static bool moonToday(const struct tm& lt, char* rs, char* ss, size_t n, double* phase) {
   if (!Settings_HasLocation()) return false;
   static int    s_ymd = 0;
@@ -223,11 +223,27 @@ static bool moonToday(const struct tm& lt, char* rs, char* ss, size_t n, double*
     struct tm m = lt;
     m.tm_hour = m.tm_min = m.tm_sec = 0;
     m.tm_isdst = -1;
-    Moon_Times(mktime(&m), la, lo, &s_rise, &s_set);
+    const time_t midnight = mktime(&m);
+    Moon_Times(midnight, la, lo, &s_rise, &s_set);
+    if (!s_rise || !s_set) {
+      m.tm_mday++;
+      m.tm_isdst = -1;
+      time_t nextRise, nextSet;
+      Moon_Times(mktime(&m), la, lo, &nextRise, &nextSet);
+      if (!s_rise) s_rise = nextRise;
+      if (!s_set) s_set = nextSet;
+    }
     s_ymd = ymd; s_lat = la; s_lon = lo;
   }
-  if (s_rise) hhmmOf(rs, n, s_rise); else snprintf(rs, n, "--");
-  if (s_set)  hhmmOf(ss, n, s_set);  else snprintf(ss, n, "--");
+  auto formatMoonTime = [&](char* out, time_t event) {
+    if (!event) { snprintf(out, n, "--"); return; }
+    struct tm eventDate;
+    localtime_r(&event, &eventDate);
+    snprintf(out, n, "%d:%02d%s", eventDate.tm_hour, eventDate.tm_min,
+             eventDate.tm_yday == lt.tm_yday ? "" : "+1");
+  };
+  formatMoonTime(rs, s_rise);
+  formatMoonTime(ss, s_set);
   *phase = Moon_Phase(moonNow());
   return true;
 }
@@ -236,6 +252,12 @@ static bool moonToday(const struct tm& lt, char* rs, char* ss, size_t n, double*
 static int rowRoom(int top, int h) {
   const int a = Layout_ChordHalf(top), b = Layout_ChordHalf(top + h);
   return 2 * (a < b ? a : b) - 24;
+}
+
+static void clockWind(char* out, size_t cap, int direction) {
+  char unit[9];
+  Forecast_FormatWindUnit(unit, sizeof(unit), direction);
+  snprintf(out, cap, "%d %s", (int)lroundf(Forecast_CurrentWind()), unit);
 }
 
 static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
@@ -248,6 +270,12 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   snprintf(date, sizeof(date), "%s %d %s",
            Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
   {
+    char weekDate[48];
+    snprintf(weekDate, sizeof(weekDate), "%s", date);
+    const size_t len = strlen(weekDate);
+    if (strftime(weekDate + len, sizeof(weekDate) - len, "  W%V", &lt) &&
+        AAFont_TextW(fs->small, weekDate) <= rowRoom(L.aaDate - sa, sa + 4))
+      snprintf(date, sizeof(date), "%s", weekDate);
     const int w = AAFont_TextW(fs->small, date);
     Layout_Reserve(CX - w / 2 - 4, L.aaDate - sa - 4, w + 8, sa + 12);
     AAFont_DrawCentered(fs->small, date, CX, L.aaDate, C_GRAY);
@@ -271,7 +299,7 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   const float p = Forecast_CurrentPrecip();
   const bool hasRain = (p >= 0.05f);
   if (hasRain) snprintf(pbuf, sizeof(pbuf), "%.1f mm", p);
-  snprintf(wbuf, sizeof(wbuf), "%d km/h", (int)lroundf(Forecast_CurrentWind()));
+  clockWind(wbuf, sizeof(wbuf), Forecast_CurrentWindDir());
 
   // 0.9.7: in C today's max / min joins this row (its line went to the Moon).
   char mmx[24] = "";
@@ -283,7 +311,7 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   const int tw    = AAFont_TextW(fs->mid, tbuf);
   const int mw    = mmx[0] ? AAFont_TextW(fs->small, mmx) : 0;
   const int pw    = hasRain ? AAFont_TextW(fs->small, pbuf) : 0;
-  const int ww    = L.windInRow ? AAFont_TextW(fs->small, wbuf) : 0;
+  int ww          = L.windInRow ? AAFont_TextW(fs->small, wbuf) : 0;
   const int gap   = 16;
   auto rowW = [&](bool w) {
     return iconW + gap + tw + (mw ? 16 + mw : 0) + (hasRain ? 18 + pw : 0) + (w ? 18 + ww : 0);
@@ -291,7 +319,12 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   // Rain goes before wind: a row too wide for the disc loses the wind, not
   // the whole row (which is what a failed claim used to do).
   bool wind = L.windInRow;
-  if (wind && rowW(true) > rowRoom(L.aaWx - WX_ICON_R - 3, 2 * WX_ICON_R + 6)) wind = false;
+  const int weatherRoom = rowRoom(L.aaWx - WX_ICON_R - 3, 2 * WX_ICON_R + 6);
+  if (wind && rowW(true) > weatherRoom) {
+    clockWind(wbuf, sizeof(wbuf), -1);
+    ww = AAFont_TextW(fs->small, wbuf);
+    wind = rowW(true) <= weatherRoom;
+  }
   const int totalW = rowW(wind);
   const int x0 = CX - totalW / 2;
   if (Layout_Claim(x0 - 6, L.aaWx - WX_ICON_R - 3, totalW + 12, 2 * WX_ICON_R + 6)) {
@@ -402,7 +435,7 @@ void ScreenClock_Draw() {
     drawSmooth(fs, lt);
   } else {
     // --- Weekday and date (above the clock) ---
-    char date[40];
+    char date[48];
     snprintf(date, sizeof(date), "%s %d %s",
              Lang_WeekdayShort(lt.tm_wday), lt.tm_mday, Lang_MonthName(lt.tm_mon));
     // Long dates can outgrow the chord at size 2 - drop
@@ -411,6 +444,12 @@ void ScreenClock_Draw() {
     const ClockLay& L = clockLay();
     const uint8_t lay = Settings_ClockLayout();
     if (Layout_TextW(date, 2) > 2 * Layout_ChordHalf(L.pxDate + 16) - 16) dsize = 1;
+    char weekDate[48];
+    snprintf(weekDate, sizeof(weekDate), "%s", date);
+    const size_t len = strlen(weekDate);
+    if (strftime(weekDate + len, sizeof(weekDate) - len, "  W%V", &lt) &&
+        Layout_TextW(weekDate, dsize) <= rowRoom(L.pxDate, LY_CHAR_H(dsize)))
+      snprintf(date, sizeof(date), "%s", weekDate);
     Layout_ReserveTextCentered(date, dsize, CX, L.pxDate);
     UI_TextCentered(date, L.pxDate, C_GRAY, dsize);
 
@@ -440,7 +479,7 @@ void ScreenClock_Draw() {
       if (hasRain) snprintf(pbuf, sizeof(pbuf), "%.1f mm", p);
 
       char wbuf[16];
-      snprintf(wbuf, sizeof(wbuf), "%d km/h", (int)lroundf(Forecast_CurrentWind()));
+      clockWind(wbuf, sizeof(wbuf), Forecast_CurrentWindDir());
       // 0.9.7: in C today's max / min joins this row.
       char mmx[24] = "";
       if (lay == CLOCK_LAYOUT_SUN && Forecast_DayCount() > 0) {
@@ -451,7 +490,7 @@ void ScreenClock_Draw() {
       const int tw    = Layout_TextW(tbuf, 3);
       const int mw    = mmx[0] ? Layout_TextW(mmx, 2) : 0;
       const int pw    = hasRain ? Layout_TextW(pbuf, 2) : 0;
-      const int ww    = L.windInRow ? Layout_TextW(wbuf, 2) : 0;
+      int ww          = L.windInRow ? Layout_TextW(wbuf, 2) : 0;
       const int gap   = 14;
       const int WY = L.pxWx;
       auto rowW = [&](bool w) {
@@ -459,7 +498,12 @@ void ScreenClock_Draw() {
       };
       // Rain goes before wind (see the smooth version).
       bool wind = L.windInRow;
-      if (wind && rowW(true) > rowRoom(WY - WX_ICON_R - 3, 2 * WX_ICON_R + 6)) wind = false;
+      const int weatherRoom = rowRoom(WY - WX_ICON_R - 3, 2 * WX_ICON_R + 6);
+      if (wind && rowW(true) > weatherRoom) {
+        clockWind(wbuf, sizeof(wbuf), -1);
+        ww = Layout_TextW(wbuf, 2);
+        wind = rowW(true) <= weatherRoom;
+      }
       const int totalW = rowW(wind);
       const int x0 = CX - totalW / 2;
 

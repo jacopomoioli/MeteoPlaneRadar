@@ -76,6 +76,7 @@
 #define ADSB_MAX 100       // max aircraft held/drawn (airborne only)
 enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define TAR1090_URL_MAX 255
+#define CHATGPT_QUOTA_URL_MAX 255
 #define TAR1090_POSITION_MAX_AGE_S 30.0f
 #define PLANE_TRAIL_MAX_MIN 15
 
@@ -326,7 +327,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define SCREEN_FORECAST_I 3
 #define SCREEN_SETTINGS_I 4
 #define SCREEN_ISS_I      5
-#define SCREEN_N          6
+#define SCREEN_CHATGPT_I  6
+#define SCREEN_N          7
 
 // Automatic screen cycling: 0 = off, otherwise SECONDS between switches (it was
 // minutes up to 0.6.0 - see Settings.h).
@@ -341,28 +343,6 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define AUTO_ROTATE_PAUSE_MAX_MS 600000UL // ...and at most ten minutes
 
 // ---------------------------------------------------------------------------
-//  Weather radar source
-// ---------------------------------------------------------------------------
-//
-// 0.8.0: the masked CHMU composite was APPENDED as 2 rather than slotted in
-// next to plain CHMU. The number is stored in NVS, so renumbering would switch an
-// existing device from RainViewer to something else on update.
-//
-//   CHMU         maxz/png/        - the plain MAX_Z composite. Every echo the
-//                                   radars see, at full colour.
-//   CHMU masked  maxz/png_masked/ - the same MAX_Z picture, but CHMU checks it
-//                                   against PseudoCAPPI 2 km: only where the
-//                                   rain actually reaches the ground (>= 7 dBZ
-//                                   at 2 km) is it drawn at full colour; the
-//                                   rest - rain evaporating on the way down,
-//                                   anvils of distant storms - comes out paler.
-//                                   Same file names, same geometry, so it goes
-//                                   through exactly the same code.
-#define RADAR_SRC_CHMU        0
-#define RADAR_SRC_RAINVIEWER  1
-#define RADAR_SRC_CHMU_MASKED 2
-#define RADAR_SRC_MAX         2
-
 // RainViewer: free, no key, non-commercial. The JSON lists the available
 // frames, the tiles come from the tile cache in standard Web Mercator z/x/y.
 #define RV_INDEX_URL "https://api.rainviewer.com/public/weather-maps.json"
@@ -392,7 +372,7 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // to pass.
 #define RV_TILE_RETRY    3
 #define RV_TILE_RETRY_MS 400
-#define RV_ANIM_MAX  6          // frames kept, to match the CHMU animation
+#define RV_ANIM_MAX  6          // frames kept
 // A tile PNG is usually a few kB, but a tile full of heavy precipitation is far
 // bigger - and a response that does not fit the buffer is refused outright,
 // which showed up as squares that went missing exactly where it was raining

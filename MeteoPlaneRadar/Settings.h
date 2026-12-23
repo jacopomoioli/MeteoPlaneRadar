@@ -106,8 +106,6 @@ uint8_t  Settings_DotsHideSec();
 void     Settings_SetDotsHideSec(uint8_t s);
 
 // --- Weather radar ----------------------------------------------------------
-uint8_t Settings_RadarSource();            // RADAR_SRC_CHMU / _RAINVIEWER / _CHMU_MASKED
-void    Settings_SetRadarSource(uint8_t s);
 
 // --- Storm watch (0.8.0) ----------------------------------------------------
 // With StormOnly on, the weather radar is left out of the automatic cycling
@@ -123,6 +121,8 @@ void     Settings_SetStormKm(uint16_t km);
 PlaneSource Settings_DefaultPlaneSource();
 const char* Settings_Tar1090Url();
 bool Settings_ValidTar1090Url(const char* url);  // empty clears the endpoint
+const char* Settings_ChatGPTQuotaUrl();
+bool Settings_ValidChatGPTQuotaUrl(const char* url);  // empty clears the endpoint
 uint8_t Settings_PlaneTrailMin();              // 0 disables trails
 uint8_t Settings_PlanePollSec();               // 0 uses the radar range
 
@@ -179,6 +179,7 @@ enum PlaneMapFlag : uint8_t {
 };
 uint8_t Settings_PlaneMapFlags();
 uint16_t Settings_AirlineLogoScalePct();
+bool Settings_PlaneMilitary();
 
 // Size of the aircraft icons on the radar, as a percentage of the base
 // silhouette size (PLANE_ICON_SCALE_MIN .. PLANE_ICON_SCALE_MAX, 100 = as

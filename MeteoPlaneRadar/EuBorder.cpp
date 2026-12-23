@@ -159,25 +159,45 @@ static uint16_t contrastColour(int x, int y, int w, int h, uint16_t want) {
 // round-screen clipping, label placement and collision checks.
 static void drawMapLabel(const char* label, ProjectFn project, float lat, float lon,
                          int cx, int cy, long r2, uint16_t dotColor, uint16_t textColor,
-                         bool isAirport) {
+                         bool isAirport, const EuAirport* runway = nullptr) {
   int sx, sy;
   project(lat, lon, &sx, &sy);
   const long dx = sx - cx, dy = sy - cy;
   if (dx * dx + dy * dy > r2) return;
 
-  // Claim the marker and label as one rectangle, trying the right side first.
-  const int tw = Layout_TextW(label, 1);
-  const int ty = sy - 4;
-  int tx = sx + 9;
-  if (!Layout_Claim(sx - 5, ty - 2, tw + 17, 12)) {
-    tx = sx - 9 - tw;
-    if (!Layout_Claim(tx - 2, ty - 2, tw + 17, 12)) return;
+  int x1 = sx, y1 = sy, x2 = sx, y2 = sy;
+  bool showRunway = false;
+  if (runway && (runway->runwayLon1 || runway->runwayLat1)) {
+    project(ptLat(runway->runwayLat1), ptLon(runway->runwayLon1), &x1, &y1);
+    project(ptLat(runway->runwayLat2), ptLon(runway->runwayLon2), &x2, &y2);
+    showRunway = abs(x1 - x2) >= 3 || abs(y1 - y2) >= 3;
+  }
+
+  // Claim the whole runway and label together. If the runway won't fit,
+  // retain the airport square wherever its smaller reservation fits.
+  const int tw = Layout_TextW(label, 1), ty = sy - 4;
+  int tx;
+  auto claim = [&](bool bar) {
+    const int left = bar ? min(sx - 5, min(x1, x2) - 2) : sx - 5;
+    const int right = bar ? max(sx + 5, max(x1, x2) + 2) : sx + 5;
+    const int top = bar ? min(ty - 2, min(y1, y2) - 2) : ty - 2;
+    const int bottom = bar ? max(ty + 10, max(y1, y2) + 3) : ty + 10;
+    tx = right + 4;
+    if (Layout_Claim(left, top, tx + tw + 3 - left, bottom - top)) return true;
+    tx = left - 4 - tw;
+    return Layout_Claim(tx - 2, top, right + 1 - (tx - 2), bottom - top);
+  };
+  if (!claim(showRunway)) {
+    if (!showRunway || !claim(false)) return;
+    showRunway = false;
   }
 
   // Weather labels need contrast against the precipitation underneath.
   const uint16_t dc = contrastColour(sx - 3, sy - 3, 7, 7, dotColor);
   const uint16_t tc = contrastColour(tx, ty, tw, 8, textColor);
-  if (isAirport) {
+  if (showRunway) {
+    gfx->drawLine(x1, y1, x2, y2, dotColor);
+  } else if (isAirport) {
     gfx->drawRect(sx - 3, sy - 3, 7, 7, dc);
   } else {
     if (dc != dotColor) gfx->fillCircle(sx, sy, 4, dotColor);
@@ -220,7 +240,7 @@ void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
 }
 
 void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
-                           bool useIata, float lat0, float lat1, float lon0, float lon1) {
+                           bool useIata, bool drawRunways, float lat0, float lat1, float lon0, float lon1) {
   constexpr uint16_t airportColor = 0x7E9F;  // light blue
   const long r2 = (long)radius * radius;
   for (const auto& airport : EU_AIRPORTS) {
@@ -229,6 +249,6 @@ void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_
     if (lat < lat0 || lat > lat1 || lon < lon0 || lon > lon1) continue;
     const char* label = useIata && airport.iata[0] ? airport.iata : airport.icao;
     drawMapLabel(label, project, lat, lon, cx, cy, r2,
-                 airportColor, airportColor, true);
+                 airportColor, airportColor, true, drawRunways ? &airport : nullptr);
   }
 }

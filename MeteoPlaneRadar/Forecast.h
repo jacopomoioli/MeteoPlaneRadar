@@ -28,6 +28,7 @@ struct FcHour {
   float  temp  = 0;    // degC
   float  precip = 0;   // mm
   float  wind  = 0;    // km/h
+  int16_t windDir = -1; // degrees from north, or unavailable
   int    code  = 0;    // WMO weather code
 };
 
@@ -69,6 +70,8 @@ bool  Forecast_CurrentValid();
 float Forecast_CurrentTemp();
 float Forecast_CurrentPrecip();
 float Forecast_CurrentWind();     // km/h
+int   Forecast_CurrentWindDir();  // degrees from north, or -1
+void  Forecast_FormatWindUnit(char* out, size_t cap, int direction);
 int   Forecast_CurrentCode();
 
 // Today's sun times as UTC epochs. False when nothing has been fetched yet, in

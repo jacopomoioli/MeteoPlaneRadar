@@ -120,6 +120,7 @@ td:first-child{color:var(--mut);width:50%}
   <button data-tab="tClock"  data-copy="tabClock">Clock</button>
   <button data-tab="tPlanes" data-copy="tabPlanes">Aircraft</button>
   <button data-tab="tMeteo"  data-copy="tabMeteo">Weather radar</button>
+  <button data-tab="tChatGPT">ChatGPT</button>
   <button data-tab="tSys"    data-copy="tabSys">System</button>
 </nav>
 
@@ -372,6 +373,7 @@ td:first-child{color:var(--mut);width:50%}
     </div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-copy="planeCityNames">City names</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineLogos"><span data-copy="planeAirlineLogos">Airline logos</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeMilitary">Highlight military aircraft</label></div>
     <div class="row"><label for="planeAirlineLogoBackground">Airline logo background</label>
       <select id="planeAirlineLogoBackground">
         <option value="white">White</option>
@@ -438,15 +440,6 @@ td:first-child{color:var(--mut);width:50%}
 <section id="tMeteo" class="tab hide">
   <div class="card">
     <h2 data-copy="radar">Weather radar</h2>
-    <div class="row"><label data-copy="radarSrc">Data source</label>
-      <select id="radarSrc">
-        <option value="0" data-copy="srcChmu">CHMU (sharper, Czechia only)</option>
-        <option value="2" data-copy="srcChmuM">CHMU masked (only rain reaching the ground)</option>
-        <option value="1" data-copy="srcRv">RainViewer (Europe and beyond)</option>
-      </select></div>
-    <p class="hint" data-copy="srcDiff"></p>
-    <p class="hint" data-copy="radarHint">Outside Czechia CHMU has no data and the screen stays blank — use RainViewer.</p>
-    <p class="hint" data-copy="restartHint"></p>
     <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-copy="mtLegend">Show the legend (dBZ / mm/h)</span></label></div>
     <p class="hint" data-copy="mtLegendHint">The legend takes up the left edge of the map. If you know the scale, hide it and see more ground.</p>
 
@@ -457,6 +450,18 @@ td:first-child{color:var(--mut);width:50%}
       <div class="row"><label data-copy="stormKm">Within (km)</label><input type="number" id="stormKm" min="5" max="250" step="5"></div>
     </div>
     <p class="hint" data-copy="stormHint"></p>
+  </div>
+</section>
+
+<!-- ================= CHATGPT ================= -->
+<section id="tChatGPT" class="tab hide">
+  <div class="card">
+    <h2>ChatGPT</h2>
+    <div class="row"><label for="chatGPTQuotaUrl">Quota bridge endpoint</label>
+      <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
+             placeholder="http://192.168.1.20:8765/quota"></div>
+    <p class="hint">Enter the full quota feed URL as reachable from the radar.</p>
+    <div class="row"><label class="chk"><input type="checkbox" id="sChatGPT">Enable the ChatGPT screen</label></div>
   </div>
 </section>
 
@@ -535,16 +540,14 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   remoteHint:"The range only applies to the Aircraft and Weather screens. Using this pauses the automatic cycling.",
   location:"Location",findCity:"Find a town",search:"Search",found:"Found",lat:"Latitude",lon:"Longitude",
   screens:"Screens",
-  scrClock:"Clock",scrPlanes:"Aircraft",scrMeteo:"Weather radar",scrForecast:"Forecast",scrIss:"ISS",board:"Board",
+  scrClock:"Clock",scrPlanes:"Aircraft",scrMeteo:"Weather radar",scrForecast:"Forecast",scrIss:"ISS",scrChatGPT:"ChatGPT",board:"Board",
   scrHint:"Disabled screens are skipped and their tab on this page is hidden. The Aircraft and Weather radar tabs stay visible while the aircraft nearby alert or storm-only radar is enabled. The Settings screen on the display is always reachable.",
   autoRotate:"Auto cycling (seconds, 0 = off)",
   dotsHide:"Screen dots at the top",dotsAlways:"always shown",dots3:"hide after 3 s",dots5:"hide after 5 s",dots10:"hide after 10 s",
   dotsHint:"The dots show which screen you are on. They appear after a switch or a touch and go away after the chosen time. They always stay on the Settings screen, are not shown with an aircraft alert, and at night the auto cycling does not bring them up - only a touch, a long press or a switch from the browser does.",
   rotHint:"Cycling is paused by a swipe, a long press or a switch from the browser - for three times the interval, then it resumes on its own. A plain tap does not stop it; an open aircraft detail holds it. It does not run on the Settings screen.",
-  radar:"Weather radar",radarSrc:"Data source",srcChmu:"CHMU (sharper, Czechia only)",
-  srcRv:"RainViewer (Europe and beyond)",mtLegend:"Show the legend (dBZ / mm/h)",
+  radar:"Weather radar",mtLegend:"Show the legend (dBZ / mm/h)",
   mtLegendHint:"The legend takes up the left edge of the map. If you know the scale, hide it and see more ground.",
-  radarHint:"Outside Czechia CHMU has no data and the screen stays blank — use RainViewer.",
   brightness:"Brightness",clockHdr:"Clock",briDay:"Day brightness",briNight:"Night brightness",
   nightAuto:"Switch automatically with the sun",
   nightMode:"Night brightness",nmManual:"by hand (tap the clock)",nmSun:"with the sun",nmClock:"by the clock",
@@ -591,8 +594,6 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   paKm:"Within (km)",paSec:"Show for (seconds)",
   paMode:"What to show",paMode0:"The aircraft detail at once",paMode1:"The radar first, then the detail",paMode2:"Only the radar with the aircraft marked",paModeHint:"On the radar the aircraft gets a cyan ring and the line under the clock says how far away it is. With the radar first, it is shown for about a quarter of the time set (at least 5 s, at most 15 s) and the detail gets the rest.",
   paHint:"When an aircraft comes close, the device switches to it for a moment. The Aircraft screen then never comes up in the cycling by itself: as soon as an aircraft comes this close, the device switches to it, shows that aircraft (the radar, its detail, or one after the other) and after the set time goes back to where it was. Each aircraft is shown once (per 15 minutes). Works without automatic cycling too. The window view (above) takes priority - an aircraft you can see from the window is shown even if it is further away than another one behind the house. Touching the screen during the alert ends it and stays on the aircraft.",
-  srcChmuM:"CHMU masked (only rain reaching the ground)",
-  srcDiff:"CHMU shows everything the radars see at full colour - including rain that evaporates before it reaches the ground and the anvils of distant storms. CHMU masked is the same picture, but at full colour only where measurements at 2 km say the rain actually reaches the ground; the rest is paler. For 'will it rain here?' masked is more accurate, for watching storms the full one is better.",
   clockFont:"Typeface (all screens)",fontThin:"Inter thin",fontPixel:"pixel (original)",
   altHdr:"Colours by altitude",altBelow:"below {a}",altB1:"Boundary 1 ({u})",altB2:"Boundary 2 ({u})",
   altB3:"Boundary 3 ({u})",altDef:"Default colours and boundaries",
@@ -825,7 +826,7 @@ function rgb565ToHex(v){const r=(v>>11&31)*255/31|0,g=(v>>5&63)*255/63|0,b=(v&31
 function hexToRgb565(h){const r=parseInt(h.substr(1,2),16),g=parseInt(h.substr(3,2),16),b=parseInt(h.substr(5,2),16);
  return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);}
 
-const SCR=[[0,"scrClock"],[1,"scrPlanes"],[5,"scrIss"],[2,"scrMeteo"],[3,"scrForecast"],[4,"settings"]];
+const SCR=[[0,"scrClock"],[1,"scrPlanes"],[5,"scrIss"],[2,"scrMeteo"],[3,"scrForecast"],[6,"scrChatGPT"],[4,"settings"]];
 function drawScrBtns(cur,enabled){
  $("scrBtns").innerHTML=SCR.map(([i,k])=>{
   const on=enabled?enabled[i]:true;
@@ -897,7 +898,7 @@ async function restartNow(){try{await fetch("/api/reboot",{method:"POST"});}catc
 function saveLoc(){const la=parseFloat($("lat").value),lo=parseFloat($("lon").value);
  if(isNaN(la)||isNaN(lo))return;autoSaveObj("loc",{lat:la,lon:lo});}
 ["lat","lon"].forEach(id=>$(id).addEventListener("change",saveLoc));
-const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast",iss:"sIss"};
+const SCR_IDS={clock:"sClock",planes:"sPlanes",meteo:"sMeteo",forecast:"sForecast",iss:"sIss",chatgpt:"sChatGPT"};
 function saveScreens(){const o={};for(const k in SCR_IDS)o[k]=$(SCR_IDS[k]).checked;autoSaveObj("screens",{screens:o});}
 Object.values(SCR_IDS).forEach(id=>$(id).addEventListener("change",saveScreens));
 
@@ -923,13 +924,13 @@ const AUTO = [
  ["onlyCallsign","change","onlyCallsign",e=>e.checked],
  ["squawkAlert","change","squawkAlert",e=>e.checked],
  ["meteoLegend","change","meteoLegend",e=>e.checked],
- ["radarSrc","change","radarSrc",e=>+e.value],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["planeLakes","change","planeLakes",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
  ["planeAirlineLogos","change","planeAirlineLogos",e=>e.checked],
+ ["planeMilitary","change","planeMilitary",e=>e.checked],
  ["planeAirlineLogoScale","input","planeAirlineLogoScale",e=>+e.value],
  ["planeAirlineLogoBackground","change","planeAirlineLogoBackground",e=>e.value],
  ["planeAirlineName","change","planeAirlineName",e=>e.checked],
@@ -943,6 +944,7 @@ const AUTO = [
  ["stormKm","change","stormKm",e=>+e.value],
  ["planeSource","change","planeSource",e=>+e.value],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
+ ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
  ["planeAlert","change","planeAlert",e=>e.checked],
  ["planeAlertKm","change","planeAlertKm",e=>+e.value],
  ["planeAlertSec","change","planeAlertSec",e=>+e.value],
@@ -1033,13 +1035,16 @@ async function load(){
  $("sClock").checked=CFG.screens.clock;$("sPlanes").checked=CFG.screens.planes;
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
  $("sIss").checked=CFG.screens.iss;
- $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);$("radarSrc").value=CFG.radarSrc;
+ $("sChatGPT").checked=!!CFG.screens.chatgpt;
+ $("chatGPTQuotaUrl").value=CFG.chatGPTQuotaUrl||"";
+ $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
  $("planeLegend").checked=CFG.planeLegend!==false;
  $("planeLakes").checked=CFG.planeLakes!==false;
  $("planeAirports").checked=CFG.planeAirports!==false;
  $("planeCityNames").checked=CFG.planeCityNames!==false;
  $("planeAirlineLogos").checked=CFG.planeAirlineLogos!==false;
+ $("planeMilitary").checked=CFG.planeMilitary===true;
  $("planeAirlineLogoBackground").value=CFG.planeAirlineLogoBackground==="transparent"?"transparent":"white";
  $("planeAirlineLogoScale").value=CFG.planeAirlineLogoScale??100;
  updateAirlineLogoScale();
