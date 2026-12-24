@@ -8,6 +8,7 @@
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
 // =============================================================================
 #include "ADSB.h"
+#include "Buzzer.h"
 #include "FeedJobs.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -631,6 +632,21 @@ bool ADSB_Request(double lat, double lon, float radiusKm, void (*done)(bool)) {
   }, [] {
     if (s_request.generation != s_requestGeneration) return;
     if (s_request.ok) {
+      if (Settings_SquawkAlert() && Settings_BuzzerSquawk()) {
+        for (int i = 0; i < s_request.count; ++i) {
+          const Aircraft& a = s_tmp[i];
+          if (a.onGround || !a.hex[0]) continue;
+          const char* code = ADSB_EmergencyCode(a);
+          if (!code) continue;
+          const int prev = ADSB_FindByHex(a.hex);
+          const char* previousCode = prev >= 0 && !s_list[prev].onGround
+                                       ? ADSB_EmergencyCode(s_list[prev]) : nullptr;
+          if (!previousCode || strcmp(code, previousCode) != 0) {
+            Buzzer_Request(BuzzerSound::Squawk);
+            break;
+          }
+        }
+      }
       s_count = s_request.count;
       for (int i = 0; i < s_count; ++i) s_list[i] = s_tmp[i];
       ++s_revision;

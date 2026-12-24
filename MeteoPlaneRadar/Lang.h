@@ -14,10 +14,6 @@
   X(S_SETTINGS,         "Settings") \
   X(S_BRIGHTNESS,       "Brightness") \
   X(S_NOT_CONNECTED,    "not connected") \
-  X(S_TOP,              "Top") \
-  X(S_UNITS_AVIA,       "Units: aviation") \
-  X(S_UNITS_METRIC,     "Units: metric") \
-  X(S_WEB_HINT,         "Settings in a browser:") \
   X(S_AIRCRAFT,         "Aircraft") \
   X(S_ALTITUDE,         "Altitude") \
   X(S_SPEED,            "Speed") \

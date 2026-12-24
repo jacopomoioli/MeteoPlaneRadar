@@ -69,6 +69,7 @@
 #include "esp_system.h"
 
 #include "TCA9554.h"
+#include "Buzzer.h"
 #include "Board.h"
 #include "Display_ST7701.h"
 #include "Canvas16.h"
@@ -744,25 +745,10 @@ static void displayWatchdog() {
 #endif
 }
 
-// Waveshare's demo drives EXIO8 high for sound and low for silence.
-static void buzzerTestTick(bool updating) {
-  static bool needsOff = false;
-  static unsigned long startedAt = 0;
-  const bool requested = WebConfig_TakeBuzzerTest();
-  if (requested && !updating) {
-    // Even a failed I2C write may have reached the expander; always turn it off.
-    needsOff = true;
-    startedAt = millis();
-    TCA9554_SetPin(EXIO_BUZZER, true);
-  }
-  if (needsOff && (updating || millis() - startedAt >= 1000)) {
-    needsOff = !TCA9554_SetPin(EXIO_BUZZER, false);
-  }
-}
-
 void loop() {
   const bool updating = WebConfig_UpdateBusy();
-  buzzerTestTick(updating);
+  if (WebConfig_TakeBuzzerTest()) Buzzer_Request(BuzzerSound::Test);
+  Buzzer_Tick(updating);
 
   // A firmware upload owns the machine: writing flash suspends the PSRAM cache
   // from under the RGB DMA, so nothing may draw, and every spare cycle should
@@ -876,6 +862,8 @@ void loop() {
   static unsigned long lastDraw = 0;
   static bool wantDraw = false;
   const bool locating = GeoIP_Pending();
+  if (s_screen != SCREEN_CHATGPT_I && (Settings_BuzzerQuotaReset() || Settings_BuzzerQuotaEmpty()))
+    ScreenChatGPT_Tick();
   if (!locating || (s_screen != SCREEN_PLANES_I && s_screen != SCREEN_METEO_I))
     wantDraw |= activeTick();
   if (wantDraw && millis() - lastDraw >= 80) {

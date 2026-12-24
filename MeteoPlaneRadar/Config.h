@@ -183,14 +183,6 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define ROUTE_CACHE_N  8     // remembered answers (keyed on the callsign)
 
 // ---------------------------------------------------------------------------
-//  Map orientation
-//  The user picks which compass bearing sits at the TOP of the aircraft radar,
-//  i.e. the direction they are looking. The step must divide 90 evenly,
-//  otherwise the exact cardinal directions (east / west) become unreachable.
-// ---------------------------------------------------------------------------
-#define MAP_ROT_STEP_DEG 45    // degrees per button press (45 -> 8 positions)
-
-// ---------------------------------------------------------------------------
 //  Touch
 // ---------------------------------------------------------------------------
 // Both controllers drop the odd sample in the middle of a drag, and a failed

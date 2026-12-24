@@ -329,6 +329,7 @@ td:first-child{color:var(--mut);width:50%}
     <div class="row"><label data-copy="altMax">Maximum altitude</label><input type="number" id="altMax" min="0" max="60000"></div>
     <div class="row"><label class="chk"><input type="checkbox" id="onlyCallsign"><span data-copy="onlyCs">Only aircraft with a callsign</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="squawkAlert"><span data-copy="sqAlert">Alert on emergency squawks (7500/7600/7700)</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="buzzerSquawk"><span data-copy="buzzerSquawk">Play buzzer for emergency squawk alerts</span></label></div>
     <div class="row"><label data-copy="watch">Watched callsign or ICAO</label><input type="text" id="watch" maxlength="9" placeholder="CSA1234"></div>
     <p class="hint" data-copy="planesHint">Filters affect drawing only. They never hide an emergency squawk or a watched aircraft.</p>
   </div>
@@ -462,6 +463,8 @@ td:first-child{color:var(--mut);width:50%}
              placeholder="http://192.168.1.20:8765/quota"></div>
     <p class="hint">Enter the full quota feed URL as reachable from the radar.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="sChatGPT">Enable the ChatGPT screen</label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaReset"><span data-copy="buzzerQuotaReset">Play buzzer when the 5-hour limit resets</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaEmpty"><span data-copy="buzzerQuotaEmpty">Play buzzer when 5-hour quota reaches 0%</span></label></div>
   </div>
 </section>
 
@@ -564,6 +567,9 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   secColor:"Seconds colour",metric:"Metric units (m, km/h)",topBearing:"Window faces (top of the radar)",
   planes:"Aircraft",altMin:"Lowest altitude ({u})",altMax:"Highest altitude ({u})",
   onlyCs:"Only aircraft with a callsign",sqAlert:"Alert on emergency squawks (7500/7600/7700)",
+  buzzerSquawk:"Play buzzer for emergency squawk alerts",
+  buzzerQuotaReset:"Play buzzer when the 5-hour limit resets",
+  buzzerQuotaEmpty:"Play buzzer when 5-hour quota reaches 0%",
   watch:"Watched callsign or ICAO",
   planesHint:"Filters affect drawing only. They never hide an emergency squawk or a watched aircraft.",
   planesView:"Radar view",
@@ -927,7 +933,8 @@ const AUTO = [
  ["altMin","change","altMin",e=>fOut(+e.value)],
  ["altMax","change","altMax",e=>fOut(+e.value)],
  ["onlyCallsign","change","onlyCallsign",e=>e.checked],
- ["squawkAlert","change","squawkAlert",e=>e.checked],
+  ["squawkAlert","change","squawkAlert",e=>e.checked],
+  ["buzzerSquawk","change","buzzerSquawk",e=>e.checked],
  ["meteoLegend","change","meteoLegend",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
@@ -949,7 +956,9 @@ const AUTO = [
  ["stormKm","change","stormKm",e=>+e.value],
  ["planeSource","change","planeSource",e=>+e.value],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
- ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
+  ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
  ["planeAlertKm","change","planeAlertKm",e=>+e.value],
  ["planeAlertSec","change","planeAlertSec",e=>+e.value],
@@ -1041,7 +1050,9 @@ async function load(){
  $("sMeteo").checked=CFG.screens.meteo;$("sForecast").checked=CFG.screens.forecast;
  $("sIss").checked=CFG.screens.iss;
  $("sChatGPT").checked=!!CFG.screens.chatgpt;
- $("chatGPTQuotaUrl").value=CFG.chatGPTQuotaUrl||"";
+  $("chatGPTQuotaUrl").value=CFG.chatGPTQuotaUrl||"";
+  $("buzzerQuotaReset").checked=!!CFG.buzzerQuotaReset;
+  $("buzzerQuotaEmpty").checked=!!CFG.buzzerQuotaEmpty;
  $("autoRotate").value=CFG.autoRotate;$("dotsHide").value=String(CFG.dotsHide||0);
  $("meteoLegend").checked=CFG.meteoLegend;$("showRoute").checked=CFG.showRoute!==false;
  $("planeLegend").checked=CFG.planeLegend!==false;
@@ -1066,7 +1077,8 @@ async function load(){
  $("clockColor").value=rgb565ToHex(CFG.clockColor);$("secColor").value=rgb565ToHex(CFG.secColor);
  FILT_FT=[CFG.altMin,CFG.altMax];
  pwState();
- $("onlyCallsign").checked=CFG.onlyCallsign;$("squawkAlert").checked=CFG.squawkAlert;$("watch").value=CFG.watch||"";
+  $("onlyCallsign").checked=CFG.onlyCallsign;$("squawkAlert").checked=CFG.squawkAlert;$("watch").value=CFG.watch||"";
+  $("buzzerSquawk").checked=!!CFG.buzzerSquawk;
  $("clockFont").value=(CFG.clockFont!=null)?CFG.clockFont:1;
  BANDS_M=(CFG.altBands||[2000,6000,10000]).slice();
  (CFG.altColors||[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));

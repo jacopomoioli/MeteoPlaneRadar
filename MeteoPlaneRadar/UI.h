@@ -19,6 +19,7 @@
 #define C_GRAY   0x8410
 #define C_DKGRAY 0x2124
 #define C_CYAN   0x05FF
+#define C_BLUE   0x001F
 #define C_ORANGE 0xFC00   // altitude band 2-6 km
 
 // Blend an RGB565 pixel using a four-bit opacity.

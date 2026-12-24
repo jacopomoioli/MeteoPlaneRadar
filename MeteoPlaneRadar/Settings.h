@@ -220,6 +220,12 @@ bool     Settings_OnlyWithCallsign();
 void     Settings_SetOnlyWithCallsign(bool on);
 bool     Settings_SquawkAlert();
 void     Settings_SetSquawkAlert(bool on);
+ bool     Settings_BuzzerQuotaReset();
+ void     Settings_SetBuzzerQuotaReset(bool on);
+ bool     Settings_BuzzerQuotaEmpty();
+ void     Settings_SetBuzzerQuotaEmpty(bool on);
+ bool     Settings_BuzzerSquawk();
+ void     Settings_SetBuzzerSquawk(bool on);
 const char* Settings_WatchCallsign();      // "" = nothing watched
 void     Settings_SetWatchCallsign(const char* s);
 

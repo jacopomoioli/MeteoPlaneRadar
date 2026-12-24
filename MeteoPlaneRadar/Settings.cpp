@@ -119,6 +119,9 @@ static uint16_t s_altMin = 0;
 static uint16_t s_altMax = 60000;
 static bool     s_onlyCs = false;
 static bool     s_sqAlert = true;
+static bool     s_buzzerQuotaReset = false;
+static bool     s_buzzerQuotaEmpty = false;
+static bool     s_buzzerSquawk = false;
 static char     s_watch[10] = "";
 
 // --- UI state ---
@@ -230,6 +233,9 @@ void Settings_Begin() {
     s_altMax = prefs.getUShort("altHi", 60000);
     s_onlyCs = prefs.getBool("onlyCs", false);
     s_sqAlert = prefs.getBool("sqAl", true);
+    s_buzzerQuotaReset = prefs.getBool("buzzQReset", false);
+    s_buzzerQuotaEmpty = prefs.getBool("buzzQEmpty", false);
+    s_buzzerSquawk = prefs.getBool("buzzSquawk", false);
     prefs.getString("watch", s_watch, sizeof(s_watch));
     s_rngP   = prefs.getUChar("rngP", 1);
     s_rngM   = prefs.getUChar("rngM", 1);
@@ -619,6 +625,21 @@ bool Settings_OnlyWithCallsign() { return s_onlyCs; }
 void Settings_SetOnlyWithCallsign(bool on) { s_onlyCs = on; putBool("onlyCs", on); }
 bool Settings_SquawkAlert() { return s_sqAlert; }
 void Settings_SetSquawkAlert(bool on) { s_sqAlert = on; putBool("sqAl", on); }
+bool Settings_BuzzerQuotaReset() { return s_buzzerQuotaReset; }
+void Settings_SetBuzzerQuotaReset(bool on) {
+  s_buzzerQuotaReset = on;
+  putBool("buzzQReset", on);
+}
+bool Settings_BuzzerQuotaEmpty() { return s_buzzerQuotaEmpty; }
+void Settings_SetBuzzerQuotaEmpty(bool on) {
+  s_buzzerQuotaEmpty = on;
+  putBool("buzzQEmpty", on);
+}
+bool Settings_BuzzerSquawk() { return s_buzzerSquawk; }
+void Settings_SetBuzzerSquawk(bool on) {
+  s_buzzerSquawk = on;
+  putBool("buzzSquawk", on);
+}
 const char* Settings_WatchCallsign() { return s_watch; }
 void Settings_SetWatchCallsign(const char* s) {
   if (!s) s = "";
@@ -734,6 +755,9 @@ void Settings_ToJson(JsonObject o) {
   o["altMax"] = s_altMax;
   o["onlyCallsign"] = s_onlyCs;
   o["squawkAlert"] = s_sqAlert;
+  o["buzzerQuotaReset"] = s_buzzerQuotaReset;
+  o["buzzerQuotaEmpty"] = s_buzzerQuotaEmpty;
+  o["buzzerSquawk"] = s_buzzerSquawk;
   o["watch"] = s_watch;
   o["hasPassword"] = Settings_HasAdminPassword();
   JsonObject scr = o["screens"].to<JsonObject>();
@@ -883,6 +907,9 @@ bool Settings_FromJson(JsonObjectConst in) {
   }
   setIf("onlyCallsign", [](JsonVariantConst v){ Settings_SetOnlyWithCallsign(v.as<bool>()); });
   setIf("squawkAlert",  [](JsonVariantConst v){ Settings_SetSquawkAlert(v.as<bool>()); });
+  setIf("buzzerQuotaReset", [](JsonVariantConst v){ Settings_SetBuzzerQuotaReset(v.as<bool>()); });
+  setIf("buzzerQuotaEmpty", [](JsonVariantConst v){ Settings_SetBuzzerQuotaEmpty(v.as<bool>()); });
+  setIf("buzzerSquawk", [](JsonVariantConst v){ Settings_SetBuzzerSquawk(v.as<bool>()); });
   setIf("watch",        [](JsonVariantConst v){ Settings_SetWatchCallsign(v.as<const char*>()); });
 
   if (!in["altMin"].isNull() || !in["altMax"].isNull()) {
@@ -961,6 +988,7 @@ void Settings_ClearAll() {
   s_stOnly = false; s_stDbz = STORM_DBZ_DEFAULT; s_stKm = STORM_KM_DEFAULT;
   s_planeSource = PLANE_SRC_ADSBFI; s_tar1090Url[0] = '\0';
   s_chatGPTQuotaUrl[0] = '\0';
+  s_buzzerQuotaReset = s_buzzerQuotaEmpty = s_buzzerSquawk = false;
   s_planeTrailMin = 0;
   s_planePollSec = 0;
   s_paOn = false; s_paKm = PLANE_ALERT_KM_DEFAULT; s_paSec = PLANE_ALERT_SEC_DEFAULT; s_paMode = PA_MODE_DETAIL;

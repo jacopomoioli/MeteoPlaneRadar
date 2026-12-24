@@ -1,4 +1,5 @@
 #include "ScreenChatGPT.h"
+#include "Buzzer.h"
 #include "FeedJobs.h"
 #include "Layout.h"
 #include "Net.h"
@@ -39,6 +40,7 @@ FeedJob job;
 char activeUrl[CHATGPT_QUOTA_URL_MAX + 1];
 char requestUrl[CHATGPT_QUOTA_URL_MAX + 1];
 QuotaSnapshot result, snapshot;
+QuotaWindow lastFreshFiveHours;
 bool resultReady, haveSnapshot, lastFailed, redraw;
 unsigned long lastAttempt, lastGood, lastDraw;
 
@@ -78,6 +80,23 @@ void publishQuota() {
   if (strcmp(requestUrl, Settings_ChatGPTQuotaUrl()) != 0) return;
   lastFailed = !resultReady;
   if (resultReady) {
+    const QuotaWindow& window = result.fiveHours;
+    if (!result.stale && window.remaining >= 0) {
+      if (lastFreshFiveHours.remaining >= 0) {
+        const time_t previousReset = lastFreshFiveHours.resetsAt;
+        const bool regainedQuota = window.remaining > lastFreshFiveHours.remaining;
+        const bool expired = previousReset && Outside_TimeValid() && time(nullptr) >= previousReset;
+        const bool newWindow = previousReset && window.resetsAt > previousReset &&
+                               (expired || regainedQuota);
+        const bool clearedWindow = expired && !window.resetsAt &&
+                                   window.remaining == 100 && regainedQuota;
+        if ((newWindow || clearedWindow) && Settings_BuzzerQuotaReset())
+          Buzzer_Request(BuzzerSound::QuotaReset);
+        if (window.remaining == 0 && lastFreshFiveHours.remaining > 0 && Settings_BuzzerQuotaEmpty())
+          Buzzer_Request(BuzzerSound::QuotaEmpty);
+      }
+      lastFreshFiveHours = window;
+    }
     snapshot = result;
     haveSnapshot = true;
     lastGood = millis();
@@ -167,6 +186,7 @@ bool ScreenChatGPT_Tick() {
   if (strcmp(activeUrl, url) != 0) {
     strcpy(activeUrl, url);
     snapshot = {};
+    lastFreshFiveHours = {};
     haveSnapshot = lastFailed = false;
     lastAttempt = now - POLL_MS;
     redraw = true;

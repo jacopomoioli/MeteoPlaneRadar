@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  Screen: settings (brightness, orientation, units, web address).
+//  Screen: settings (brightness, web address, buzzer alerts).
 //
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
 //  Board:   Waveshare ESP32-S3-Touch-LCD-2.1 (round 480x480 display, ST7701)
@@ -8,6 +8,7 @@
 #include "AAFont.h"
 #include "ScreenSettings.h"
 #include "Settings.h"
+#include "SettingsSpeakerIcons.h"
 #include "WiFiPortal.h"
 #include "NightMode.h"
 #include "Layout.h"
@@ -18,7 +19,6 @@
 #include "Version.h"
 
 #include <WiFi.h>
-#include <math.h>
 
 // Rows down the middle of the circle. The self-test in Layout.cpp checks the
 // shared bands; these are local to this screen and are spaced so that nothing
@@ -28,46 +28,54 @@
 #define ROW_WIFI    156     // SSID                 (size 2)
 #define ROW_IP      178     // IP address           (size 2)
 #define ROW_WEB     202     // where to find the web UI (size 1)
-#define ROT_Y       232     // "top of the map" row
-#define ROT_H        40
 
 #define SL_X  90
 #define SL_W  300
 #define SL_H  24
-
-#define ROT_MINUS_X  240
-#define ROT_BTN_W     42
-#define ROT_VAL_X    288
-#define ROT_VAL_W     56
-#define ROT_PLUS_X   350
-
-#define COMPASS_CX    48
-#define COMPASS_CY   252
-#define COMPASS_R     24
+#define SL_KNOB_R  15
 
 #define BTN_X   90
 #define BTN_W   300
 #define BTN_H    36
-#define UNITS_Y  288
 #define FORGET_WIFI_Y  372
 
+static constexpr int kBuzzerButtonSize = 100;
+static constexpr int kBuzzerButtonGap = 8;
+
 static bool s_wantsWifiReset = false;
+
+static const struct BuzzerButton {
+  const char* title;
+  const char* detail;
+  const char* lastWord;
+  bool (*get)();
+  void (*set)(bool);
+} s_buzzerButtons[] = {
+  {"ChatGPT", "5h", "Exhaust", Settings_BuzzerQuotaEmpty, Settings_SetBuzzerQuotaEmpty},
+  {"ChatGPT", "5h", "Reset", Settings_BuzzerQuotaReset, Settings_SetBuzzerQuotaReset},
+  {"Emergency", "Squawk", "Buzzer", Settings_BuzzerSquawk, Settings_SetBuzzerSquawk},
+};
+
+static constexpr int kBuzzerButtonCount = sizeof(s_buzzerButtons) / sizeof(s_buzzerButtons[0]);
+
+static int buzzerButtonX(int index) {
+  constexpr int rowWidth = kBuzzerButtonCount * kBuzzerButtonSize
+                         + (kBuzzerButtonCount - 1) * kBuzzerButtonGap;
+  return (LCD_WIDTH - rowWidth) / 2 + index * (kBuzzerButtonSize + kBuzzerButtonGap);
+}
+
+static int buzzerRowY(bool connected, bool accessPoint) {
+  // Measure from the bottom of the slider knob, which extends below the track.
+  constexpr int gap = ROW_WIFI - (SL_Y + SL_H / 2 + SL_KNOB_R + 1);
+  if (!connected && accessPoint) return ROW_WEB + LY_CHAR_H(1) + gap;
+  return ROW_IP + LY_CHAR_H(2) + gap;
+}
 
 bool ScreenSettings_WantsWifiReset() { return s_wantsWifiReset; }
 void ScreenSettings_ClearWifiReset() { s_wantsWifiReset = false; }
 
 void ScreenSettings_Enter() {}
 bool ScreenSettings_Tick() { return false; }
-
-// Short compass label for the eight main directions. Anything that is not a
-// multiple of 45 deg (possible if MAP_ROT_STEP_DEG is changed) falls back to
-// plain degrees, so the row never shows nonsense.
-static const char* bearingLabel(uint16_t deg, char* buf, size_t len) {
-  static const char* const directions[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
-  if (deg % 45 == 0) return directions[(deg / 45) % 8];
-  snprintf(buf, len, "%u", (unsigned)deg);
-  return buf;
-}
 
 bool ScreenSettings_HandleTap(int x, int y) {
   // Brightness slider (generous touch zone around the track). It sets whichever
@@ -81,24 +89,20 @@ bool ScreenSettings_HandleTap(int x, int y) {
     Set_Backlight((uint8_t)pct);
     return true;
   }
-  // Which bearing is at the top. "+" walks clockwise: N -> NE -> E -> SE ...
-  if (y >= ROT_Y && y <= ROT_Y + ROT_H) {
-    int top = (int)Settings_TopBearing();
-    if (x >= ROT_MINUS_X && x <= ROT_MINUS_X + ROT_BTN_W) {
-      Settings_SetTopBearing((uint16_t)((top - MAP_ROT_STEP_DEG + 360) % 360));
-      return true;
-    }
-    if (x >= ROT_PLUS_X && x <= ROT_PLUS_X + ROT_BTN_W) {
-      Settings_SetTopBearing((uint16_t)((top + MAP_ROT_STEP_DEG) % 360));
-      return true;
+
+  const int buzzerY = buzzerRowY(WiFi_IsConnected(), WiFi_IsAP());
+  if (y >= buzzerY && y < buzzerY + kBuzzerButtonSize) {
+    for (int i = 0; i < kBuzzerButtonCount; ++i) {
+      const int buttonX = buzzerButtonX(i);
+      if (x >= buttonX && x < buttonX + kBuzzerButtonSize) {
+        const auto& button = s_buzzerButtons[i];
+        button.set(!button.get());
+        return true;
+      }
     }
   }
   if (x < BTN_X || x > BTN_X + BTN_W) return false;
 
-  if (y >= UNITS_Y && y <= UNITS_Y + BTN_H) {
-    Settings_SetMetricUnits(!Settings_MetricUnits());
-    return true;
-  }
   if (y >= FORGET_WIFI_Y && y <= FORGET_WIFI_Y + BTN_H) {
     s_wantsWifiReset = true;
     return true;
@@ -136,22 +140,19 @@ void ScreenSettings_Draw() {
   gfx->fillRoundRect(SL_X, SL_Y, SL_W, SL_H, SL_H / 2, C_DKGRAY);
   int fillW = SL_W * bl / 100;
   gfx->fillRoundRect(SL_X, SL_Y, fillW, SL_H, SL_H / 2, C_CYAN);
-  gfx->fillCircle(SL_X + fillW, SL_Y + SL_H / 2, 15, C_WHITE);
+  gfx->fillCircle(SL_X + fillW, SL_Y + SL_H / 2, SL_KNOB_R, C_WHITE);
 
   // --- WiFi + where to configure it ---
+  const bool connected = WiFi_IsConnected();
+  const bool accessPoint = WiFi_IsAP();
   gfx->setTextSize(2); gfx->setTextColor(C_GRAY);
   gfx->setCursor(SL_X, ROW_WIFI); gfx->print("WiFi: ");
-  if (WiFi_IsConnected()) {
+  if (connected) {
     gfx->setTextColor(C_GREEN);
     gfx->print(WiFi_SSID());
     gfx->setTextColor(C_WHITE);
     gfx->setCursor(SL_X, ROW_IP); gfx->print(WiFi_IP());
-    gfx->setTextSize(1); gfx->setTextColor(C_CYAN);
-    gfx->setCursor(SL_X, ROW_WEB);
-    gfx->print(T(S_WEB_HINT));
-    gfx->setCursor(SL_X, ROW_WEB + 10);
-    gfx->print(WEB_HOSTNAME ".local");
-  } else if (WiFi_IsAP()) {
+  } else if (accessPoint) {
     gfx->setTextColor(C_YELLOW);
     gfx->print(AP_SSID);
     gfx->setTextSize(1); gfx->setTextColor(C_CYAN);
@@ -161,40 +162,45 @@ void ScreenSettings_Draw() {
     gfx->print(T(S_NOT_CONNECTED));
   }
 
-  // --- Which bearing is at the top ---
-  gfx->setTextSize(2); gfx->setTextColor(C_GRAY);
-  gfx->setCursor(SL_X, ROT_Y + 12); gfx->print(T(S_TOP));
+  // --- Buzzer buttons ---
+  const int buzzerY = buzzerRowY(connected, accessPoint);
+  constexpr int iconTop = 3;
+  constexpr int captionTop = iconTop + kBuzzerSpeakerIconSize;
+  constexpr uint8_t captionSize = 2;
+  constexpr int lineHeight = LY_CHAR_H(captionSize);
+  for (int i = 0; i < kBuzzerButtonCount; ++i) {
+    const auto& button = s_buzzerButtons[i];
+    const bool enabled = button.get();
+    const int x = buzzerButtonX(i);
+    const uint16_t foreground = enabled ? C_WHITE : C_GRAY;
+    gfx->fillRoundRect(x, buzzerY, kBuzzerButtonSize, kBuzzerButtonSize, 12,
+                       enabled ? C_CYAN : C_DKGRAY);
+    gfx->drawBitmap(x + (kBuzzerButtonSize - kBuzzerSpeakerIconSize) / 2, buzzerY + iconTop,
+                    enabled ? kBuzzerVolumeUp : kBuzzerVolumeOff,
+                    kBuzzerSpeakerIconSize, kBuzzerSpeakerIconSize, foreground);
 
-  uint16_t top = Settings_TopBearing();
-  gfx->fillRoundRect(ROT_MINUS_X, ROT_Y, ROT_BTN_W, ROT_H, 8, C_DKGRAY);
-  UI_TextCenteredIn("-", ROT_MINUS_X, ROT_BTN_W, ROT_Y + 12, C_WHITE, 2);
-  gfx->fillRoundRect(ROT_PLUS_X, ROT_Y, ROT_BTN_W, ROT_H, 8, C_DKGRAY);
-  UI_TextCenteredIn("+", ROT_PLUS_X, ROT_BTN_W, ROT_Y + 12, C_WHITE, 2);
-  { char rb[8];
-    UI_TextCenteredIn(bearingLabel(top, rb, sizeof(rb)),
-                      ROT_VAL_X, ROT_VAL_W, ROT_Y + 12, C_YELLOW, 2); }
-
-  // Small compass preview: a ring, a needle and "N" for north. North sits at
-  // screen angle (0 - top), the same rule the radar uses.
-  {
-    gfx->drawCircle(COMPASS_CX, COMPASS_CY, COMPASS_R, C_DKGRAY);
-    float a = -(float)top * 0.0174532925f;
-    int nx = COMPASS_CX + (int)((COMPASS_R - 6) * sinf(a));
-    int ny = COMPASS_CY - (int)((COMPASS_R - 6) * cosf(a));
-    gfx->drawLine(COMPASS_CX, COMPASS_CY, nx, ny, C_WHITE);
-    gfx->fillCircle(COMPASS_CX, COMPASS_CY, 2, C_GRAY);
-    int lx = COMPASS_CX + (int)(COMPASS_R * sinf(a)) - 2;
-    int ly = COMPASS_CY - (int)(COMPASS_R * cosf(a)) - 3;
-    gfx->setTextSize(1); gfx->setTextColor(C_WHITE);
-    gfx->setCursor(lx, ly);
-    gfx->print("N");
+    // Keep the detail at size 2 and wrap it. Only shrink an unbreakable
+    // title when the active typeface makes it too wide.
+    constexpr int captionWidth = kBuzzerButtonSize - 4;
+    const uint8_t titleSize = Layout_TextW(button.title, captionSize) > captionWidth
+                            ? 1 : captionSize;
+    char detail[24];
+    snprintf(detail, sizeof(detail), "%s %s", button.detail, button.lastWord);
+    const bool wrap = Layout_TextW(detail, captionSize) > captionWidth;
+    const int lineCount = wrap ? 3 : 2;
+    const int lineY = buzzerY + captionTop
+                    + (kBuzzerButtonSize - captionTop - lineCount * lineHeight) / 2;
+    UI_TextCenteredIn(button.title, x, kBuzzerButtonSize,
+                      lineY + (lineHeight - LY_CHAR_H(titleSize)) / 2, foreground, titleSize);
+    UI_TextCenteredIn(wrap ? button.detail : detail, x, kBuzzerButtonSize,
+                      lineY + lineHeight, foreground, captionSize);
+    if (wrap) {
+      UI_TextCenteredIn(button.lastWord, x, kBuzzerButtonSize,
+                        lineY + 2 * lineHeight, foreground, captionSize);
+    }
   }
 
   // --- Buttons ---
-  gfx->fillRoundRect(BTN_X, UNITS_Y, BTN_W, BTN_H, 10, C_GRAY);
-  UI_TextCentered(Settings_MetricUnits() ? T(S_UNITS_METRIC) : T(S_UNITS_AVIA),
-                  UNITS_Y + BTN_H / 2 - 8, C_BLACK, 2);
-
   gfx->fillRoundRect(BTN_X, FORGET_WIFI_Y, BTN_W, BTN_H, 12, C_ORANGE);
   UI_TextCentered("Forget WiFi", FORGET_WIFI_Y + BTN_H / 2 - 8, C_BLACK, 2);
 }

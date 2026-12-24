@@ -36,9 +36,16 @@ static void remember(const char* hex) {
 // The radius worth asking for: the alert circle, or the window if it reaches
 // further.
 static float watchRadiusKm() {
-  float r = (float)Settings_PlaneAlertKm();
-  if (Settings_WindowOn() && Settings_WindowKm() > r) r = (float)Settings_WindowKm();
-  if (r < 5.0f) r = 5.0f;
+  float r = 5.0f;
+  if (Settings_PlaneAlert()) {
+    r = max(r, (float)Settings_PlaneAlertKm());
+    if (Settings_WindowOn()) r = max(r, (float)Settings_WindowKm());
+  }
+  if (Settings_SquawkAlert() && Settings_BuzzerSquawk()) {
+    constexpr float ranges[] = PLANE_RANGES_KM;
+    constexpr uint8_t lastRange = sizeof(ranges) / sizeof(ranges[0]) - 1;
+    r = max(r, ranges[min(Settings_PlaneRange(), lastRange)]);
+  }
   return r;
 }
 
@@ -61,7 +68,9 @@ struct AlertFilter {
 };
 
 void PlaneWatch_Tick(bool planesShowing) {
-  if (!Settings_PlaneAlert()) return;
+  const bool nearby = Settings_PlaneAlert();
+  const bool squawk = Settings_SquawkAlert() && Settings_BuzzerSquawk();
+  if (!nearby && !squawk) return;
   if (planesShowing) return;                        // the screen fetches itself
   const unsigned long now = millis();
   if ((long)(now - s_next) < 0) return;
