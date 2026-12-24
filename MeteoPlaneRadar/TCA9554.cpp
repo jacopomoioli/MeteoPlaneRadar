@@ -1,6 +1,6 @@
 // =============================================================================
 //  MeteoPlaneRadar
-//  TCA9554 I/O expander (LCD reset / CS / power control).
+//  TCA9554 I/O expander (LCD reset / CS / buzzer control).
 //
 //  Project: MeteoPlaneRadar - live aircraft radar on a round touchscreen
 //  Author:  Petr / chiptron.cz   (vyvoj / development: chiptron.cz)
@@ -45,8 +45,8 @@ bool TCA9554_SetPin(uint8_t pin, bool high) {
   uint8_t bit = pin - 1;
   if (high) s_output |= (1 << bit);
   else      s_output &= ~(1 << bit);
-  // Two tries: this register carries the display's reset and power lines, so a
-  // dropped write is not something to shrug off.
+  // Two tries: this register carries the display's reset line and the buzzer,
+  // so a dropped write is not something to shrug off.
   if (writeReg(TCA9554_OUTPUT_REG, s_output)) return true;
   delay(2);
   if (writeReg(TCA9554_OUTPUT_REG, s_output)) return true;
@@ -64,7 +64,7 @@ bool TCA9554_Verify() {
   if (now == s_output) return true;
   // The register drifted from what we last wrote. Either a write got corrupted
   // or the chip reset itself. Whatever the cause, some of those bits are the
-  // display's power and reset - put them back.
+  // display's reset and the buzzer - put them back.
   Serial.printf("TCA9554: register mismatch (read 0x%02X, expected 0x%02X), restoring\n",
                 now, s_output);
   writeReg(TCA9554_CONFIG_REG, 0x00);      // all pins outputs again

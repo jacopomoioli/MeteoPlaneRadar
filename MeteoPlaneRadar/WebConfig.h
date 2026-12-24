@@ -53,3 +53,4 @@ bool WebConfig_WantsRestart();
 int WebConfig_TakeScreen();       // screen index, or -1 when nothing is pending
 int WebConfig_TakeScreenStep();   // -1 / +1, or 0
 int WebConfig_TakeRangeStep();    // -1 / +1, or 0
+bool WebConfig_TakeBuzzerTest();  // true once, when a buzzer beep was asked for

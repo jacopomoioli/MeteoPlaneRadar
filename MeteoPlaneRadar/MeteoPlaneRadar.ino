@@ -636,7 +636,7 @@ void setup() {
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   delay(50);
   TCA9554_Init();
-  TCA9554_SetPin(EXIO_LCD_PWR, false);
+  TCA9554_SetPin(EXIO_BUZZER, false);
   delay(10);
 
   // Which of the two boards is this? Must happen here: it decides the ST7701
@@ -734,7 +734,6 @@ static void displayWatchdog() {
     repaired = true;
     Serial.printf("Display: no frame for %lu ms, attempting recovery\n", stalled);
     TCA9554_Verify();
-    TCA9554_SetPin(EXIO_LCD_PWR, false);
     TCA9554_SetPin(EXIO_LCD_RST, true);
     NightMode_Apply();                 // 0.9.2: stays off if it is meant to be
   } else if (stalled >= DISPLAY_WD_REBOOT_MS) {
@@ -745,11 +744,30 @@ static void displayWatchdog() {
 #endif
 }
 
+// Waveshare's demo drives EXIO8 high for sound and low for silence.
+static void buzzerTestTick(bool updating) {
+  static bool needsOff = false;
+  static unsigned long startedAt = 0;
+  const bool requested = WebConfig_TakeBuzzerTest();
+  if (requested && !updating) {
+    // Even a failed I2C write may have reached the expander; always turn it off.
+    needsOff = true;
+    startedAt = millis();
+    TCA9554_SetPin(EXIO_BUZZER, true);
+  }
+  if (needsOff && (updating || millis() - startedAt >= 1000)) {
+    needsOff = !TCA9554_SetPin(EXIO_BUZZER, false);
+  }
+}
+
 void loop() {
+  const bool updating = WebConfig_UpdateBusy();
+  buzzerTestTick(updating);
+
   // A firmware upload owns the machine: writing flash suspends the PSRAM cache
   // from under the RGB DMA, so nothing may draw, and every spare cycle should
   // go to the transfer. The watchdog is fed by the OTA progress callback.
-  if (WebConfig_UpdateBusy()) {
+  if (updating) {
     WebConfig_Loop();
     delay(1);
     return;
@@ -871,7 +889,7 @@ void loop() {
   dotsTick();                            // the screen dots time out (0.9.1)
 
   // Cheap insurance for the display: one I2C read every few seconds that checks
-  // the expander still holds LCD power and reset where we left them.
+  // the expander still holds LCD reset and the buzzer where we left them.
   static unsigned long lastExio = 0;
   if (millis() - lastExio >= EXPANDER_CHECK_MS) {
     lastExio = millis();

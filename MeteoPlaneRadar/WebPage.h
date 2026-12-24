@@ -478,6 +478,7 @@ td:first-child{color:var(--mut);width:50%}
       <button class="sec" onclick="location.href='/api/export'" data-copy="export">Export settings</button>
       <button class="sec" onclick="document.getElementById('imp').click()" data-copy="import">Import</button>
       <input type="file" id="imp" class="hide" accept="application/json" onchange="importCfg(this)">
+      <button class="sec" onclick="doBuzzer()" data-copy="buzzerTest">Buzzer test</button>
       <button class="sec" onclick="doReboot()" data-copy="reboot">Reboot</button>
       <button class="danger" onclick="doReset()" data-copy="factory">Factory reset</button>
     </div>
@@ -580,7 +581,7 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   srcIntro:"The data comes from the services below. Several of them require their source to be credited, which is why they are listed here. The full terms are in LICENSE.txt.",
   system:"System",adminPass:"Admin password",newPass:"New password",
   passHint:"Only needed when a password is set. Firmware updates, settings import and the factory reset ask for it; saving the settings does not, and never changes it.",
-  fwUpdate:"Firmware update",export:"Export settings",import:"Import",reboot:"Reboot",factory:"Factory reset",
+  fwUpdate:"Firmware update",export:"Export settings",import:"Import",buzzerTest:"Buzzer test",reboot:"Reboot",factory:"Factory reset",
   settings:"Settings",saved:"Saved",failed:"Failed",searching:"Searching…",
   nothing:"Nothing found",disabled:"That screen is switched off",
   confirmReset:"Really erase all settings including WiFi?",wifiSaved:"Saved networks",
@@ -848,6 +849,10 @@ async function post(u,b){try{const r=await api(u,b);
 function goScreen(i){post("/api/screen",{index:i});}
 function stepScreen(d){post("/api/screen",{step:d});}
 function stepRange(d){post("/api/range",{step:d});}
+// The buzzer test is a one-shot action, not a setting: it just asks loop() to
+// sound the buzzer for a second. The POST only queues the request, so there is
+// no value to send and nothing to wait for - the beep is the confirmation.
+function doBuzzer(){post("/api/buzzer");}
 
 // --- Automatic saving -------------------------------------------------------
 // The API applies only the keys it actually receives, so a single field can be

@@ -73,15 +73,17 @@ static uint32_t s_previewProgressAt = 0;
 static int s_reqScreen     = -1;
 static int s_reqScreenStep = 0;
 static int s_reqRangeStep  = 0;
+static bool s_reqBuzzer    = false;
 
 bool WebConfig_UpdateBusy()        { return s_updating; }
 bool WebConfig_WantsWifiConnect()  { return s_wantConnect; }
 void WebConfig_ClearWifiConnect()  { s_wantConnect = false; }
 bool WebConfig_WantsRestart()      { return s_wantRestart; }
 
-int WebConfig_TakeScreen()     { int v = s_reqScreen;     s_reqScreen = -1;    return v; }
-int WebConfig_TakeScreenStep() { int v = s_reqScreenStep; s_reqScreenStep = 0; return v; }
-int WebConfig_TakeRangeStep()  { int v = s_reqRangeStep;  s_reqRangeStep = 0;  return v; }
+int  WebConfig_TakeScreen()     { int v = s_reqScreen;     s_reqScreen = -1;    return v; }
+int  WebConfig_TakeScreenStep() { int v = s_reqScreenStep; s_reqScreenStep = 0; return v; }
+int  WebConfig_TakeRangeStep()  { int v = s_reqRangeStep;  s_reqRangeStep = 0;  return v; }
+bool WebConfig_TakeBuzzerTest() { bool v = s_reqBuzzer;    s_reqBuzzer = false; return v; }
 
 // --- Helpers ----------------------------------------------------------------
 static void sendJson(int code, JsonDocument& doc) {
@@ -394,6 +396,16 @@ static void handleRange() {
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
   int st = doc["step"] | 0;
   s_reqRangeStep = (st < 0) ? -1 : ((st > 0) ? +1 : 0);
+  s_srv.send(200, "application/json", "{\"ok\":true}");
+}
+
+// Beep the buzzer for one second, as a test. The request is queued like every
+// other remote-control action; loop() drives the actual pulse, because the
+// handler must not sit and wait (and must not touch the I2C bus on its own).
+static void handleBuzzer() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  s_reqBuzzer = true;
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -893,6 +905,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/status", HTTP_GET, handleStatus);
   s_srv.on("/api/screen", HTTP_POST, handleScreen);
   s_srv.on("/api/range", HTTP_POST, handleRange);
+  s_srv.on("/api/buzzer", HTTP_POST, handleBuzzer);
   s_srv.on("/api/scan", HTTP_GET, handleScan);
   s_srv.on("/api/wifi", HTTP_POST, handleWifi);
   s_srv.on("/api/wifilist", HTTP_POST, handleWifiList);

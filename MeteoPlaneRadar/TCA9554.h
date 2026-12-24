@@ -20,13 +20,13 @@
 #define EXIO_LCD_RST   1
 #define EXIO_TOUCH_RST 2
 #define EXIO_LCD_CS    3
-#define EXIO_LCD_PWR   8
+#define EXIO_BUZZER    8
 
 void     TCA9554_Init();                       // all EXIO pins as outputs
 bool     TCA9554_SetPin(uint8_t pin, bool high);   // false = the I2C write failed
 
 // Reads the expander back and repairs it if it does not match what we last
-// wrote. This chip holds LCD reset, LCD chip-select and LCD POWER, so a single
+// wrote. This chip holds LCD reset, LCD chip-select and the buzzer, so a single
 // corrupted I2C write here blanks the display for good while the sketch happily
 // carries on - no watchdog, no crash, nothing in the log. Call it periodically.
 // Returns false if a repair was needed (or the expander did not answer).
