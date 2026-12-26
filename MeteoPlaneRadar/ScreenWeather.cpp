@@ -50,7 +50,12 @@ static bool s_lastFail = false;
 // Animation state.
 static int  s_curFrame = 0;
 static bool s_gap = false;
+static bool s_paused = false;
 static unsigned long s_lastStep = 0, s_gapStart = 0, s_lastFetch = 0;
+
+static constexpr int FRAME_CONTROL_W = 248;
+static constexpr int FRAME_CONTROL_X = CX - FRAME_CONTROL_W / 2;
+static constexpr int FRAME_CONTROL_H = LY_NOTE - LY_SUB;
 
 static int clampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -118,21 +123,22 @@ static void drawOverlay() {
   // Clock + outside temperature, directly under the screen-selector dots.
   UI_DrawStatusLine(LY_STATUS);
 
-  // Animation indicator - dots + the frame's time label. Moved down to make
-  // room for the status line above it: dots at y=62, label at y=74.
+  // The frame dots and time label share a tap target with the play/pause hint.
   {
-    int have = RainViewer_Count();
-    int n = have > 0 ? have : 1;
-    int minAgo = RainViewer_MinutesAgo(clampI(s_curFrame, 0, n - 1));
-    char lbl[28];
-    String hhmm = (have > 0) ? RainViewer_TimeText(clampI(s_curFrame, 0, have - 1)) : String("");
-    if (minAgo <= 0) snprintf(lbl, sizeof(lbl), "%s  %s", T(S_NOW), hhmm.c_str());
-    else             snprintf(lbl, sizeof(lbl), "-%d %s  %s", minAgo, T(S_MIN), hhmm.c_str());
-    gfx->fillRect(CX - 70, LY_SUB, 140, 34, C_BLACK);   // backing
+    const int n = RainViewer_Count();
+    const int frame = clampI(s_curFrame, 0, n - 1);
+    const int minAgo = RainViewer_MinutesAgo(frame);
+    const String hhmm = RainViewer_TimeText(frame);
+    const char* action = s_paused ? "Resume / swipe" : "Pause";
+    char lbl[48];
+    if (minAgo <= 0) snprintf(lbl, sizeof(lbl), "%s %s  |  %s", T(S_NOW), hhmm.c_str(), action);
+    else             snprintf(lbl, sizeof(lbl), "-%d %s %s  |  %s", minAgo, T(S_MIN), hhmm.c_str(), action);
+    gfx->fillRoundRect(FRAME_CONTROL_X, LY_SUB, FRAME_CONTROL_W, FRAME_CONTROL_H, 6, C_BLACK);
+    gfx->drawRoundRect(FRAME_CONTROL_X, LY_SUB, FRAME_CONTROL_W, FRAME_CONTROL_H, 6, C_CYAN);
     int gap = 16, totalW = (n - 1) * gap, sx0 = CX - totalW / 2, dy = LY_SUB + 10;
     for (int i = 0; i < n; i++) {
       int x = sx0 + i * gap;
-      if (i == clampI(s_curFrame, 0, n - 1)) gfx->fillCircle(x, dy, 4, C_YELLOW);
+      if (i == frame) gfx->fillCircle(x, dy, 4, C_YELLOW);
       else                 gfx->drawCircle(x, dy, 4, C_GRAY);
     }
     UI_TextCenteredIn(lbl, 0, LCD_WIDTH, LY_LEGEND, C_CYAN, 1);
@@ -174,7 +180,27 @@ void ScreenWeather_Enter() {
   s_rangeIdx = saved < RANGE_COUNT ? saved : 1;
   s_lastStep = millis();
   s_gap = false;
+  s_paused = false;
   s_curFrame = 0;
+}
+
+bool ScreenWeather_HandleTap(int x, int y) {
+  if (x < FRAME_CONTROL_X || x >= FRAME_CONTROL_X + FRAME_CONTROL_W ||
+      y < LY_SUB || y >= LY_SUB + FRAME_CONTROL_H || RainViewer_Count() == 0) return false;
+  s_paused = !s_paused;
+  s_gap = false;
+  s_lastStep = millis();
+  return true;
+}
+
+void ScreenWeather_Swipe(int dir) {
+  if (!dir) return;
+  if (!s_paused) {
+    ScreenWeather_ChangeRange(dir);
+    return;
+  }
+  const int count = RainViewer_Count();
+  if (count > 0) s_curFrame = clampI(s_curFrame + (dir > 0 ? 1 : -1), 0, count - 1);
 }
 
 void ScreenWeather_ChangeRange(int dir) {
@@ -202,7 +228,7 @@ static bool tickRainViewer() {
     s_loading = false;
     s_lastFail = RainViewer_Failed() || RainViewer_Count() == 0;
     s_lastFetch = now;
-    s_curFrame = 0;
+    if (!s_paused) s_curFrame = 0;
     s_gap = false;
     s_lastStep = now;
     Status_Set(ST_RADAR, s_lastFail ? "RainViewer: error"
@@ -221,7 +247,7 @@ static bool tickRainViewer() {
   }
 
   const int n = RainViewer_Count();
-  if (n <= 0) return false;
+  if (n <= 0 || s_paused) return false;
 
   // Refresh only during the pause at the end of a cycle, so the animation never
   // changes under itself halfway through.
@@ -258,8 +284,7 @@ void ScreenWeather_Draw() {
   // Chrome owns its lines before the map draws a single city label.
   Layout_ReserveBand(LY_DOTS - 6, 12);
   Layout_ReserveBand(LY_STATUS - 3, 22);
-  Layout_ReserveBand(LY_SUB, 22);            // frame dots
-  Layout_ReserveBand(LY_LEGEND - 2, 12);     // frame time label
+  Layout_ReserveBand(LY_SUB, FRAME_CONTROL_H);
   Layout_ReserveBand(LY_NOTE - 2, 12);       // loading / stale note
   Layout_ReserveBand(LY_RANGE - 4, 24);
   Layout_ReserveBand(LY_RANGE_DOTS - 6, 12);

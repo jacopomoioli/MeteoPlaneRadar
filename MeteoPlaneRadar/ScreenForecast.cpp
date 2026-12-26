@@ -69,10 +69,34 @@
 // nothing at all - the same rule precipitation has always followed here.
 #define WIND_SHOW_KMH 12.0f
 
+static constexpr int DETAIL_BACK_Y = 64, DETAIL_BACK_H = 28, DETAIL_BACK_W = 156;
+static constexpr int DETAIL_BACK_X = CX - DETAIL_BACK_W / 2;
 static uint32_t s_lastSeen = 0;
+static time_t s_detailDay = 0;
 
 void ScreenForecast_Enter() {
   s_lastSeen = 0;
+  s_detailDay = 0;
+}
+
+static int visibleDayCount() {
+  const int fits = (AQ_Y - 6 - DAY_Y0) / DAY_H;
+  return min(Forecast_DayCount(), min(fits, FORECAST_DAYS));
+}
+
+bool ScreenForecast_HandleTap(int x, int y) {
+  if (s_detailDay) {
+    if (x < DETAIL_BACK_X || x >= DETAIL_BACK_X + DETAIL_BACK_W ||
+        y < DETAIL_BACK_Y || y >= DETAIL_BACK_Y + DETAIL_BACK_H) return false;
+    s_detailDay = 0;
+    return true;
+  }
+  if (!Settings_HasLocation() || !Forecast_Valid() || y < DAY_Y0 ||
+      x < COL_LABEL - 4 || x >= CX + 176) return false;
+  const int row = (y - DAY_Y0) / DAY_H;
+  if (row >= visibleDayCount()) return false;
+  s_detailDay = Forecast_Days()[row].t;
+  return s_detailDay != 0;
 }
 
 bool ScreenForecast_Tick() {
@@ -266,7 +290,7 @@ static void drawDayRow(const FcDay& d, int index, int y) {
              lt.tm_mday, lt.tm_mon + 1);
   }
 
-  rowLabel(big, y + 9, index == 0 ? C_WHITE : C_GRAY);
+  rowLabel(big, y + 9, C_CYAN);
 
   // Maximum and minimum share the temperature column. No unit: "-12/-19" plus a
   // suffix would run into the precipitation column, and the hourly rows above
@@ -378,6 +402,47 @@ static void drawAirQuality() {
   }
 }
 
+static void drawDayMetric(const char* label, const char* value, int x, int y, uint16_t color) {
+  constexpr int width = 156;
+  UI_TextCenteredIn(label, x - width / 2, width, y, C_GRAY, 1);
+  UI_TextCenteredIn(value, x - width / 2, width, y + 15, color, 2);
+}
+
+static void formatSunTime(char* text, size_t size, time_t utc) {
+  struct tm local;
+  if (utc && localtime_r(&utc, &local)) snprintf(text, size, "%02d:%02d", local.tm_hour, local.tm_min);
+  else snprintf(text, size, "--:--");
+}
+
+static void drawDayDetails(const FcDay& day) {
+  gfx->drawRoundRect(DETAIL_BACK_X, DETAIL_BACK_Y, DETAIL_BACK_W, DETAIL_BACK_H, 6, C_CYAN);
+  UI_TextCentered("< Forecast", DETAIL_BACK_Y + 6, C_CYAN, 2);
+
+  struct tm local;
+  localtime_r(&day.t, &local);
+  char text[32];
+  snprintf(text, sizeof(text), "%s %d/%d", Lang_WeekdayShort(local.tm_wday),
+           local.tm_mday, local.tm_mon + 1);
+  UI_TextCentered(text, 113, C_WHITE, 3);
+  WxIcon_Draw(CX, 184, 28, day.code, false);
+
+  constexpr int left = CX - 82, right = CX + 82;
+  snprintf(text, sizeof(text), "%d %s", (int)lroundf(day.tmax), OUTSIDE_DEG_TEXT);
+  drawDayMetric("High", text, left, 233, C_WHITE);
+  snprintf(text, sizeof(text), "%d %s", (int)lroundf(day.tmin), OUTSIDE_DEG_TEXT);
+  drawDayMetric("Low", text, right, 233, C_WHITE);
+
+  snprintf(text, sizeof(text), "%.1f mm", day.precip);
+  drawDayMetric("Precipitation", text, left, 289, C_CYAN);
+  snprintf(text, sizeof(text), "%.0f km/h", day.wind);
+  drawDayMetric("Max wind", text, right, 289, C_WHITE);
+
+  formatSunTime(text, sizeof(text), day.sunrise);
+  drawDayMetric("Sunrise", text, left, 345, C_YELLOW);
+  formatSunTime(text, sizeof(text), day.sunset);
+  drawDayMetric("Sunset", text, right, 345, C_YELLOW);
+}
+
 // -----------------------------------------------------------------------------
 void ScreenForecast_Draw() {
   gfx->fillScreen(C_BLACK);
@@ -391,12 +456,26 @@ void ScreenForecast_Draw() {
   UI_DrawStatusLine(LY_STATUS);
 
   if (!Settings_HasLocation()) {
+    s_detailDay = 0;
     UI_TextCentered(T(S_NO_LOCATION), LCD_HEIGHT / 2, C_YELLOW, 2);
     return;
   }
   if (!Forecast_Valid()) {
+    s_detailDay = 0;
     UI_NoData(T(S_FORECAST), Forecast_Health());   // 0.9.7: not "Loading..." for ever
     return;
+  }
+
+  const FcDay* days = Forecast_Days();
+  const int count = visibleDayCount();
+  if (s_detailDay) {
+    for (int i = 0; i < count; ++i) {
+      if (days[i].t == s_detailDay) {
+        drawDayDetails(days[i]);
+        return;
+      }
+    }
+    s_detailDay = 0;
   }
 
   // --- now, then two windows of FORECAST_WIN_H hours each ---
@@ -404,8 +483,9 @@ void ScreenForecast_Draw() {
   drawWindowRow(1,                   HOUR_Y0 + HOUR_H);
   drawWindowRow(1 + FORECAST_WIN_H,  HOUR_Y0 + 2 * HOUR_H);
 
-  // --- separator ---
-  {
+  if (count > 0) {
+    UI_TextCentered("Tap a day for details", SEP_Y - 4, C_CYAN, 1);
+  } else {
     int half = Layout_ChordHalf(SEP_Y) - 30;
     if (half > 20) {
       Layout_Reserve(CX - half, SEP_Y - 1, 2 * half, 3);
@@ -413,16 +493,7 @@ void ScreenForecast_Draw() {
     }
   }
 
-  // --- today, tomorrow, the day after, then as many weekdays as fit ---
-  // The row count comes from the space between the separator and the
-  // air-quality band, not from a constant, so the layout stays honest if either
-  // of those moves.
-  const FcDay* dys = Forecast_Days();
-  int dn = Forecast_DayCount();
-  const int fits = (AQ_Y - 6 - DAY_Y0) / DAY_H;
-  if (dn > fits) dn = fits;
-  if (dn > FORECAST_DAYS) dn = FORECAST_DAYS;
-  for (int i = 0; i < dn; i++) drawDayRow(dys[i], i, DAY_Y0 + i * DAY_H);
+  for (int i = 0; i < count; i++) drawDayRow(days[i], i, DAY_Y0 + i * DAY_H);
 
   drawAirQuality();
 }

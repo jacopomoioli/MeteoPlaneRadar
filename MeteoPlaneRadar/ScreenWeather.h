@@ -16,7 +16,9 @@
 void ScreenWeather_Enter();
 bool ScreenWeather_Tick();          // downloads/animates; true = needs redraw
 void ScreenWeather_Draw();
-void ScreenWeather_ChangeRange(int dir);   // swipe: change the range
+bool ScreenWeather_HandleTap(int x, int y);
+void ScreenWeather_Swipe(int dir);          // step frames when paused, otherwise change range
+void ScreenWeather_ChangeRange(int dir);
 
 // The current range as text ("50 km" / "cela CR"), for the web UI.
 void ScreenWeather_RangeText(char* out, size_t cap);

@@ -1,0 +1,116 @@
+#include "Settings.h"
+#include "SettingsSchema.h"
+#include "ScreenRegistry.h"
+#include "ScreenSchedule.h"
+#include <Preferences.h>
+#include <cassert>
+#include <fstream>
+#include <iostream>
+
+// Host tests use the firmware's IDs, including the non-numeric display order.
+const ScreenDescriptor& ScreenDefaultAt(uint8_t order) {
+  static const auto screens = [] {
+    std::array<ScreenDescriptor, SCREEN_N> result{};
+    const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
+      SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_SETTINGS_I};
+    const char* keys[] = {"clock", "planes", "iss", "meteo", "forecast", "chatgpt", "settings"};
+    for (size_t i = 0; i < result.size(); ++i) {
+      result[i].id = ids[i];
+      result[i].key = keys[i];
+      result[i].name = keys[i];
+    }
+    return result;
+  }();
+  return screens.at(order);
+}
+const ScreenDescriptor& ScreenAt(uint8_t order) {
+  return ScreenDefaultAt(ScreenSchedule_Index(order));
+}
+
+static void check(const char* body, bool valid, bool apply = false) {
+  JsonDocument doc;
+  assert(!deserializeJson(doc, body));
+  String error;
+  auto cfg = doc.as<JsonObjectConst>();
+  const bool accepted = Settings_Validate(cfg, error);
+  if (accepted != valid) std::cerr << body << ": " << error << '\n';
+  assert(accepted == valid);
+  if (!accepted) assert(error.length());
+  if (apply && accepted) Settings_FromJson(cfg);
+}
+
+int main(int argc, char** argv) {
+  Settings_Begin();
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  assert(Settings_RadarDensity() == 0);
+  assert(schema["radarDensity"]["min"].as<int>() == 0);
+  assert(schema["radarDensity"]["max"].as<int>() == 4);
+  String snapshot;
+  serializeJson(config, snapshot);
+  check(snapshot.c_str(), true);
+  JsonDocument backup;
+  Settings_Export(backup.to<JsonObject>());
+  assert(backup["schemaVersion"] == SETTINGS_SCHEMA_VERSION);
+  assert(!backup.containsKey("password") && !backup.containsKey("wifi"));
+  String exported;
+  serializeJson(backup, exported);
+  check(exported.c_str(), true);
+  check(R"({"schemaVersion":999})", false);
+  assert(Settings_RequiresRestart("screens") && Settings_RequiresRestart("lat"));
+  assert(!Settings_RequiresRestart("radarDensity"));
+  JsonDocument pending;
+  {
+    JsonDocument patch;
+    assert(!deserializeJson(patch, R"({"lat":41,"lon":12,"metric":true,"screens":{"clock":false}})"));
+    assert(Settings_StageRestart(patch.as<JsonObject>(), pending));
+    assert(patch.size() == 1 && patch["metric"] == true);
+  }
+  assert(pending.size() == 3 && pending["lat"] == 41 && pending["lon"] == 12);
+  assert(pending["screens"]["clock"] == false);
+  if (argc == 2) {
+    std::ofstream cfg(String(argv[1]) + "/config.json"), meta(String(argv[1]) + "/schema.json");
+    cfg << snapshot;
+    serializeJson(schema, meta);
+    assert(cfg && meta);
+  }
+  Preferences db;
+  db.begin("test");
+  db.clear();
+  db.putUChar("scrM2", (1u << SCREEN_ISS_I) | (1u << SCREEN_CHATGPT_I));
+  db.putUChar("scr", 7);
+  db.end();
+  Settings_Begin();
+  assert(Settings_Screen() == SCREEN_ISS_I);
+  assert(Settings_ScreenEnabled(SCREEN_ISS_I));
+  assert(Settings_ScreenEnabled(SCREEN_CHATGPT_I));
+  assert(Settings_ScreenEnabled(SCREEN_SETTINGS_I));
+  assert(!Settings_ScreenEnabled(SCREEN_PLANES_I));
+  check(R"({"screens":{"iss":false,"chatgpt":false,"planes":true},"radarDensity":4})", true, true);
+  Settings_Begin();
+  assert(Settings_RadarDensity() == 4);
+  assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
+  assert(!Settings_ScreenEnabled(SCREEN_ISS_I));
+  assert(!Settings_ScreenEnabled(SCREEN_CHATGPT_I));
+  check(R"({"radarDensity":5})", false);
+  check(R"({"radarDensity":"3"})", false);
+  check(R"({"notASetting":1})", false);
+  check(R"({"planePollSec":31})", false);
+  check(R"({"lat":91,"lon":12})", false);
+  check(R"({"tar1090Url":"invalid"})", false);
+  check(R"({"altBands":[2000,1000,3000]})", false);
+  check(R"({"screens":{"unknown":true}})", false);
+  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false}})", false);
+  Settings_SetScreenEnabled(SCREEN_PLANES_I, false);
+  assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
+  check(R"({"screenOrder":["iss","planes","clock","meteo","forecast","chatgpt"],"screenSeconds":{"iss":45}})", true, true);
+  Settings_Begin();
+  assert(ScreenAt(0).id == SCREEN_ISS_I && ScreenAt(SCREEN_N - 1).id == SCREEN_SETTINGS_I);
+  assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 10) == 45);
+  assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 0) == 0);
+  assert(ScreenSchedule_Seconds(SCREEN_PLANES_I, 10) == 10);
+  check(R"({"screenOrder":["iss","planes","iss","meteo","forecast","chatgpt"]})", false);
+  check(R"({"screenSeconds":{"iss":3601}})", false);
+  check(R"({"screenSeconds":{"settings":10}})", false);
+}

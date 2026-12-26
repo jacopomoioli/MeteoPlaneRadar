@@ -28,6 +28,7 @@ case "${1:-help}" in
         [ "$#" -eq 1 ] || fail 'Usage: firmware build'
         [ -d /workspace/MeteoPlaneRadar ] || fail 'Mount the project at /workspace.'
         [ -d "$output" ] && [ -w "$output" ] || fail 'Mount a writable output directory at /out.'
+        python3 /workspace/tools/pack_web.py --check || fail 'Run python3 tools/pack_web.py to refresh the embedded pages.'
         build_dir=$(mktemp -d)
         trap 'rm -rf "$build_dir"' EXIT
         export ARDUINO_DIRECTORIES_DOWNLOADS="$build_dir/downloads"

@@ -15,3 +15,4 @@
 void ScreenForecast_Enter();
 void ScreenForecast_Draw();
 bool ScreenForecast_Tick();
+bool ScreenForecast_HandleTap(int x, int y);

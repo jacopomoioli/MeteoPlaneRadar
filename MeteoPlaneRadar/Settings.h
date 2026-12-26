@@ -105,7 +105,9 @@ void     Settings_SetAutoRotateSec(uint16_t s);
 uint8_t  Settings_DotsHideSec();
 void     Settings_SetDotsHideSec(uint8_t s);
 
-// --- Weather radar ----------------------------------------------------------
+// --- Radar display ----------------------------------------------------------
+// 0 = auto, 1 = minimal, 2 = clean, 3 = normal, 4 = detailed.
+uint8_t Settings_RadarDensity();
 
 // --- Storm watch (0.8.0) ----------------------------------------------------
 // With StormOnly on, the weather radar is left out of the automatic cycling
@@ -257,12 +259,12 @@ bool Settings_CheckAdminPassword(const char* plain);
 const char* Settings_AdminPassword();                // for HTTP Basic auth
 
 // --- Serialisation ----------------------------------------------------------
-// Everything except the password digest and the WiFi credentials. Used by the
-// web UI, by the backup export and by the import.
+// Settings for the web UI and backup, excluding passwords and WiFi credentials.
 void Settings_ToJson(JsonObject out);
-// Applies whatever is present; missing keys keep their current value. Returns
-// true when at least one value changed.
+// Applies a partial object accepted by Settings_Validate; returns true when at
+// least one value changed.
 bool Settings_FromJson(JsonObjectConst in);
 
 void Settings_Tick();       // call once per loop(); debounced NVS flush
+void Settings_Flush();      // persist pending UI values before an immediate restart
 void Settings_ClearAll();

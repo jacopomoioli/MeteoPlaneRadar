@@ -1,0 +1,198 @@
+.hide { display: none !important }
+svg { width: 22px; height: 22px; flex: none; vertical-align: middle; pointer-events: none }
+
+.masthead {
+  min-height: 84px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px 20px; padding: 16px max(24px, calc((100% - 1140px) / 2));
+}
+.masthead h1 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 22px; letter-spacing: -.5px; font-weight: 550 }
+.masthead h1 svg { width: 40px; height: 40px; padding: 7px; color: var(--on-container); background: var(--container); border-radius: 14px }
+.device-id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--mut) }
+#connectionMode { font-weight: 550; color: var(--accent) }
+
+.console { display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 30px; max-width: 1188px; padding: 0 24px; margin: auto }
+.tabs { align-self: start; position: sticky; top: 0; padding: 12px 0; max-height: 100dvh; overflow: auto }
+.tabs button {
+  display: flex; align-items: center; gap: 16px; width: 100%; text-align: left;
+  padding: 12px 20px; min-height: 52px; background: transparent; color: var(--mut); font-weight: 500;
+}
+.tabs button:focus-visible { outline-offset: -3px }
+.tabs .on { background: var(--secondary); color: var(--on-secondary); font-weight: 650 }
+.tabs button.screen-start { margin-top: 22px; position: relative }
+.screen-start::before { content: ""; position: absolute; inset: -12px 16px auto; height: 1px; background: var(--rule) }
+
+.wrap { min-width: 0; padding: 8px 0 110px }
+.page-heading {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: 4px 14px; padding: 0 12px 18px;
+}
+.page-heading h2 { margin: 0; font-size: 32px; font-weight: 430; letter-spacing: -.6px }
+#saveState { font-size: 13px; color: var(--mut) }
+.card { background: var(--surface); padding: 22px 26px; border-radius: 26px; margin-bottom: 14px }
+.card h2, .card h3 { margin: 0 0 12px; font-size: 20px; font-weight: 500; line-height: 1.35 }
+.card h3 { margin-top: 20px; font-size: 16px }
+.group-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px }
+.group-heading button.sec { margin-left: auto; font-size: 13px; min-height: 38px; padding: 6px 12px; color: var(--accent); background: transparent; flex: none }
+.group-heading h2 { margin: 0 }
+
+.row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0;
+  padding: 10px 0; border-bottom: 1px solid var(--rule);
+}
+.row:last-child { border-bottom: 0 }
+.row > label:not(.chk) { flex: 0 1 43%; min-width: 0 }
+.row > .chk { flex: 1 1 100% }
+.grow, .row > input[type=url] { flex: 1; min-width: 0 }
+.row > input[type=text], .row > input[type=password], .row > select { max-width: 100% }
+.row > input[type=range] { flex: 1; min-width: 80px }
+.row > input[type=range] + * { flex: 0 0 5ch; text-align: right; font: 12px var(--mono) }
+.row.crow { flex-wrap: nowrap }
+.wifi-slot input { flex: 1 1 100px; min-width: 0 }
+.tpair, .chk { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.tpair { flex-wrap: wrap }
+.chk { min-height: 36px; overflow-wrap: anywhere }
+.dep { padding-left: 16px; border-left: 3px solid var(--secondary) }
+.actions { margin-top: 10px }
+
+input:not([type=checkbox],[type=range],[type=file]), select {
+  min-width: 0; max-width: 100%; min-height: 46px; background-color: var(--field); color: var(--fg);
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 8px 12px;
+}
+input::placeholder { color: var(--mut); opacity: .8 }
+input[type=number] { width: 12ch }
+input[type=number], input[type=time] { font-variant-numeric: tabular-nums }
+input[type=range] { height: 36px; cursor: pointer }
+input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: 0 0 20px; cursor: pointer }
+/* Use switches for immediate binary settings; keep checkboxes for screen selection. */
+.row > .chk:has(input[type=checkbox]) { flex-direction: row-reverse; justify-content: space-between; gap: 16px }
+.row > .chk input[type=checkbox] {
+  appearance: none; display: grid; align-items: center; flex: 0 0 52px; height: 32px;
+  background: var(--surface-high); border: 2px solid var(--line); border-radius: 24px;
+}
+.row > .chk input[type=checkbox]::before {
+  content: ""; width: 16px; height: 16px; border-radius: 50%; margin-left: 6px; background: var(--line);
+}
+.row > .chk input:checked { background: var(--accent); border-color: var(--accent) }
+.row > .chk input:checked::before { width: 24px; height: 24px; margin-left: 22px; background: var(--on-accent) }
+@media (prefers-reduced-motion: no-preference) {
+  .row > .chk input::before { transition: margin-left .18s, width .18s, height .18s }
+}
+@media (forced-colors: active) {
+  .row > .chk input[type=checkbox] { appearance: auto }
+}
+input[type=color] { width: 56px; padding: 2px }
+input[type=file] { max-width: 100% }
+
+.remote-step button { padding: 0; width: 42px; font-size: 20px }
+.spacer { flex: 1 }
+#rangeNow { min-width: 7ch; text-align: center; font: 13px var(--mono) }
+.screen-list-heading, .screen-option {
+  display: grid; grid-template-columns: minmax(0, 1fr) 76px 88px;
+  align-items: center; gap: 6px 10px; padding: 5px 0; border-bottom: 1px solid var(--rule);
+}
+.screen-list-heading { color: var(--mut); font-size: 12px }
+.screen-option input[type=number] { width: 100%; padding-inline: 5px }
+.screen-order { display: flex; gap: 4px }
+.screen-order button { flex: 1; padding-inline: 0 }
+.screen-order [aria-disabled=true] { opacity: .43; cursor: default }
+.abgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 }
+.abgrid label { display: flex; flex-direction: column; gap: 4px; color: var(--mut); font-size: 12px }
+.abgrid input { width: 100% }
+
+.hint { color: var(--mut); font-size: 13px; margin: 6px 0 10px; max-width: 76ch }
+.hint:empty { display: none }
+.ok { color: var(--ok) }
+.err { color: var(--err) }
+.warn { color: var(--warn) }
+#iconLegend { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(218px, 100%), 1fr)); gap: 4px 12px }
+.plane-symbol {
+  flex: 0 0 42px; height: 42px; background-image: url('/aircraft-icons.png'); background-repeat: no-repeat;
+}
+
+table { width: 100%; border-collapse: collapse; table-layout: fixed }
+th, td { padding: 6px 0; border-bottom: 1px solid var(--rule); text-align: left; overflow-wrap: anywhere }
+th { color: var(--mut); width: 34%; font-weight: 500; padding-right: 10px }
+td { font: 12px/1.5 var(--mono) }
+
+.bar, #msg {
+  position: fixed; background: var(--surface-high); box-shadow: 0 2px 12px #0002; z-index: 6;
+}
+.bar {
+  inset: auto 0 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  display: flex; gap: 10px; justify-content: center; align-items: center;
+}
+#rsTxt { color: var(--warn) }
+#rsBar button { white-space: nowrap }
+#msg {
+  right: max(12px, calc((100% - 1120px) / 2)); bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 7; padding: 14px 18px; border-radius: 12px; max-width: min(58ch, calc(100% - 24px)); overflow-wrap: anywhere;
+}
+#msg:empty { display: none }
+body.hasbar #msg { bottom: calc(88px + env(safe-area-inset-bottom)) }
+body.hasbar .wrap { padding-bottom: 150px }
+
+.preview-card { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(250px, 1fr); align-items: center; gap: 6%; padding: 5% }
+.preview-screen {
+  position: relative; display: grid; width: 100%; aspect-ratio: 1; place-items: center;
+  overflow: hidden; border-radius: 50%; padding: 0; background: var(--surface-high); color: var(--accent);
+}
+.preview-screen canvas, .preview-art { position: absolute; inset: 0; display: block; width: 100%; height: 100% }
+.preview-screen:not(.running) canvas, .preview-screen.running :is(span,.preview-art) { display: none }
+.preview-screen.running { background: black }
+.preview-screen span, #previewSave { display: inline-flex; gap: 8px; align-items: center }
+.preview-screen span { position: relative; padding: 13px 22px; background: var(--accent); color: var(--on-accent); border-radius: 100px }
+.preview-screen:hover span { box-shadow: 0 2px 6px #0003 }
+.preview-controls h3 { margin: 0 0 22px; font-size: 22px; font-weight: 450 }
+.preview-options { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 10px; align-items: center }
+.preview-options button { grid-column: 1 / -1; justify-self: start; margin-top: 8px }
+.preview-state { margin: 12px 0 0; color: var(--mut); font-size: 13px }
+.preview-state:empty { display: none }
+
+dialog {
+  color: var(--fg); background: var(--surface); border: 0; border-radius: 28px;
+  width: min(540px, calc(100% - 24px)); max-height: 85vh; padding: 24px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 45%) }
+dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
+.import-file { color: var(--mut); font: 12px var(--mono); overflow-wrap: anywhere }
+#importChanges { columns: 2 170px; padding-left: 20px; overflow-wrap: anywhere }
+
+@media (max-width: 900px) {
+  .console { display: block; padding: 0 }
+  .tabs {
+    display: flex; gap: 4px; padding: 8px 12px; background: var(--bg);
+    z-index: 5; overflow-x: auto; overscroll-behavior-inline: contain;
+  }
+  .tabs button { flex: none; gap: 8px; width: auto; min-height: 44px; padding: 8px 14px }
+  .tabs button.screen-start { margin-top: 0 }
+  .screen-start::before { display: none }
+  .wrap { padding-inline: 12px }
+}
+
+@media (max-width: 600px) {
+  .masthead { padding: 14px 18px 4px }
+  .device-id { font-size: 12px; gap: 10px }
+  .page-heading { padding: 4px 6px 14px }
+  .page-heading h2 { font-size: 26px }
+  .card { padding: 18px 16px; border-radius: 22px }
+  .card h2 { font-size: 18px }
+  .preview-card { grid-template-columns: minmax(0, 350px); justify-content: center; gap: 28px; padding: 22px }
+  .preview-controls h3 { font-size: 20px; margin-bottom: 16px }
+  .preview-options { gap: 10px }
+  .remote-step { gap: 4px }
+  .remote-step .spacer + span { display: none }
+  .screen-list-heading, .screen-option { grid-template-columns: minmax(0, 1fr) 54px 80px; gap: 5px }
+  .screen-option .chk { gap: 6px; font-size: 14px }
+  .screen-option input[type=number] { appearance: textfield }
+  .screen-option input::-webkit-inner-spin-button { appearance: none }
+}
+
+@media (max-width: 440px) {
+  .preview-screen span { padding: 10px 16px }
+  .preview-options { font-size: 14px }
+  .preview-options select { padding-inline: 8px }
+  .row > label:not(.chk) { flex-basis: 100% }
+  .row.crow > label:not(.chk) { flex: 1 }
+  .row > input[type=text], .row > input[type=password], .row > input[type=url], .row > select { flex: 1 }
+  input:not([type=checkbox],[type=range],[type=file]), select { font-size: 16px }
+}

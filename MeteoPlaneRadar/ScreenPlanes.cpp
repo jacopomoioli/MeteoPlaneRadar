@@ -9,6 +9,7 @@
 // =============================================================================
 #include "AAFont.h"
 #include "ScreenPlanes.h"
+#include "ScreenAircraftDetail.h"
 #include "ADSB.h"
 #include "Airline.h"
 #include "Settings.h"
@@ -22,11 +23,11 @@
 #include "Status.h"
 #include "Display_ST7701.h"
 #include "PlaneIcon.h"
-#include "AircraftTypes.h"
-#include "PlanePhoto.h"
 #include "Geo.h"
+#include "RadarLayout.h"
 
 #include <WiFi.h>
+#include <algorithm>
 #include <math.h>
 #include <string.h>   // strncpy / strcmp for the hex-based selection
 
@@ -35,16 +36,13 @@
 #define R_CX (LCD_WIDTH / 2)
 #define R_CY (LCD_HEIGHT / 2)
 #define R_RADIUS 230
-#define DETAIL_PW 320   // aircraft detail panel, centred
-#define DETAIL_PH 260
-#define DETAIL_ROW_PITCH 28   // px from the top of one data row to the next
-#define DETAIL_PHOTO_RIGHT (R_CX + DETAIL_PW / 2 - 22)
-#define DETAIL_PHOTO_CY (R_CY - DETAIL_PH / 2 + 98)
 
 // Ranges (radius in km).
 static const float RANGES_KM[] = PLANE_RANGES_KM;
 static const int   RANGE_COUNT = sizeof(RANGES_KM) / sizeof(RANGES_KM[0]);
-static int s_rangeIdx = 1;   // 25 km by default
+static constexpr int DEFAULT_RANGE_IDX = 1;  // 25 km
+static int s_rangeIdx = DEFAULT_RANGE_IDX;
+static bool s_followRange = false;
 
 static float currentRange() { return RANGES_KM[s_rangeIdx]; }
 
@@ -67,31 +65,9 @@ static uint8_t s_drawnPlaneMap = 0;
 static bool s_drawnMilitary = false;
 static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
 static uint8_t s_drawnTrailMin = 0;
+static uint8_t s_drawnDensity = 0;
 static bool s_hasDrawnTrail = false;
 static unsigned long s_trailDrawnAt = 0;
-static bool s_drawnPhoto = false;
-static bool s_drawnExpandedPhoto = false;
-static bool s_photoExpanded = false;
-
-// Aircraft detail - the selected aircraft is remembered by its ICAO hex address,
-// NOT by its index in the list.
-//
-// The list is rebuilt from scratch on every fetch (every 5 s) and adsb.fi does
-// not guarantee a stable order: one aircraft leaving the area shifts everything
-// after it. Holding an index across a fetch therefore silently repoints the
-// detail at a different aircraft. Keying on the hex means the panel either
-// follows the aircraft you actually picked, or closes when it genuinely leaves.
-//
-// Empty string = nothing selected / detail closed.
-static char s_selectedHex[8] = "";
-
-// Grace period for the detail panel. adsb.fi sometimes omits an aircraft from a
-// single poll and sends it again in the next one; closing the panel on the
-// first miss looks like it closes by itself. We therefore keep the last known
-// data and only give up after DETAIL_GRACE_POLLS consecutive misses.
-static int      s_selMiss = 0;          // consecutive polls without the aircraft
-static Aircraft s_selCache;             // last known data of the selected one
-static bool     s_selCacheOk = false;
 
 // Screen positions from the last draw, for tap-to-select. Parallel to the
 // aircraft list, so s_planeHex[i] records which aircraft the point belongs to
@@ -101,34 +77,20 @@ static int  s_planeY[ADSB_MAX];
 static char s_planeHex[ADSB_MAX][8];
 static int  s_planeN = 0;
 
-bool ScreenPlanes_DetailOpen() { return s_selectedHex[0] != '\0'; }
-bool ScreenPlanes_PhotoExpanded() { return s_photoExpanded; }
+bool ScreenPlanes_DetailOpen() { return ScreenAircraftDetail_Open(); }
+bool ScreenPlanes_PhotoExpanded() { return ScreenAircraftDetail_PhotoExpanded(); }
 
-// reason = short text for the serial log, so we can tell WHY the panel closed
-// (user tap vs. the aircraft disappearing from the data).
-static void selectNone(const char* reason) {
-#if TOUCH_DEBUG
-  if (s_selectedHex[0]) Serial.printf("SEL: closed (%s) hex=%s\n", reason, s_selectedHex);
-#else
-  (void)reason;
-#endif
-  s_selectedHex[0] = '\0';
-  s_selMiss = 0;
-  s_selCacheOk = false;
-  s_photoExpanded = false;
-  Route_Clear();
-  PlanePhoto_Select(nullptr);
+static int savedRangeIdx() {
+  const int index = Settings_PlaneRange();
+  return index < RANGE_COUNT ? index : DEFAULT_RANGE_IDX;
 }
-static void selectHex(const char* hex) {
-  strncpy(s_selectedHex, hex, sizeof(s_selectedHex) - 1);
-  s_selectedHex[sizeof(s_selectedHex) - 1] = '\0';
-  s_selMiss = 0;
-  s_selCacheOk = false;
-  s_photoExpanded = false;
-  PlanePhoto_Select(nullptr);
-#if TOUCH_DEBUG
-  Serial.printf("SEL: selected hex=%s\n", s_selectedHex);
-#endif
+
+static void restoreFollowRange() {
+  if (!s_followRange) return;
+  s_followRange = false;
+  s_rangeIdx = savedRangeIdx();
+  ADSB_CancelRequest();
+  s_pollNow = true;
 }
 
 // Convert an aircraft's lat/lon into screen coordinates (north up).
@@ -255,17 +217,13 @@ static bool passesFilter(const Aircraft& a) {
 // Is this the aircraft the user asked to be told about? Matched against both
 // the callsign and the ICAO address, because people quote whichever they have.
 static bool isWatched(const Aircraft& a) {
-  const char* w = Settings_WatchCallsign();
-  if (!w || !*w) return false;
-  if (a.callsign[0] && strcasecmp(a.callsign, w) == 0) return true;
-  if (a.hex[0] && strcasecmp(a.hex, w) == 0) return true;
-  return false;
+  return ScreenAircraftDetail_IsWatched(a);
 }
 
 void ScreenPlanes_Enter() {
   ADSB_CancelRequest();
-  s_rangeIdx = Settings_PlaneRange();
-  if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;   // guard against a stale value
+  s_rangeIdx = savedRangeIdx();
+  s_followRange = false;
   s_pollNow = true;
 }
 
@@ -275,7 +233,6 @@ void ScreenPlanes_Enter() {
 // is NOT remembered - when the alert ends the user's own range comes back.
 static bool s_alert = false;
 static bool s_alertWindow = false;
-static float s_alertKm = 0;
 // 0.9.8: with "open the detail" switched off the alert aircraft is only marked
 // - a cyan ring on the radar and its distance in the line under the clock - so
 // the map stays in view. Kept apart from the selection for that reason.
@@ -296,10 +253,10 @@ static unsigned long alertRadarMs() {
 
 void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
   s_alert = true;
+  s_followRange = false;
   strncpy(s_alertHex, hex ? hex : "", sizeof(s_alertHex) - 1);
   s_alertHex[sizeof(s_alertHex) - 1] = '\0';
   s_alertWindow = inWindow;
-  s_alertKm = distKm;
   // Smallest range that shows the aircraft with a little room to spare.
   int idx = RANGE_COUNT - 1;
   for (int i = 0; i < RANGE_COUNT; i++) {
@@ -310,7 +267,7 @@ void ScreenPlanes_AlertBegin(const char* hex, float distKm, bool inWindow) {
   s_alertDetailAt = 0;
   if (!(hex && *hex)) return;
   const uint8_t mode = Settings_PlaneAlertMode();
-  if (mode == PA_MODE_DETAIL) selectHex(hex);
+  if (mode == PA_MODE_DETAIL) ScreenAircraftDetail_Select(hex);
   else if (mode == PA_MODE_RADAR_DETAIL) {
     s_alertDetailAt = millis() + alertRadarMs();
     if (s_alertDetailAt == 0) s_alertDetailAt = 1;   // 0 means "nothing waiting"
@@ -323,18 +280,34 @@ void ScreenPlanes_AlertEnd(bool keepDetail) {
   s_alert = false;
   s_alertDetailAt = 0;
   s_alertHex[0] = '\0';
-  if (!keepDetail) selectNone("alert ended");
-  s_rangeIdx = Settings_PlaneRange();
-  if (s_rangeIdx >= RANGE_COUNT) s_rangeIdx = 1;
+  if (!keepDetail) ScreenAircraftDetail_Close("alert ended");
+  s_rangeIdx = savedRangeIdx();
   s_pollNow = true;
 }
 
-static bool photoNeedsRedraw() {
-  if (s_photoExpanded) return (PlanePhoto_GetExpanded() != nullptr) != s_drawnExpandedPhoto;
-  return (PlanePhoto_Get() != nullptr) != s_drawnPhoto;
-}
-
 static bool s_aircraftChanged = false;
+
+static void keepFollowInRange() {
+  if (s_alert || !ScreenAircraftDetail_Following()) return;
+  const Aircraft* aircraft = ScreenAircraftDetail_Selected();
+  if (!aircraft || s_rangeIdx >= RANGE_COUNT - 1) return;
+  int wanted = s_rangeIdx;
+  if (ScreenAircraftDetail_Missing()) {
+    // The target may have flown out of the current query radius.
+    ++wanted;
+  } else {
+    const double lon = Settings_Lon();
+    const double planeLon = lon + remainder(aircraft->lon - lon, 360.0);
+    float distance;
+    Geo_DistBearing(Settings_Lat(), lon, aircraft->lat, planeLon, &distance, nullptr);
+    while (wanted < RANGE_COUNT - 1 && distance > RANGES_KM[wanted] * 0.85f) ++wanted;
+  }
+  if (wanted == s_rangeIdx) return;
+  s_rangeIdx = wanted;
+  s_followRange = true;
+  ADSB_CancelRequest();
+  s_pollNow = true;
+}
 
 static void aircraftUpdated(bool ok) {
   s_dataOk = ok;
@@ -342,108 +315,102 @@ static void aircraftUpdated(bool ok) {
   s_lastPollAt = millis();
   s_pollNow = false;
 
-  // Selection bookkeeping happens HERE (once per poll), not while drawing -
-  // drawing runs many times per second and would burn the grace period in an
-  // instant. The selection is an ICAO hex, so a reordered list cannot move it
-  // onto a different aircraft.
-  if (s_dataOk && ScreenPlanes_DetailOpen()) {
-    if (ADSB_FindByHex(s_selectedHex) >= 0) {
-      s_selMiss = 0;                       // still there
-    } else if (!s_photoExpanded && ++s_selMiss > DETAIL_GRACE_POLLS) {
-      selectNone("aircraft left the feed");
-    }
-#if TOUCH_DEBUG
-    else Serial.printf("SEL: missing from feed (%d/%d) hex=%s\n",
-                       s_selMiss, DETAIL_GRACE_POLLS, s_selectedHex);
-#endif
-  }
+  if (!ok) return;
+  ScreenAircraftDetail_PollSucceeded();
+  keepFollowInRange();
 }
 
 bool ScreenPlanes_Tick() {
-  if (Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+  if (Settings_RadarDensity() != s_drawnDensity ||
+      Settings_PlaneMapFlags() != s_drawnPlaneMap ||
       Settings_PlaneMilitary() != s_drawnMilitary ||
       Settings_AirlineLogoScalePct() != s_drawnAirlineLogoScale ||
       Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
+  bool detailChanged = ScreenAircraftDetail_Tick();
+  if (!ScreenAircraftDetail_Following()) restoreFollowRange();
   if (WiFi.status() != WL_CONNECTED) {
-    return (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || photoNeedsRedraw();
+    return (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || detailChanged;
   }
-  PlanePhoto_Tick();
-
-  // Odpoved na trasu prijde nezavisle na stahovani letadel, obvykle do vteriny
-  // po klepnuti. Bez tohohle by se dokreslila az s pristim pollem, takze u
-  // stredniho dosahu az o deset sekund pozdeji, a panel by mezitim zbytecne
-  // ukazoval "zjistuji trasu". Ctenim priznak zhasne, takze to prekresli jednou.
-  bool routeChanged = Route_TakeChanged();
 
   // 0.9.9: the radar part of the alert is over - open the detail. An aircraft
   // that has left the data meanwhile gets none; the radar stays to the end.
   if (s_alert && s_alertDetailAt && (long)(millis() - s_alertDetailAt) >= 0) {
     s_alertDetailAt = 0;
     if (s_alertHex[0] && ADSB_FindByHex(s_alertHex) >= 0) {
-      selectHex(s_alertHex);
-      routeChanged = true;                 // redraw now, not with the next poll
+      ScreenAircraftDetail_Select(s_alertHex);
+      detailChanged = true;
     }
   }
 
   const auto period = basePeriodMs() * (s_dataOk ? 1 : 2);
   if (s_pollNow || millis() - s_lastPollAt >= period)
     ADSB_Request(Settings_Lat(), Settings_Lon(), currentRange(), aircraftUpdated);
-  const bool changed = s_aircraftChanged || routeChanged;
+  const bool changed = s_aircraftChanged;
   s_aircraftChanged = false;
-  return (!s_photoExpanded && changed) || photoNeedsRedraw();
+  return (!ScreenPlanes_PhotoExpanded() && changed) || detailChanged;
 }
 
-struct PhotoRect {
-  int x, y, w, h;
-};
-
-static PhotoRect detailPhotoRect(const PlanePhoto& photo) {
-  constexpr int maxWidth = 104, maxHeight = 72;
-  const float scale = min(1.0f, min((float)maxWidth / photo.width, (float)maxHeight / photo.height));
-  const int w = max(1, (int)lroundf(photo.width * scale));
-  const int h = max(1, (int)lroundf(photo.height * scale));
-  return {DETAIL_PHOTO_RIGHT - w, DETAIL_PHOTO_CY - h / 2, w, h};
+static const char* radarTargetAt(int x, int y) {
+  if (ADSB_DataHidden()) return nullptr;
+  const char* best = nullptr;
+  long bestD = 30L * 30L;
+  for (int i = 0; i < s_planeN; ++i) {
+    if (!s_planeHex[i][0]) continue;
+    long dx = s_planeX[i] - x, dy = s_planeY[i] - y;
+    long d = dx * dx + dy * dy;
+    if (d < bestD) {
+      bestD = d;
+      best = s_planeHex[i];
+    }
+  }
+  return best;
 }
 
-bool ScreenPlanes_HandlePhotoTap(int x, int y) {
-  if (s_photoExpanded) {
-    s_photoExpanded = false;
-    s_selMiss = 0;
+bool ScreenPlanes_HandleTap(int x, int y) {
+  if (ScreenAircraftDetail_HandleTap(x, y)) {
+    if (ScreenAircraftDetail_Following()) keepFollowInRange();
+    else restoreFollowRange();
     return true;
   }
-  if (!ScreenPlanes_DetailOpen() || !s_drawnPhoto) return false;
-  const PlanePhoto* photo = PlanePhoto_Get();
-  if (!photo) return false;
-  const PhotoRect rect = detailPhotoRect(*photo);
-  if (x < rect.x || x >= rect.x + rect.w || y < rect.y || y >= rect.y + rect.h) return false;
-  s_photoExpanded = true;
+  const char* target = radarTargetAt(x, y);
+  if (!target || ADSB_FindByHex(target) < 0) return false;
+  ScreenAircraftDetail_Select(target);
   return true;
 }
 
-// A tap on the photo enlarges it. Other taps close the detail or select
-// the aircraft nearest the tap.
-bool ScreenPlanes_HandleTap(int x, int y) {
-  if (ScreenPlanes_HandlePhotoTap(x, y)) return true;
-  if (ScreenPlanes_DetailOpen()) {
-    selectNone("tap outside panel");
-    return true;
+bool ScreenPlanes_Hold(int x, int y) {
+  if (ScreenPlanes_DetailOpen() || ADSB_DataStale()) return false;
+  const char* target = radarTargetAt(x, y);
+  if (!target || ADSB_FindByHex(target) < 0) return false;
+  ScreenAircraftDetail_Select(target, true);
+  keepFollowInRange();
+  return true;
+}
+
+bool ScreenPlanes_SwipeDetail(int dir) {
+  if (!ScreenPlanes_DetailOpen()) return false;
+  if (dir == 0 || ScreenPlanes_PhotoExpanded() || ADSB_DataHidden()) return true;
+
+  // Use only visible targets. ICAO order is stable when a feed polls and
+  // reorders aircraft or two positions move past one another.
+  const char* selected = ScreenAircraftDetail_SelectedHex();
+  const char* adjacent = nullptr;
+  const char* wrap = nullptr;
+  const auto comesBefore = [dir](const char* a, const char* b) {
+    return dir > 0 ? strcmp(a, b) < 0 : strcmp(a, b) > 0;
+  };
+  for (int i = 0; i < s_planeN; ++i) {
+    const char* hex = s_planeHex[i];
+    if (!*hex || strcmp(selected, hex) == 0 || ADSB_FindByHex(hex) < 0) continue;
+    if (!wrap || comesBefore(hex, wrap)) wrap = hex;
+    if (comesBefore(selected, hex) && (!adjacent || comesBefore(hex, adjacent))) adjacent = hex;
   }
-  // Find the aircraft nearest the tap (within 30 px), then remember *which
-  // aircraft* it was, not where it happened to sit in the list.
-  int best = -1;
-  long bestD = 30L * 30L;
-  for (int i = 0; i < s_planeN; i++) {
-    long dx = s_planeX[i] - x, dy = s_planeY[i] - y;
-    long d = dx * dx + dy * dy;
-    if (d < bestD) { bestD = d; best = i; }
+  if (!adjacent) adjacent = wrap;
+  if (adjacent) {
+    ScreenAircraftDetail_Select(adjacent, ScreenAircraftDetail_Following());
+    keepFollowInRange();
   }
-  if (best >= 0 && s_planeHex[best][0]) {
-    selectHex(s_planeHex[best]);
-    // The callsign is only known from the data, so the lookup is kicked off
-    // where the aircraft is drawn (below) - here we just have the hex.
-    return true;
-  }
-  return false;
+  return true;
 }
 
 // Swipe: change the range (both directions). Re-fetch immediately at the new
@@ -458,8 +425,20 @@ void ScreenPlanes_ChangeRange(int dir) {
   s_pollNow = true;
 }
 
+void ScreenPlanes_ResetRange() {
+  s_alert = false;
+  s_alertDetailAt = 0;
+  s_alertHex[0] = '\0';
+  s_followRange = false;
+  s_rangeIdx = DEFAULT_RANGE_IDX;
+  Settings_SetPlaneRange(s_rangeIdx);
+  ADSB_CancelRequest();
+  s_pollNow = true;
+}
+
 void ScreenPlanes_SourceChanged() {
-  if (ScreenPlanes_DetailOpen()) selectNone("aircraft source changed");
+  ScreenAircraftDetail_Close("aircraft source changed");
+  restoreFollowRange();
   s_dataOk = false;
   s_pollNow = true;
 }
@@ -470,7 +449,10 @@ void ScreenPlanes_RangeText(char* out, size_t cap) {
 }
 
 // Close the detail panel (called on the long-press screen switch).
-void ScreenPlanes_CloseDetail() { selectNone("long press or screen change"); }
+void ScreenPlanes_CloseDetail() {
+  ScreenAircraftDetail_Close("long press or screen change");
+  restoreFollowRange();
+}
 
 static uint16_t blendRgb565(uint16_t a, uint16_t b, unsigned weight) {
   const unsigned back = 256 - weight;
@@ -478,56 +460,6 @@ static uint16_t blendRgb565(uint16_t a, uint16_t b, unsigned weight) {
   const unsigned green = (((a >> 5) & 63) * back + ((b >> 5) & 63) * weight) >> 8;
   const unsigned blue = ((a & 31) * back + (b & 31) * weight) >> 8;
   return (red << 11) | (green << 5) | blue;
-}
-
-static void drawPhoto(const PlanePhoto& photo, const PhotoRect& rect) {
-  const int w = rect.w, h = rect.h;
-  if (w == photo.width && h == photo.height) {
-    gfx->draw16bitRGBBitmap(rect.x, rect.y, photo.pixels, w, h);
-    return;
-  }
-  const uint32_t stepX = ((uint32_t)(photo.width - 1) << 16) / max(1, w - 1);
-  const uint32_t stepY = ((uint32_t)(photo.height - 1) << 16) / max(1, h - 1);
-
-  // Smooth the cached thumbnail one row at a time, keeping RAM and traffic
-  // independent of the on-screen image size.
-  uint16_t row[LCD_WIDTH];
-  for (int dy = 0; dy < h; ++dy) {
-    const uint32_t fy = dy * stepY;
-    const int sy = fy >> 16;
-    const uint16_t* top = photo.pixels + sy * photo.width;
-    const uint16_t* bottom = top + (sy + 1 < photo.height ? photo.width : 0);
-    for (int dx = 0; dx < w; ++dx) {
-      const uint32_t fx = dx * stepX;
-      const int sx = fx >> 16;
-      const int nextX = min(sx + 1, (int)photo.width - 1);
-      const unsigned horizontal = (fx >> 8) & 255;
-      const uint16_t upper = blendRgb565(top[sx], top[nextX], horizontal);
-      const uint16_t lower = blendRgb565(bottom[sx], bottom[nextX], horizontal);
-      row[dx] = blendRgb565(upper, lower, (fy >> 8) & 255);
-    }
-    gfx->draw16bitRGBBitmap(rect.x, rect.y + dy, row, w, 1);
-  }
-}
-
-static void drawExpandedPhoto(const PlanePhoto& photo) {
-  // An inscribed rectangle's diagonal equals the circle's diameter.
-  constexpr int diameter = LCD_WIDTH - 12;
-  const float scale = diameter / hypotf(photo.width, photo.height);
-  const int w = max(1, (int)(photo.width * scale));
-  const int h = max(1, (int)(photo.height * scale));
-  const int x = R_CX - w / 2, y = R_CY - h / 2;
-  drawPhoto(photo, {x, y, w, h});
-
-  char caption[48];
-  snprintf(caption, sizeof(caption), "Photo: %s", photo.photographer);
-  const int creditWidth = Layout_TextW(caption, 1);
-  const int creditX = R_CX - creditWidth / 2;
-  // For a tall image the credit may need to sit over its bottom edge.
-  const int creditY = min(y + h + 8, LCD_HEIGHT - 58);
-  gfx->fillRect(creditX - 3, creditY - 2, creditWidth + 6, 12, C_BLACK);
-  gfx->setTextSize(1); gfx->setTextColor(C_WHITE);
-  gfx->setCursor(creditX, creditY); gfx->print(caption);
 }
 
 static bool inRadar(float x, float y) {
@@ -578,18 +510,10 @@ void ScreenPlanes_Draw() {
   s_drawnMilitary = Settings_PlaneMilitary();
   s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
   s_drawnTrailMin = Settings_PlaneTrailMin();
+  s_drawnDensity = Settings_RadarDensity();
   s_hasDrawnTrail = false;
   s_trailDrawnAt = millis();
-  if (s_photoExpanded) {
-    const PlanePhoto* photo = PlanePhoto_GetExpanded();
-    s_drawnExpandedPhoto = photo != nullptr;
-    if (!photo) photo = PlanePhoto_Get();
-    if (photo) {
-      drawExpandedPhoto(*photo);
-      return;
-    }
-    s_photoExpanded = false;
-  }
+  if (ScreenAircraftDetail_DrawExpanded()) return;
 
   refreshRotation();           // pick up a changed rotation setting
   float range = currentRange();
@@ -661,9 +585,8 @@ void ScreenPlanes_Draw() {
   }
 
   // Aircraft.
-  int shown = 0;
   const Aircraft* list = ADSB_List();
-  int n = ADSB_Count();
+  const int n = ADSB_DataHidden() ? 0 : ADSB_Count();
   // The icon size multiplier from the web UI (Aircraft > Aircraft icons), in
   // fraction of the base silhouette size. 1.0 = the icons as drawn before the
   // slider existed.
@@ -671,146 +594,173 @@ void ScreenPlanes_Draw() {
   // When the feed has not answered for a while, the last aircraft are
   // shown grey, and after ADSB_HIDE_MS not at all - see Config.h.
   const bool stale = ADSB_DataStale();
-  if (ADSB_DataHidden()) n = 0;
   s_planeN = n;
 
-  // Resolve the selection once per frame. If the aircraft has left the area it
-  // is simply not in the new data, so the detail closes by itself rather than
-  // silently latching onto whoever now sits at that index.
-  // Do NOT close the panel here - that is decided once per poll in Tick(), so
-  // the grace period actually lasts. While the aircraft is missing we keep
-  // drawing the last known values from the cache.
-  int selIdx = ADSB_FindByHex(s_selectedHex);
+  // Resolve the selected marker by identity; the detail owns the cached data
+  // and handles temporary misses from the feed.
+  const int selIdx = ADSB_FindByHex(ScreenAircraftDetail_SelectedHex());
 
-  const char* alertCode = nullptr;    // worst emergency seen this frame
+  const char* alertCode = nullptr;
   bool watchedSeen = false;
   float alertMarkKm = 0;
   bool alertMarkSeen = false;
-  uint8_t markerRadii[ADSB_MAX] = {};
-  const char* emergencyCodes[ADSB_MAX];
-  bool watchedPlanes[ADSB_MAX];
+  const bool squawkAlerts = Settings_SquawkAlert();
 
-  // Draw all trails underneath the markers, using the same visibility rules.
+  enum class Priority : uint8_t { Ordinary, Selected, Watched, Alert, Emergency };
+  struct Target {
+    int index;
+    int distanceSquared;
+    int selectionRadius;
+    int markerRadius;
+    const char* emergency;
+    Priority priority;
+    bool watched, alert, military;
+  };
+  static Target targets[ADSB_MAX];
+  static RadarLabelHistory labelHistory;
+  int shown = 0;
+
+  Layout_Reserve(R_CX - 8, R_CY - 8, 17, 17);
+  // Project once, draw trails underneath, and reserve every visible marker
+  // (including highlight rings) before any label can claim space.
   for (int i = 0; i < n; i++) {
     s_planeX[i] = -9999; s_planeY[i] = -9999;   // default: off-screen
     s_planeHex[i][0] = '\0';
-    if (list[i].onGround) continue;
+    const Aircraft& aircraft = list[i];
+    if (aircraft.onGround) continue;
 
-    // Scan for emergencies and the watched aircraft before the filter, so
-    // neither can be hidden by an altitude setting.
-    const char* em = Settings_SquawkAlert() ? ADSB_EmergencyCode(list[i]) : nullptr;
-    const bool watched = isWatched(list[i]);
+    // Alerts and watched aircraft stay visible through aircraft filters.
+    const char* em = squawkAlerts ? ADSB_EmergencyCode(aircraft) : nullptr;
+    const bool watched = isWatched(aircraft);
+    const bool alert = s_alert && s_alertHex[0] && !strcmp(aircraft.hex, s_alertHex);
     if (em && !alertCode) alertCode = em;
     if (watched) watchedSeen = true;
 
-    if (!em && !watched && !passesFilter(list[i])) continue;
+    if (!em && !watched && !alert && !passesFilter(aircraft)) continue;
     int sx, sy;
-    project(list[i].lat, list[i].lon, clat, clon, range, &sx, &sy);
+    project(aircraft.lat, aircraft.lon, clat, clon, range, &sx, &sy);
     if (!inRadar(sx, sy)) continue;
     // Store position *and* identity, so a tap resolves to an aircraft and not
     // to a list slot that may mean something else by the time it is used.
     s_planeX[i] = sx; s_planeY[i] = sy;
-    strncpy(s_planeHex[i], list[i].hex, sizeof(s_planeHex[i]) - 1);
+    strncpy(s_planeHex[i], aircraft.hex, sizeof(s_planeHex[i]) - 1);
     s_planeHex[i][sizeof(s_planeHex[i]) - 1] = '\0';
-    emergencyCodes[i] = em;
-    watchedPlanes[i] = watched;
+
+    const int iconRadius = (int)ceilf(PlaneIcon_Radius(aircraft.icon, aircraft.hasTrack) * iconScale);
+    const int selectionRadius = max(16, iconRadius + 1);
+    const bool military = s_drawnMilitary && aircraft.military && !em && !watched && !alert;
+    const bool outerRing = em || watched || military;
+    int markerRadius = i == selIdx ? selectionRadius : iconRadius;
+    if (outerRing) markerRadius = selectionRadius + 5;
+    if (alert) markerRadius = selectionRadius + 9;
+    Priority priority = Priority::Ordinary;
+    if (em) priority = Priority::Emergency;
+    else if (alert) priority = Priority::Alert;
+    else if (watched) priority = Priority::Watched;
+    else if (i == selIdx) priority = Priority::Selected;
+    const int dx = sx - R_CX, dy = sy - R_CY;
+    targets[shown++] = {i, dx * dx + dy * dy, selectionRadius, markerRadius,
+                        em, priority, watched, alert, military};
+    Layout_Reserve(sx - markerRadius, sy - markerRadius,
+                   2 * markerRadius + 1, 2 * markerRadius + 1);
+
     if (s_drawnTrailMin) {
-      const uint16_t color = stale ? C_GRAY : altColor(list[i].altFt, list[i].altFt > 0.0f);
+      const uint16_t color = stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f);
       TrailDraw trail{clat, clon, range, sx, sy, blendRgb565(C_BLACK, color, 160)};
-      ADSB_VisitTrail(list[i].hex, drawTrailPoint, &trail);
+      ADSB_VisitTrail(aircraft.hex, drawTrailPoint, &trail);
     }
   }
 
-  for (int i = 0; i < n; i++) {
+  const RadarDensityPolicy density = RadarLayout_Density(s_drawnDensity, shown);
+  std::sort(targets, targets + shown, [list](const Target& a, const Target& b) {
+    if (a.priority != b.priority) return a.priority > b.priority;
+    if (a.distanceSquared != b.distanceSquared) return a.distanceSquared < b.distanceSquared;
+    return strcmp(list[a.index].hex, list[b.index].hex) < 0;
+  });
+
+  // Draw in reverse priority order so overlapping icons leave alerts on top.
+  for (int j = shown; j > 0; --j) {
+    const Target& target = targets[j - 1];
+    const int i = target.index;
     const int sx = s_planeX[i], sy = s_planeY[i];
-    if (sx < 0) continue;
-    const char* em = emergencyCodes[i];
-    const bool watched = watchedPlanes[i];
-    const int iconRadius = (int)(PlaneIcon_Radius(list[i].icon, list[i].hasTrack) * iconScale);
-    const int selectionRadius = max(16, iconRadius + 1);
-    const int priorityRadius = selectionRadius + 5;
-    const int alertRadius = priorityRadius + 4;
-    if (i == selIdx) gfx->drawCircle(sx, sy, selectionRadius, C_WHITE);
-    // 0.9.8: the alert aircraft when the alert does not open its detail. Outside
-    // the emergency / watched rings, so all three can be seen at once.
-    const bool alertMark = s_alert && s_alertHex[0] && !strcmp(list[i].hex, s_alertHex);
-    if (alertMark) {
+    const Aircraft& aircraft = list[i];
+    if (i == selIdx) gfx->drawCircle(sx, sy, target.selectionRadius, C_WHITE);
+    if (target.alert) {
+      const int alertRadius = target.markerRadius;
       gfx->drawCircle(sx, sy, alertRadius - 1, C_CYAN);
       gfx->drawCircle(sx, sy, alertRadius, C_CYAN);
-      Geo_DistBearing(Settings_Lat(), Settings_Lon(), list[i].lat, list[i].lon, &alertMarkKm, nullptr);
+      Geo_DistBearing(clat, clon, aircraft.lat, aircraft.lon, &alertMarkKm, nullptr);
       alertMarkSeen = true;
       // The detail opens in a few seconds: ask for the route now, so it is
       // there when the panel comes up. Cheap and idempotent - see Route.h.
       if (s_alertDetailAt && Settings_ShowRoute())
-        Route_Select(list[i].callsign, list[i].lat, list[i].lon);
+        Route_Select(aircraft.callsign, aircraft.lat, aircraft.lon);
     }
-    // An emergency gets a red ring, a watched aircraft a green one. Both are
-    // drawn wider than the selection ring so they read at a glance.
-    const bool militaryMark = s_drawnMilitary && list[i].military && !em && !watched && !alertMark;
-    if (em || watched || militaryMark) {
-      const uint16_t color = em ? C_RED : watched ? C_GREEN : C_ORANGE;
+    if (target.emergency || target.watched || target.military) {
+      const int priorityRadius = target.selectionRadius + 5;
+      const uint16_t color = target.emergency ? C_RED : target.watched ? C_GREEN : C_ORANGE;
       gfx->drawCircle(sx, sy, priorityRadius - 1, color);
       gfx->drawCircle(sx, sy, priorityRadius, color);
     }
-    // Altitude is only meaningful when the aircraft actually reports it.
-    bool altKnown = (list[i].altFt > 0.0f);
-    // The map is turned, so the icon heading has to be corrected the same way -
-    // otherwise the aircraft would point the wrong direction.
-    float screenTrack = list[i].track - (float)s_topDeg;
+    float screenTrack = aircraft.track - (float)s_topDeg;
     while (screenTrack < 0.0f) screenTrack += 360.0f;
-    // Stale data is drawn grey: the positions are where the aircraft WERE.
-    PlaneIcon_Draw(sx, sy, screenTrack, list[i].hasTrack, list[i].icon,
-                   stale ? C_GRAY : altColor(list[i].altFt, altKnown), iconScale);
-    const int markerRadius = alertMark ? alertRadius : (em || watched || militaryMark) ? priorityRadius
-                                             : (i == selIdx) ? selectionRadius : iconRadius;
-    // Label under the icon: the callsign, or the ICAO address when the aircraft
-    // broadcasts none. The fallback lives HERE and nowhere else - Aircraft::
-    // callsign is deliberately left empty in that case, because it is what gets
-    // sent to the route API and a hex address there reads as a flight number
-    // (see copyCallsign in ADSB.cpp). Drawing it is harmless; asking about it
-    // is not.
-    const char* label = list[i].callsign[0] ? list[i].callsign : list[i].hex;
-    if (label[0]) {
-      // Centre the callsign below the icon or its highlight ring. Two
-      // aircraft close together used to print their labels straight through
-      // each other, and near the rim one could land on the legend or the range
-      // readout.
-      int tw = Layout_TextW(label, 2);
-      int tx = sx - tw / 2, ty = sy + max(22, markerRadius + 4);
-      if (Layout_Claim(tx - 2, ty - 2, tw + 4, 20)) {
-        gfx->setTextSize(2);
-        gfx->setTextColor(em ? C_RED : (watched ? C_GREEN : C_WHITE));
-        gfx->setCursor(tx, ty);
-        gfx->print(label);
-      }
-    }
-    // Keep airline logos and place labels away from the icon and any alert ring.
-    markerRadii[i] = markerRadius;
-    Layout_Reserve(sx - markerRadius, sy - markerRadius,
-                   2 * markerRadius + 1, 2 * markerRadius + 1);
-    shown++;
+    PlaneIcon_Draw(sx, sy, screenTrack, aircraft.hasTrack, aircraft.icon,
+                   stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f), iconScale);
   }
 
-  Layout_Reserve(R_CX - 8, R_CY - 8, 17, 17);
-  // Place logos after all aircraft icons and callsigns have claimed space.
-  if (s_drawnPlaneMap & PLANE_MAP_AIRLINE_LOGOS) {
-    for (int i = 0; i < n; i++) {
-      if (!markerRadii[i]) continue;
+  // Important callsigns get first pick and do not spend the ordinary label
+  // budget. The ICAO address is a display fallback only.
+  int ordinaryLabels = 0;
+  for (int j = 0; j < shown; ++j) {
+    const Target& target = targets[j];
+    const bool priority = target.priority != Priority::Ordinary;
+    if (!priority && ordinaryLabels >= density.ordinaryLabels) continue;
+    const Aircraft& aircraft = list[target.index];
+    const char* label = aircraft.callsign[0] ? aircraft.callsign : aircraft.hex;
+    if (!label[0]) continue;
+
+    const RadarLabelAnchor anchor{s_planeX[target.index], s_planeY[target.index], target.markerRadius};
+    const uint8_t previousSlot = labelHistory.PreviousSlot(aircraft.hex);
+    RadarLabelPlacement placed;
+    uint8_t size = priority ? 2 : density.ordinaryTextSize;
+    if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
+                               previousSlot, Layout_Claim, placed)) {
+      if (!priority) continue;
+      size = 1;
+      if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
+                                 previousSlot, Layout_Claim, placed)) continue;
+    }
+    labelHistory.Remember(aircraft.hex, placed.slot);
+    if (!priority) ++ordinaryLabels;
+    gfx->setTextSize(size);
+    gfx->setTextColor(target.emergency ? C_RED : target.watched ? C_GREEN :
+                      target.alert ? C_CYAN : C_WHITE);
+    gfx->setCursor(placed.x, placed.y);
+    gfx->print(label);
+  }
+  labelHistory.EndFrame();
+
+  // Logos and geographic labels can only use space left after the callsigns.
+  if (density.showLogos && (s_drawnPlaneMap & PLANE_MAP_AIRLINE_LOGOS)) {
+    for (int j = 0; j < shown; ++j) {
+      const Target& target = targets[j];
+      const int i = target.index;
       const AirlineOperator* airline = Airline_Find(list[i].callsign, list[i].reg);
       if (!airline) continue;
       const AirlineLogo* logo = Airline_Logo(*airline);
-      if (logo) drawAirlineLogo(*logo, s_planeX[i], s_planeY[i], markerRadii[i]);
+      if (logo) drawAirlineLogo(*logo, s_planeX[i], s_planeY[i], target.markerRadius);
     }
   }
 
   const int mapRadius = LCD_WIDTH / 2 - 4;
-  if (s_drawnPlaneMap & PLANE_MAP_AIRPORTS) {
-    const uint8_t airportTier = range <= 25.0f ? 3 : 2;
+  if (density.airportTier && (s_drawnPlaneMap & PLANE_MAP_AIRPORTS)) {
+    const uint8_t airportTier = min((int)density.airportTier, range <= 25.0f ? 3 : 2);
     EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier,
-                          (s_drawnPlaneMap & PLANE_MAP_IATA) != 0, range <= 25.0f, lat0, lat1, lon0, lon1);
+                          (s_drawnPlaneMap & PLANE_MAP_IATA) != 0,
+                          density.showRunways && range <= 25.0f, lat0, lat1, lon0, lon1);
   }
-  if (s_drawnPlaneMap & PLANE_MAP_CITY_NAMES) {
-    const uint8_t cityTier = range <= 50.0f ? 3 : 2;
+  if (density.cityTier && (s_drawnPlaneMap & PLANE_MAP_CITY_NAMES)) {
+    const uint8_t cityTier = min((int)density.cityTier, range <= 50.0f ? 3 : 2);
     EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius, C_DKGRAY, C_GRAY,
                         true, cityTier, lat0, lat1, lon0, lon1);
   }
@@ -841,8 +791,8 @@ void ScreenPlanes_Draw() {
                            : "nearby", alertMarkKm);
     UI_TextCentered(sub, LY_SUB, C_CYAN, 1);
   } else {
-    snprintf(sub, sizeof(sub), "%s: %d Aircrafts%s", ADSB_SourceName(), shown,
-             watchedSeen ? " *" : "");
+    snprintf(sub, sizeof(sub), "%s: %d %s%s", ADSB_SourceName(), shown,
+             T(S_AIRCRAFT), watchedSeen ? " *" : "");
     const bool feedOk = s_dataOk && !stale && WiFi.status() == WL_CONNECTED;
     UI_TextCentered(sub, LY_SUB, !feedOk ? C_YELLOW : watchedSeen ? C_GREEN : C_CYAN, 1);
   }
@@ -942,204 +892,7 @@ void ScreenPlanes_Draw() {
     else                 gfx->drawCircle(x, dotY, 5, C_GRAY);
   }
 
-  // --- Detail of the selected aircraft (overlay) ---
-  // selIdx was resolved from the hex at the top of the frame, so this always
-  // shows the aircraft that was actually tapped, with values refreshed from the
-  // latest fetch (altitude, speed and climb rate update live while it is open).
-  // Keep a copy of the selected aircraft so the panel can still be drawn while
-  // the aircraft is temporarily missing from the data (grace period).
-  if (selIdx >= 0 && selIdx < n) { s_selCache = list[selIdx]; s_selCacheOk = true; }
-  const bool signalLost = (selIdx < 0) && s_selCacheOk;
-  s_drawnPhoto = false;
-
-  if (ScreenPlanes_DetailOpen() && s_selCacheOk) {
-    const Aircraft& ac = s_selCache;
-    const bool metric = Settings_MetricUnits();
-    PlanePhoto_Select(&ac);
-    const PlanePhoto* photo = PlanePhoto_Get();
-    s_drawnPhoto = photo != nullptr;
-    const PhotoRect photoRect = photo ? detailPhotoRect(*photo) : PhotoRect{};
-
-    // Panel centred so it fits inside the round display.
-    const int pw = DETAIL_PW, ph = DETAIL_PH;
-    const int px = R_CX - pw / 2;
-    const int py = R_CY - ph / 2;
-    gfx->fillRoundRect(px, py, pw, ph, 14, C_DKGRAY);
-    gfx->drawRoundRect(px, py, pw, ph, 14, C_CYAN);
-
-    // Close button in the top-right corner.
-    int cxx = px + pw - 24, cyy = py + 22;
-    gfx->fillCircle(cxx, cyy, 15, C_RED);
-    gfx->drawLine(cxx - 6, cyy - 6, cxx + 6, cyy + 6, C_WHITE);
-    gfx->drawLine(cxx - 6, cyy + 6, cxx + 6, cyy - 6, C_WHITE);
-
-    const AirlineOperator* airline = (s_drawnPlaneMap & PLANE_DETAIL_AIRLINE_NAME)
-                                      ? Airline_Find(ac.callsign, ac.reg) : nullptr;
-    if (airline && !airline->name) airline = nullptr;
-
-    // Callsign (heading) and, when known, the airline operating the flight.
-    gfx->setTextSize(3); gfx->setTextColor(C_YELLOW);
-    gfx->setCursor(px + 18, py + (airline ? 12 : 16));
-    // Same fallback as the map label: no callsign broadcast -> show the ICAO
-    // address, which is at least something the user can look up. It is only
-    // ever a caption; the route lookup below gets the callsign or nothing.
-    gfx->print(ac.callsign[0] ? ac.callsign : (ac.hex[0] ? ac.hex : "?"));
-    if (airline) {
-      gfx->setTextSize(Layout_TextW(airline->name, 2) <= pw - 36 ? 2 : 1);
-      gfx->setTextColor(C_WHITE);
-      gfx->setCursor(px + 18, py + 40);
-      gfx->print(airline->name);
-    }
-
-    // Data rows (font 2), one uniform rhythm: DETAIL_ROW_PITCH px from the
-    // top of one row to the next. Units converted according to the setting.
-    char line[44];
-    int ty = py + 64;
-    int rowsRight = px + 18;                 // right edge of the rows beside the icon
-    const int right = DETAIL_PHOTO_RIGHT;
-    const int rowWidth = photo ? photoRect.x - 8 - (px + 18) : pw - 36;
-    gfx->setTextColor(C_WHITE);
-    auto drawDataRow = [&]() {
-      gfx->setTextSize(photo && Layout_TextW(line, 2) > rowWidth ? 1 : 2);
-      gfx->setCursor(px + 18, ty);
-      gfx->print(line);
-      ty += DETAIL_ROW_PITCH;
-      const int end = gfx->getCursorX();
-      if (end > rowsRight) rowsRight = end;
-    };
-
-    // Altitude: ft or m.
-    if (metric) snprintf(line, sizeof(line), "%s: %.0f m", T(S_ALTITUDE), ac.altFt * 0.3048f);
-    else        snprintf(line, sizeof(line), "%s: %.0f ft", T(S_ALTITUDE), ac.altFt);
-    drawDataRow();
-
-    // Speed: kt or km/h.
-    if (metric) snprintf(line, sizeof(line), "%s: %.0f km/h", T(S_SPEED), ac.gsKt * 1.852f);
-    else        snprintf(line, sizeof(line), "%s: %.0f kt", T(S_SPEED), ac.gsKt);
-    drawDataRow();
-
-    // Ground track.
-    if (ac.hasTrack) snprintf(line, sizeof(line), "%s: %.0f deg", T(S_TRACK), ac.track);
-    else             snprintf(line, sizeof(line), "%s: %s", T(S_TRACK), T(S_UNKNOWN));
-    drawDataRow();
-
-    // Climb/descent - short label + units so the line does not overflow.
-    // An arrow instead of the words "climbing/descending".
-    const char* ar = ac.baroRate > 100 ? "^" : (ac.baroRate < -100 ? "v" : "-");
-    if (metric) snprintf(line, sizeof(line), "%s: %.1f m/s %s", T(S_CLIMB), ac.baroRate * 0.00508f, ar);
-    else        snprintf(line, sizeof(line), "%s: %.0f ft/m %s", T(S_CLIMB), ac.baroRate, ar);
-    drawDataRow();
-
-    const int cy = py + 98;
-    if (photo) {
-      drawPhoto(*photo, photoRect);
-    } else {
-      // The fallback silhouette follows the heading and altitude colour of
-      // the radar icon. Keep it clear of the data rows.
-      // The user's size multiplier scales the fit as well, so a smaller icon
-      // leaves the panel rows more room and a larger one is capped by the
-      // panel exactly as before.
-      const float half  = PlaneIcon_Radius(ac.icon, ac.hasTrack);   // differs by type
-      float zoom = iconScale * (float)(right - (rowsRight + 8)) / (2.0f * half);
-      const float zv = iconScale * (float)(cy - (py + (airline ? 64 : 42))) / half;
-      if (zoom > zv)   zoom = zv;
-      if (zoom > 3.0f) zoom = 3.0f;
-      if (zoom >= 1.8f) {
-        float iconTrack = ac.track - (float)s_topDeg;
-        while (iconTrack < 0.0f) iconTrack += 360.0f;
-        PlaneIcon_Draw(right - (int)(half * zoom), cy, iconTrack, ac.hasTrack, ac.icon,
-                       signalLost ? C_GRAY : altColor(ac.altFt, ac.altFt > 0.0f), zoom);
-      }
-    }
-
-    // Ask where this flight is going. The position goes with the request: the
-    // server uses it to reject a route that does not fit where the aircraft
-    // actually is, which is what used to put Athens - Istanbul on an aircraft
-    // over Prague. Idempotent - a repeated call with the same aircraft does
-    // nothing, and the answer is cached.
-    // Switched off (0.9.1): no lookup and no lines - the route database is
-    // sometimes wrong, and a wrong city is worse than none.
-    const bool showRoute = Settings_ShowRoute();
-    if (showRoute) Route_Select(ac.callsign, ac.lat, ac.lon);
-    const RouteInfo* rt = showRoute ? Route_Get() : nullptr;
-
-    // Type and registration come from the aircraft feed ("t" and "r").
-    gfx->setTextSize(2);
-    const char* typ = ac.type[0] ? ac.type : nullptr;
-    if (typ || ac.reg[0]) {
-      snprintf(line, sizeof(line), "%s: %s%s%s", T(S_TYPE),
-               typ ? typ : "?",
-               ac.reg[0] ? "  " : "",
-               ac.reg[0] ? ac.reg : "");
-      // The label plus a long type plus a registration can outgrow the panel.
-      int maxCh = (pw - 36) / 12;
-      if ((int)strlen(line) > maxCh) { line[maxCh - 1] = '.'; line[maxCh] = '\0'; }
-      gfx->setCursor(px + 18, ty); gfx->print(line);
-    }
-    ty += 28;
-
-    // Route on ONE line - "City -> City".
-    //
-    // The route starts at the same size and in the same colour as the flight
-    // data above it - it is the same kind of information, and a different
-    // colour only suggested a difference that is not there. It shrinks only
-    // when it has to, because city names vary wildly ("Doha" against
-    // "Frankfurt am Main"). Anything that still would not fit is cut and ends
-    // with a full stop rather than running over the border.
-    const int avail = pw - 36;
-    if (showRoute && Route_GetState() == ROUTE_WAIT) {
-      gfx->setTextSize(2); gfx->setTextColor(C_GRAY);
-      gfx->setCursor(px + 18, ty); gfx->print(T(S_ROUTE_WAIT));
-    } else if (rt && (rt->from[0] || rt->to[0])) {
-      char route[48];
-      snprintf(route, sizeof(route), "%s -> %s",
-               rt->from[0] ? rt->from : "?",
-               rt->to[0] ? rt->to : "?");
-
-      // The built-in font is 6 px wide per size step. Start at the size the
-      // rest of the panel uses and only go down.
-      int size = 2;
-      if ((int)strlen(route) * 12 > avail) size = 1;
-      int maxCh = avail / (6 * size);
-      if ((int)strlen(route) > maxCh) { route[maxCh - 1] = '.'; route[maxCh] = '\0'; }
-
-      gfx->setTextSize(size); gfx->setTextColor(C_WHITE);
-      gfx->setCursor(px + 18, ty); gfx->print(route);
-    } else if (const char* description = AircraftType_Name(typ)) {
-      const uint8_t size = Layout_TextW(description, 2) <= avail ? 2 : 1;
-      gfx->setTextSize(size); gfx->setTextColor(C_WHITE);
-      gfx->setCursor(px + 18, ty); gfx->print(description);
-    }
-    if (s_drawnMilitary && ac.military) {
-      gfx->setTextSize(1); gfx->setTextColor(C_ORANGE);
-      gfx->setCursor(px + 18, py + ph - 30); gfx->print("Military");
-    }
-    gfx->setTextSize(2); gfx->setTextColor(C_WHITE);
-
-    // Why the panel opened by itself, and how far away the aircraft is.
-    if (s_alert) {
-      float dkm = s_alertKm;
-      Geo_DistBearing(Settings_Lat(), Settings_Lon(), ac.lat, ac.lon, &dkm, nullptr);
-      char note[40];
-      snprintf(note, sizeof(note), "%s  %.1f km",
-               s_alertWindow ? "in the window"
-                             : "nearby", dkm);
-      gfx->setTextSize(1); gfx->setTextColor(C_CYAN);
-      gfx->setCursor(px + 18, py + ph - 18);
-      gfx->print(note);
-    }
-
-    // While the aircraft is missing from the data (grace period) say so, so the
-    // frozen values are not mistaken for live ones.
-    if (signalLost) {
-      gfx->setTextSize(1); gfx->setTextColor(C_YELLOW);
-      const char* lost = T(S_SIGNAL_LOST);
-      gfx->setCursor(px + pw - 18 - Layout_TextW(lost, 1), py + ph - 18);
-      gfx->print(lost);
-    }
-
-    // The units toggle used to live here. It moved to the settings screen -
-    // it is a preference, not something you change per aircraft, and the panel
-    // needed the room for the route.
-  }
+  const Aircraft* detail = ScreenAircraftDetail_Selected();
+  const uint16_t color = detail ? altColor(detail->altFt, detail->hasAltitude) : C_GRAY;
+  ScreenAircraftDetail_Draw(color, s_topDeg, s_alert, s_alertWindow);
 }

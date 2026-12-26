@@ -6,19 +6,20 @@
 // =============================================================================
 #include "WebConfig.h"
 #include "WebPage.h"
-#include "ScreenPlanes.h"
+#include "WebUpdate.h"
+#include "WebAuth.h"
+#include "WebPreview.h"
+#include "WebGeocode.h"
+#include "ScreenRegistry.h"
+#include "ScreenManager.h"
+#include "SettingsSchema.h"
 #include "ISSData.h"
-#include "ScreenWeather.h"
 #include "Settings.h"
 #include "Status.h"
 #include "Version.h"
 #include "Config.h"
-#include "Net.h"
-#include "FeedJobs.h"
 #include "Forecast.h"
 #include "NightMode.h"
-#include "UI.h"
-#include "Display_ST7701.h"
 #include "PlaneIcon.h"
 #include "Watchdog.h"
 #include "Reboot.h"
@@ -28,18 +29,12 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <ArduinoJson.h>
-#include <Update.h>
 #include <esp_heap_caps.h>
-#include <lwip/sockets.h>
-#include <errno.h>
 #include "Board.h"
 #include <esp_system.h>
 #include <math.h>
 #include <string.h>
 #include "TimeZone.h"
-
-// Defined in the .ino - the screen actually on the display.
-extern int  MPR_CurrentScreen();
 
 static WebServer  s_srv(WEB_PORT);
 static DNSServer  s_dns;
@@ -48,7 +43,7 @@ static bool s_running = false;
 static bool s_wantConnect = false;
 static bool s_wantRestart = false;
 
-// 0.9.8: settings that need a restart - the location, the radar source and the
+// Settings that need a restart - the location and the
 // set of screens - are no longer waiting for a Save button. The page sends them
 // the moment they change, like everything else, and they wait HERE, in RAM,
 // untouched by the running firmware (which still has the old state cached).
@@ -60,14 +55,6 @@ static bool s_wantRestart = false;
 static JsonDocument  s_pend;             // lat, lon, screens{...}
 static bool          s_pendOn = false;
 static unsigned long s_pendAt = 0;       // millis() of the last such change
-static volatile bool s_updating = false;
-
-// The snapshot buffer is sized to the most recently requested resolution.
-static NetworkClient s_previewClient;
-static uint16_t* s_previewFrame = nullptr;
-static size_t s_previewBytes = 0;
-static size_t s_previewOffset = 0;
-static uint32_t s_previewProgressAt = 0;
 
 // Queued remote-control requests - see the note in WebConfig.h.
 static int s_reqScreen     = -1;
@@ -75,7 +62,6 @@ static int s_reqScreenStep = 0;
 static int s_reqRangeStep  = 0;
 static bool s_reqBuzzer    = false;
 
-bool WebConfig_UpdateBusy()        { return s_updating; }
 bool WebConfig_WantsWifiConnect()  { return s_wantConnect; }
 void WebConfig_ClearWifiConnect()  { s_wantConnect = false; }
 bool WebConfig_WantsRestart()      { return s_wantRestart; }
@@ -88,6 +74,10 @@ bool WebConfig_TakeBuzzerTest() { bool v = s_reqBuzzer;    s_reqBuzzer = false; 
 // --- Helpers ----------------------------------------------------------------
 static void sendJson(int code, JsonDocument& doc) {
   String out;
+  if (doc.overflowed() || !out.reserve(measureJson(doc))) {
+    s_srv.send(503, "application/json", "{\"error\":\"Not enough memory\"}");
+    return;
+  }
   serializeJson(doc, out);
   s_srv.send(code, "application/json", out);
 }
@@ -97,53 +87,41 @@ static bool readBody(JsonDocument& doc) {
   return deserializeJson(doc, s_srv.arg("plain")) == DeserializationError::Ok;
 }
 
-static bool validFeedConfig(JsonObjectConst cfg) {
-  JsonVariantConst source = cfg["planeSource"];
-  if (!source.isNull() && (!source.is<uint8_t>() || source.as<uint8_t>() > PLANE_SRC_TAR1090)) {
-    s_srv.send(400, "application/json", "{\"error\":\"planeSource\"}");
-    return false;
-  }
-  JsonVariantConst url = cfg["tar1090Url"];
-  if (!url.isNull() && !Settings_ValidTar1090Url(url.as<const char*>())) {
-    s_srv.send(400, "application/json", "{\"error\":\"tar1090Url\"}");
-    return false;
-  }
-  JsonVariantConst quotaUrl = cfg["chatGPTQuotaUrl"];
-  if (!quotaUrl.isNull() && !Settings_ValidChatGPTQuotaUrl(quotaUrl.as<const char*>())) {
-    s_srv.send(400, "application/json", "{\"error\":\"chatGPTQuotaUrl\"}");
-    return false;
-  }
-  JsonVariantConst trail = cfg["planeTrailMin"];
-  if (!trail.isNull() && (!trail.is<uint8_t>() || trail.as<uint8_t>() > PLANE_TRAIL_MAX_MIN)) {
-    s_srv.send(400, "application/json", "{\"error\":\"planeTrailMin\"}");
-    return false;
-  }
-  JsonVariantConst poll = cfg["planePollSec"];
-  if (!poll.isNull() && (!poll.is<uint8_t>() || poll.as<uint8_t>() > PLANE_POLL_MAX_SEC)) {
-    s_srv.send(400, "application/json", "{\"error\":\"planePollSec\"}");
-    return false;
-  }
-  return true;
+static bool validConfig(JsonObjectConst cfg) {
+  String error;
+  if (!cfg.isNull() && Settings_Validate(cfg, error)) return true;
+  JsonDocument res;
+  res["error"] = error.length() ? error : String("Expected a settings object");
+  sendJson(400, res);
+  return false;
 }
 
-// The screens by the names the page and the JSON use.
-static const struct { const char* key; uint8_t idx; } SCR_KEYS[] = {
-  { "clock",    SCREEN_CLOCK_I },  { "planes", SCREEN_PLANES_I }, { "meteo", SCREEN_METEO_I },
-  { "forecast", SCREEN_FORECAST_I }, { "iss", SCREEN_ISS_I },
-  { "chatgpt", SCREEN_CHATGPT_I },
-};
+static void handleSchema() {
+  JsonDocument doc;
+  Settings_Describe(doc.to<JsonObject>());
+  sendJson(200, doc);
+}
+
+static void handleValidate() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  if (validConfig(doc["config"].as<JsonObjectConst>()))
+    s_srv.send(200, "application/json", "{\"ok\":true}");
+}
 
 // Does anything held back differ from what the device runs with? Ticking a
 // box and unticking it again leaves nothing to restart for.
 static bool pendDiffers() {
   JsonObjectConst p = s_pend.as<JsonObjectConst>();
+  if ((!p["lat"].isNull() || !p["lon"].isNull()) && !Settings_HasLocation()) return true;
   if (!p["lat"].isNull() && fabs(p["lat"].as<double>() - Settings_Lat()) > 1e-6) return true;
   if (!p["lon"].isNull() && fabs(p["lon"].as<double>() - Settings_Lon()) > 1e-6) return true;
   JsonObjectConst scr = p["screens"];
   if (!scr.isNull())
-    for (auto& m : SCR_KEYS) {
+    for (uint8_t i = 0; i < SCREEN_N; ++i) {
+      const auto& m = ScreenAt(i);
       JsonVariantConst v = scr[m.key];
-      if (!v.isNull() && v.as<bool>() != Settings_ScreenEnabled(m.idx)) return true;
+      if (!v.isNull() && v.as<bool>() != Settings_ScreenEnabled(m.id)) return true;
     }
   return false;
 }
@@ -161,6 +139,7 @@ static void applyPending() {
   s_pendOn = false;
   const double oldLat = Settings_Lat(), oldLon = Settings_Lon();
   Settings_FromJson(s_pend.as<JsonObjectConst>());
+  Settings_Flush();
   s_pend.clear();
   const bool moved = (fabs(oldLat - Settings_Lat()) > 1e-6) ||
                      (fabs(oldLon - Settings_Lon()) > 1e-6);
@@ -190,16 +169,6 @@ static void pendOverlay(JsonObject o) {
   o["restartIn"] = pendLeftS();
 }
 
-// Every destructive endpoint goes through here. When no password is set this
-// waves everything through - that is the documented default, and the device
-// only listens on the home LAN.
-static bool authed(JsonDocument& body) {
-  const char* pw = body["password"] | "";
-  if (Settings_CheckAdminPassword(pw)) return true;
-  s_srv.send(403, "application/json", "{\"error\":\"password\"}");
-  return false;
-}
-
 // --- Endpoints --------------------------------------------------------------
 static void handleRoot() {
   s_srv.sendHeader("Cache-Control", "no-store");
@@ -214,96 +183,18 @@ static void handlePlaneIconLegend() {
   s_srv.send_P(200, "image/png", reinterpret_cast<const char*>(png), size);
 }
 
-// Average each block in RGB565 to preserve thin lines and small text.
-template<int Factor>
-static void downsamplePreview(const uint16_t* frame, uint16_t* out) {
-  constexpr int ow = LCD_WIDTH / Factor, oh = LCD_HEIGHT / Factor;
-  constexpr unsigned samples = Factor * Factor;
-  for (int oy = 0; oy < oh; ++oy) {
-    for (int ox = 0; ox < ow; ++ox) {
-      unsigned red = 0, green = 0, blue = 0;
-      for (int dy = 0; dy < Factor; ++dy) {
-        const uint16_t* row = frame + (size_t)(oy * Factor + dy) * LCD_WIDTH;
-        for (int dx = 0; dx < Factor; ++dx) {
-          const uint16_t p = row[ox * Factor + dx];
-          red += p >> 11;
-          green += (p >> 5) & 63;
-          blue += p & 31;
-        }
-      }
-      *out++ = (((red + samples / 2) / samples) << 11) |
-               (((green + samples / 2) / samples) << 5) |
-                ((blue + samples / 2) / samples);
-    }
-  }
-}
-
-static void handlePreview() {
-  s_srv.sendHeader("Cache-Control", "no-store");
-  const uint16_t* frame = LCD_DisplayedFrame();
-  if (s_updating || !frame) {
-    s_srv.send(503, "text/plain", "Preview unavailable");
-    return;
-  }
-  if (NightMode_ScreenOff()) {
-    s_srv.send(204);
-    return;
-  }
-
-  // Stop the previous stream before changing or overwriting its buffer.
-  if (s_previewClient.fd() >= 0) s_previewClient.stop();
-
-  const int f = s_srv.arg("f").toInt();
-  const int factor = f == 1 || f == 2 || f == 4 ? f : 2;
-  const size_t bytes = (size_t)(LCD_WIDTH / factor) * (LCD_HEIGHT / factor) * sizeof(uint16_t);
-  if (bytes != s_previewBytes) {
-    // The old pixels will be discarded, so release them before allocating.
-    heap_caps_free(s_previewFrame);
-    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    s_previewBytes = s_previewFrame ? bytes : 0;
-  }
-  if (!s_previewFrame) {
-    s_srv.send(503, "text/plain", "Preview unavailable");
-    return;
-  }
-
-  // Capture on the drawing loop so it cannot swap buffers halfway through.
-  if (factor == 1) memcpy(s_previewFrame, frame, bytes);
-  else if (factor == 4) downsamplePreview<4>(frame, s_previewFrame);
-  else downsamplePreview<2>(frame, s_previewFrame);
-
-  // Keep the shared socket alive after WebServer releases its copy. Send the
-  // snapshot a chunk at a time from the loop, using nonblocking socket writes.
-  s_srv.setContentLength(s_previewBytes);
-  s_srv.send(200, "application/octet-stream");
-  s_previewClient = s_srv.client();
-  s_previewOffset = 0;
-  s_previewProgressAt = millis();
-}
-
-static void sendPreviewChunk() {
-  const int fd = s_previewClient.fd();
-  if (fd < 0) return;
-  if (s_updating || millis() - s_previewProgressAt >= 3000) {
-    s_previewClient.stop();
-    return;
-  }
-  const auto* bytes = reinterpret_cast<const uint8_t*>(s_previewFrame);
-  const size_t count = min(s_previewBytes - s_previewOffset, size_t{8192});
-  const int written = ::send(fd, bytes + s_previewOffset, count, MSG_DONTWAIT);
-  if (written > 0) {
-    s_previewOffset += written;
-    s_previewProgressAt = millis();
-    if (s_previewOffset == s_previewBytes) s_previewClient.stop();
-  } else if (written == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-    s_previewClient.stop();
-  }
-}
-
 static void handleGetConfig() {
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
   Settings_ToJson(o);
+  JsonArray registry = o["screenRegistry"].to<JsonArray>();
+  for (uint8_t i = 0; i < SCREEN_N; ++i) {
+    const auto& screen = ScreenAt(i);
+    JsonObject item = registry.add<JsonObject>();
+    item["id"] = screen.id;
+    item["key"] = screen.key;
+    item["name"] = screen.name;
+  }
   // The remembered networks: names only. A password never leaves the device;
   // the page is told whether one is stored, so it can say so.
   {
@@ -324,28 +215,22 @@ static void handleGetConfig() {
 static void handlePostConfig() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!validFeedConfig(doc.as<JsonObjectConst>())) return;
-
-  // 0.8.6: the admin password is NOT changed here any more - see
-  // handlePassword(). A "newPassword" or "password" key in the body is ignored.
+  // Validate edits against the pending selection as well as running settings.
+  // Two partial changes must not disable the last remaining data screen.
+  if (s_pendOn && doc["screens"].is<JsonObject>()) {
+    JsonObject requested = doc["screens"];
+    for (JsonPairConst kv : s_pend["screens"].as<JsonObjectConst>()) {
+      if (!requested.containsKey(kv.key().c_str())) requested[kv.key()] = kv.value();
+    }
+  }
+  if (s_pendOn && (doc.containsKey("lat") || doc.containsKey("lon"))) {
+    for (const char* key : {"lat", "lon"})
+      if (!doc.containsKey(key) && s_pend.containsKey(key)) doc[key] = s_pend[key];
+  }
+  if (!validConfig(doc.as<JsonObjectConst>())) return;
 
   // 0.9.8: the restart-bound keys are taken out and held back (see s_pend).
-  JsonObject in = doc.as<JsonObject>();
-  bool held = false;
-  for (const char* k : { "lat", "lon" }) {
-    if (!in[k].isNull()) { s_pend[k] = in[k]; in.remove(k); held = true; }
-  }
-  JsonObjectConst screens = in["screens"];
-  if (!screens.isNull()) {
-    JsonObject ps = s_pend["screens"].is<JsonObject>() ? s_pend["screens"].as<JsonObject>()
-                                                      : s_pend["screens"].to<JsonObject>();
-    for (const auto& screen : SCR_KEYS) {
-      JsonVariantConst enabled = screens[screen.key];
-      if (!enabled.isNull()) { ps[screen.key] = enabled; held = true; }
-    }
-    in.remove("screens");
-  }
-  if (held) {
+  if (Settings_StageRestart(doc.as<JsonObject>(), s_pend)) {
     s_pendOn = pendDiffers();
     if (s_pendOn) s_pendAt = millis();
     else          s_pend.clear();
@@ -468,8 +353,8 @@ static void handleStatus() {
   const uint8_t scr = (uint8_t)MPR_CurrentScreen();
   doc["screen"] = scr;
   char rb[24] = "";
-  if      (scr == SCREEN_PLANES_I) ScreenPlanes_RangeText(rb, sizeof(rb));
-  else if (scr == SCREEN_METEO_I)  ScreenWeather_RangeText(rb, sizeof(rb));
+  const auto* screen = ScreenById(scr);
+  if (screen && screen->rangeText) screen->rangeText(rb, sizeof(rb));
   doc["range"] = rb;                       // empty on screens without one
 
   JsonArray en = doc["enabled"].to<JsonArray>();
@@ -537,105 +422,10 @@ static void handleWifi() {
   sendJson(200, res);
 }
 
-static FeedJob s_geocodeJob;
-static NetworkClient s_geocodeClient;
-static char s_geocodeUrl[220];
-static String s_geocodeBody, s_geocodeResponse;
-static bool s_geocodeOk;
-static size_t s_geocodeOffset;
-static unsigned long s_geocodeSentAt;
-
-static bool fetchGeocode() {
-  s_geocodeBody = "";
-  String body;
-  if (!Net_GetString(s_geocodeUrl, body, "GEOKOD")) return false;
-
-  JsonDocument filter;
-  JsonObject f = filter["results"].add<JsonObject>();
-  f["name"] = true; f["latitude"] = true; f["longitude"] = true; f["country"] = true;
-  JsonDocument doc;
-  if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) {
-    return false;
-  }
-
-  JsonDocument out;
-  JsonArray arr = out.to<JsonArray>();
-  for (JsonObjectConst r : doc["results"].as<JsonArrayConst>()) {
-    JsonObject o = arr.add<JsonObject>();
-    o["name"] = r["name"];
-    o["country"] = r["country"];
-    o["lat"] = r["latitude"];
-    o["lon"] = r["longitude"];
-  }
-  return serializeJson(out, s_geocodeBody) > 0;
-}
-
-static void publishGeocode() {
-  if (s_geocodeClient.fd() < 0) { s_geocodeBody = String(); return; }
-  const char* body = s_geocodeOk ? s_geocodeBody.c_str() : "[]";
-  char header[144];
-  snprintf(header, sizeof(header),
-           "HTTP/1.1 %s\r\nContent-Type: application/json\r\n"
-           "Content-Length: %u\r\nConnection: close\r\n\r\n",
-           s_geocodeOk ? "200 OK" : "502 Bad Gateway", (unsigned)strlen(body));
-  s_geocodeResponse = header;
-  s_geocodeResponse += body;
-  s_geocodeBody = String();
-  s_geocodeOffset = 0;
-  s_geocodeSentAt = millis();
-}
-
-static void sendGeocode() {
-  const int fd = s_geocodeClient.fd();
-  if (fd < 0 || !s_geocodeResponse.length()) return;
-  const int written = ::send(fd, s_geocodeResponse.c_str() + s_geocodeOffset,
-                             s_geocodeResponse.length() - s_geocodeOffset, MSG_DONTWAIT);
-  if (written > 0) {
-    s_geocodeOffset += written;
-    s_geocodeSentAt = millis();
-    if (s_geocodeOffset < s_geocodeResponse.length()) return;
-  } else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) &&
-             millis() - s_geocodeSentAt < 3000) {
-    return;
-  }
-  s_geocodeClient.stop();
-  s_geocodeResponse = String();
-}
-
-// Town name -> coordinates, so nobody has to look up their latitude by hand.
-// Proxied through the device because the page is served from the device and a
-// browser would refuse the cross-origin call.
-static void handleGeocode() {
-  String q = s_srv.arg("q");
-  if (q.length() == 0) { s_srv.send(400, "application/json", "[]"); return; }
-
-  if (s_geocodeJob.busy() || s_geocodeClient.fd() >= 0) {
-    s_srv.send(503, "application/json", "[]");
-    return;
-  }
-  String enc;
-  for (size_t i = 0; i < q.length(); i++) {
-    char ch = q[i];
-    if (isalnum((unsigned char)ch)) enc += ch;
-    else { char b[4]; snprintf(b, sizeof(b), "%%%02X", (unsigned char)ch); enc += b; }
-  }
-
-  snprintf(s_geocodeUrl, sizeof(s_geocodeUrl), "%s?name=%s&count=8&language=en&format=json",
-           GEOCODE_URL, enc.c_str());
-
-  if (!s_geocodeJob.submit([] { s_geocodeOk = fetchGeocode(); }, publishGeocode)) {
-    s_srv.send(503, "application/json", "[]");
-    return;
-  }
-  // Retain the socket while WebServer goes back to servicing other clients.
-  s_geocodeClient = s_srv.client();
-}
-
 static void handleExport() {
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
-  Settings_ToJson(o);
-  o["version"] = FW_VERSION;
+  Settings_Export(o);
   // Never in it: the WiFi passwords and the admin password. A backup file ends
   // up in a download folder, in an email, in a support ticket.
   String out;
@@ -647,18 +437,19 @@ static void handleExport() {
 static void handleExportPost() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!authed(doc)) return;
+  if (!WebAuth_Admin(s_srv, doc.as<JsonObjectConst>())) return;
   handleExport();
 }
 
 static void handleImport() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!authed(doc)) return;
+  if (!WebAuth_Admin(s_srv, doc.as<JsonObjectConst>())) return;
   JsonObjectConst cfg = doc["config"];
   if (cfg.isNull()) { s_srv.send(400, "application/json", "{\"error\":\"config\"}"); return; }
-  if (!validFeedConfig(cfg)) return;
+  if (!validConfig(cfg)) return;
   Settings_FromJson(cfg);
+  Settings_Flush();
   NightMode_Apply();
   s_pend.clear(); s_pendOn = false;      // the import is the newer word
   s_wantRestart = true;
@@ -675,7 +466,7 @@ static void handleImport() {
 static void handlePassword() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
-  if (!authed(doc)) return;                     // sends 403 and explains itself
+  if (!WebAuth_Admin(s_srv, doc.as<JsonObjectConst>())) return;
   Settings_SetAdminPassword(doc["newPassword"] | "");
   // The update page checks the password on every request, so the new one is
   // live immediately - no restart needed.
@@ -688,6 +479,7 @@ static void handleReboot() {
   // 0.9.8: "Restart now" on the page - what was held back goes in first.
   const auto reason = s_pendOn ? RebootReason::Settings : RebootReason::Requested;
   if (s_pendOn) { applyPending(); Serial.println("Settings changed, restarting on request"); }
+  Settings_Flush();
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   Reboot_Now(reason);
@@ -696,7 +488,7 @@ static void handleReboot() {
 static void handleReset() {
   JsonDocument doc;
   readBody(doc);
-  if (!authed(doc)) return;
+  if (!WebAuth_Admin(s_srv, doc.as<JsonObjectConst>())) return;
   s_srv.send(200, "application/json", "{\"ok\":true}");
   delay(200);
   Settings_ClearAll();
@@ -713,165 +505,6 @@ static void handleNotFound() {
     return;
   }
   s_srv.send(404, "text/plain", "404");
-}
-
-// --- OTA callbacks ----------------------------------------------------------
-// The RGB panel streams its framebuffer out of PSRAM continuously, and writing
-// flash suspends the cache from under it - the picture tears and jumps. Nothing
-// the drawing code can do about it, so the backlight goes off for the duration
-// and the browser shows the real progress bar.
-static void otaStart() {
-  FeedJobs_Pause(true);
-  s_updating = true;
-  gfx->fillScreen(C_BLACK);
-  UI_TextCentered("Updating firmware...",
-                  LCD_HEIGHT / 2 - 10, C_WHITE, 2);
-  UI_TextCentered("Do not disconnect power",
-                  LCD_HEIGHT / 2 + 20, C_GRAY, 1);
-  gfx->flush();
-  delay(700);
-  Set_Backlight(0);
-}
-
-static void otaEnd(bool ok) {
-  Set_Backlight(Settings_Backlight());
-  gfx->fillScreen(C_BLACK);
-  UI_TextCentered(ok ? "Done, restarting..."
-                     : "Update failed",
-                  LCD_HEIGHT / 2, ok ? C_GREEN : C_RED, 2);
-  gfx->flush();
-  s_updating = false;
-  if (!ok) FeedJobs_Pause(false);
-}
-
-// --- Firmware update --------------------------------------------------------
-// This replaces the ElegantOTA library. That library is AGPL-3.0, which would
-// have made every binary built from this project AGPL too; the Update class
-// ships with the ESP32 core and the web server was already here, so the page
-// below was the only piece actually missing.
-
-static bool   s_updOk = false;
-static String s_updErr;          // empty = no failure yet
-
-// HTTP Basic, and only when a password is set - the open default is documented
-// in Settings.h and in the README.
-static bool updateAuthed() {
-  if (!Settings_HasAdminPassword()) return true;
-  return s_srv.authenticate(WEB_ADMIN_USER, Settings_AdminPassword());
-}
-
-static const char UPDATE_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Firmware update</title><style>
-body{background:#111;color:#eee;font:16px system-ui,sans-serif;margin:0;padding:24px;
- max-width:520px;margin-inline:auto}
-h1{font-size:20px;margin:0 0 4px}
-p{color:#aaa;line-height:1.5}
-input[type=file]{width:100%;padding:12px;background:#1c1c1c;border:1px solid #333;
- border-radius:8px;color:#eee;box-sizing:border-box}
-button{width:100%;padding:14px;margin-top:12px;font-size:16px;border:0;border-radius:8px;
- background:#2d7;color:#000;font-weight:600;cursor:pointer}
-button:disabled{background:#444;color:#888;cursor:default}
-progress{width:100%;height:10px;margin-top:16px}
-#s{margin-top:10px;min-height:1.4em;font-weight:600}
-a{color:#5bf}
-</style></head><body>
-<h1>Firmware update</h1>
-<p>Pick the <b>.ino.bin</b> file. The display goes dark while the firmware is written and lights up again when the update finishes.</p>
-<input type="file" id="f" accept=".bin">
-<button id="b">Upload</button>
-<progress id="p" value="0" max="100"></progress>
-<div id="s"></div>
-<p><a href="/">Back to settings</a></p>
-<script>
-var f=document.getElementById('f'),b=document.getElementById('b'),
-    p=document.getElementById('p'),s=document.getElementById('s');
-b.onclick=function(){
- if(!f.files.length){s.textContent='Pick a file first.';return;}
- var fd=new FormData();fd.append('update',f.files[0]);
- var x=new XMLHttpRequest();x.open('POST','/update');
- x.upload.onprogress=function(e){if(e.lengthComputable){
-   var v=Math.round(e.loaded/e.total*100);p.value=v;s.textContent=v+' %';}};
- x.onload=function(){b.disabled=false;f.disabled=false;
-   if(x.status==200){p.value=100;s.textContent='Done. The device is restarting.';}
-   else{s.textContent='Update failed: '+(x.responseText||x.status);}};
- x.onerror=function(){b.disabled=false;f.disabled=false;s.textContent='Update failed';};
- b.disabled=true;f.disabled=true;s.textContent='0 %';
- x.send(fd);};
-</script></body></html>)rawliteral";
-
-static void handleUpdatePage() {
-  if (!updateAuthed()) { s_srv.requestAuthentication(); return; }
-  s_srv.sendHeader("Cache-Control", "no-store");
-  s_srv.send_P(200, "text/html; charset=utf-8", UPDATE_HTML);
-}
-
-// Called repeatedly by WebServer as the body arrives. The whole transfer runs
-// inside one handleClient(), so nothing else can be drawing meanwhile - but the
-// watchdog still has to be fed by hand.
-static void handleUpdateUpload() {
-  HTTPUpload& up = s_srv.upload();
-
-  switch (up.status) {
-    case UPLOAD_FILE_START:
-      s_updOk = false;
-      s_updErr = "";
-      if (!updateAuthed()) { s_updErr = "auth"; return; }
-      Serial.printf("OTA: %s\n", up.filename.c_str());
-      otaStart();
-      // The browser does not announce the image size up front, so let Update
-      // take the whole free OTA slot.
-      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
-        s_updErr = Update.errorString();
-        otaEnd(false);
-      }
-      break;
-
-    case UPLOAD_FILE_WRITE:
-      if (s_updErr.length()) return;              // already failed, drain the body
-      if (Update.write(up.buf, up.currentSize) != up.currentSize) {
-        s_updErr = Update.errorString();
-        Update.abort();
-        otaEnd(false);
-        return;
-      }
-      Watchdog_Feed();
-      break;
-
-    case UPLOAD_FILE_END:
-      if (s_updErr.length()) return;
-      if (Update.end(true)) {
-        s_updOk = true;
-        Serial.printf("OTA: complete, %u B\n", (unsigned)up.totalSize);
-        otaEnd(true);
-      } else {
-        s_updErr = Update.errorString();
-        otaEnd(false);
-      }
-      break;
-
-    case UPLOAD_FILE_ABORTED:
-      if (s_updErr == "auth") return;             // never started, keep the 401
-      if (Update.isRunning()) Update.abort();
-      if (s_updating) otaEnd(false);              // only if the screen was taken over
-      s_updErr = "aborted";
-      break;
-  }
-}
-
-// Runs once the body has been consumed, so this is where the verdict is sent.
-static void handleUpdateDone() {
-  if (s_updErr == "auth") { s_updErr = ""; s_srv.requestAuthentication(); return; }
-  s_srv.sendHeader("Connection", "close");
-  if (s_updOk) {
-    s_srv.send(200, "text/plain", "OK");
-    delay(400);
-    Reboot_Now(RebootReason::FirmwareUpdate);
-    return;
-  }
-  s_srv.send(500, "text/plain", s_updErr.length() ? s_updErr : String("update failed"));
-  s_updErr = "";
 }
 
 // --- Lifecycle --------------------------------------------------------------
@@ -899,7 +532,9 @@ void WebConfig_Begin(bool apMode) {
 
   s_srv.on("/", HTTP_GET, handleRoot);
   s_srv.on("/aircraft-icons.png", HTTP_GET, handlePlaneIconLegend);
-  s_srv.on("/api/preview", HTTP_GET, handlePreview);
+  s_srv.on("/api/preview", HTTP_GET, [] { WebPreview_Send(s_srv); });
+  s_srv.on("/api/schema", HTTP_GET, handleSchema);
+  s_srv.on("/api/validate", HTTP_POST, handleValidate);
   s_srv.on("/api/config", HTTP_GET, handleGetConfig);
   s_srv.on("/api/config", HTTP_POST, handlePostConfig);
   s_srv.on("/api/status", HTTP_GET, handleStatus);
@@ -909,17 +544,14 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/scan", HTTP_GET, handleScan);
   s_srv.on("/api/wifi", HTTP_POST, handleWifi);
   s_srv.on("/api/wifilist", HTTP_POST, handleWifiList);
-  s_srv.on("/api/geocode", HTTP_GET, handleGeocode);
+  s_srv.on("/api/geocode", HTTP_GET, [] { WebGeocode_Request(s_srv); });
   s_srv.on("/api/export", HTTP_GET, handleExport);
   s_srv.on("/api/export", HTTP_POST, handleExportPost);
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
   s_srv.on("/api/reset", HTTP_POST, handleReset);
-  // The update page authenticates with HTTP Basic when a password is set. See
-  // the note in Settings.h about why the password is stored in the clear.
-  s_srv.on("/update", HTTP_GET, handleUpdatePage);
-  s_srv.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+  WebUpdate_Register(s_srv);
   s_srv.onNotFound(handleNotFound);
 
   s_srv.begin();
@@ -945,8 +577,8 @@ void WebConfig_Loop() {
   if (!s_running) return;
   if (s_apMode) s_dns.processNextRequest();
   s_srv.handleClient();
-  sendPreviewChunk();
-  sendGeocode();
+  WebPreview_Tick();
+  WebGeocode_Tick();
   if (s_pendOn && millis() - s_pendAt >= RESTART_DELAY_MS) {
     Serial.println("Settings have been pending for 2 min, restarting");
     applyPending();

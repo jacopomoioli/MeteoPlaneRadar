@@ -46,6 +46,11 @@ struct Aircraft {
   bool  onGround = false;
   bool  military = false;     // source database flag
   bool  hasTrack = false;     // false = track unknown (drawn differently)
+  bool  hasGroundTrack = false; // a heading alone cannot predict a ground path
+  bool  hasSpeed = false;
+  bool  hasAltitude = false;
+  bool  hasBaroRate = false;
+  float seenPosSec = 0;      // position age at fetch; zero when omitted
 };
 
 void   ADSB_SetPollFn(void (*fn)());

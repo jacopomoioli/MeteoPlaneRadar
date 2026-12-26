@@ -14,12 +14,14 @@ void ScreenPlanes_Enter();
 void ScreenPlanes_Draw();
 bool ScreenPlanes_Tick();                    // true = needs a redraw
 
-// Short tap - select an aircraft / close the detail panel.
+// Short tap - select an aircraft or interact with the detail panel.
 bool ScreenPlanes_HandleTap(int x, int y);
-bool ScreenPlanes_HandlePhotoTap(int x, int y);  // true if the photo used the tap
+bool ScreenPlanes_Hold(int x, int y);            // true if a radar target was followed
+bool ScreenPlanes_SwipeDetail(int dir);          // true if the open detail used the swipe
 
 // Swipe - change the range (dir = +1 / -1).
 void ScreenPlanes_ChangeRange(int dir);
+void ScreenPlanes_ResetRange();                 // restore and remember the default range
 void ScreenPlanes_SourceChanged();   // discard detail and schedule a fetch
 
 // The current range as text ("25 km"), for the web UI.

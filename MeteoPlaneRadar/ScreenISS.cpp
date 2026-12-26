@@ -3,6 +3,7 @@
 #include "ISSDiagram.h"
 #include "Layout.h"
 #include "Outside.h"
+#include "Settings.h"
 #include "UI.h"
 #include "ISSWorldLandData.h"
 #include <WiFi.h>
@@ -26,12 +27,97 @@ static constexpr uint16_t NEXT_TRACK = C_WHITE;
 static constexpr int ALTITUDE_Y = 422, ALTITUDE_W = 118, ALTITUDE_H = 27;
 static constexpr int ALTITUDE_X = (LCD_WIDTH - ALTITUDE_W) / 2;
 static constexpr int MARKER_RADIUS = 9;
+static constexpr int USER_MARKER_RADIUS = 7;
+static constexpr int CENTER_X = LCD_WIDTH / 2;
+static constexpr int EXPANDED_TOP = 108, EXPANDED_BOTTOM = 404, EXPANDED_HALF = 212;
+static constexpr int MAP_BUTTON_W = 132, MAP_BUTTON_H = 24;
+static constexpr int MAP_BUTTON_X = CENTER_X - MAP_BUTTON_W / 2;
+static constexpr int EXPAND_X = 31, EXPAND_Y = 310, EXPAND_SIZE = 30, BACK_BUTTON_Y = 64;
+static bool s_mapExpanded = false;
 
+void ScreenISS_Enter() {
+  s_mapExpanded = false;
+}
+
+static double mapHalfWidth(double y, int maxHalf) {
+  const double dy = y - LCD_HEIGHT / 2;
+  return fmin(maxHalf, sqrt(ISS_MAP_RADIUS * ISS_MAP_RADIUS - dy * dy));
+}
+
+bool ScreenISS_HandleTap(int x, int y) {
+  const bool onButton = s_mapExpanded
+    ? x >= MAP_BUTTON_X && x < MAP_BUTTON_X + MAP_BUTTON_W &&
+      y >= BACK_BUTTON_Y && y < BACK_BUTTON_Y + MAP_BUTTON_H
+    : x >= EXPAND_X - 6 && x < EXPAND_X + EXPAND_SIZE + 6 &&
+      y >= EXPAND_Y - 6 && y < EXPAND_Y + EXPAND_SIZE + 6;
+  const int top = s_mapExpanded ? EXPANDED_TOP : ISS_MAP_TOP;
+  const int bottom = s_mapExpanded ? EXPANDED_BOTTOM : ALTITUDE_Y - 1;
+  const int half = s_mapExpanded ? EXPANDED_HALF : ISS_MAP_MAX_HALF;
+  const bool onMap = y >= top && y <= bottom && abs(x - CENTER_X) <= mapHalfWidth(y, half);
+  if (!onButton && !onMap) return false;
+  s_mapExpanded = !s_mapExpanded;
+  return true;
+}
+
+static void project(double lat, double lon, int& x, int& y) {
+  const double mapY = ISS_MAP_TOP + (90 - lat) * (ISS_MAP_HEIGHT - 1) / 180;
+  x = CENTER_X + lround(lon * mapHalfWidth(mapY, ISS_MAP_MAX_HALF) / 180);
+  y = lround(mapY);
+}
+
+// Expand around each row's centre so the land and markers still line up on
+// the round display. Keep the cached ground track in overview coordinates.
+static double expandedRowScale(int sourceY, int targetY) {
+  return mapHalfWidth(targetY, EXPANDED_HALF) / mapHalfWidth(sourceY, ISS_MAP_MAX_HALF);
+}
+
+static int scaledX(int x, double scale) {
+  return CENTER_X + lround((x - CENTER_X) * scale);
+}
+
+static void displayPoint(int& x, int& y) {
+  if (!s_mapExpanded) return;
+  const int targetY = EXPANDED_TOP + lround((y - ISS_MAP_TOP) *
+                    (EXPANDED_BOTTOM - EXPANDED_TOP) / static_cast<double>(ISS_MAP_HEIGHT - 1));
+  x = scaledX(x, expandedRowScale(y, targetY));
+  y = targetY;
+}
+
+static void drawMapButton() {
+  if (s_mapExpanded) {
+    gfx->drawRoundRect(MAP_BUTTON_X, BACK_BUTTON_Y, MAP_BUTTON_W, MAP_BUTTON_H, 6, C_CYAN);
+    UI_TextCentered("< Back to ISS", BACK_BUTTON_Y + 8, C_CYAN, 1);
+    return;
+  }
+  // Keep the entire map clear, including northern latitudes near the top edge.
+  constexpr int x = EXPAND_X + 6, y = EXPAND_Y + 6, side = EXPAND_SIZE - 12;
+  for (int i : {0, 1}) {
+    for (int j : {0, 1}) {
+      gfx->drawFastHLine(x + i * (side - 6), y + j * side, 7, C_CYAN);
+      gfx->drawFastVLine(x + i * side, y + j * (side - 6), 7, C_CYAN);
+    }
+  }
+}
+
+// True when a circle of the given radius at (x, y) touches the altitude badge,
+// i.e. the badge would cover the marker.
+static bool circleHitsBadge(int x, int y, int radius) {
+  const int nearestX = std::min(std::max(x, ALTITUDE_X), ALTITUDE_X + ALTITUDE_W - 1);
+  const int nearestY = std::min(std::max(y, ALTITUDE_Y), ALTITUDE_Y + ALTITUDE_H - 1);
+  const int dx = x - nearestX, dy = y - nearestY;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+// The altitude badge gives way when a position marker sits on top of it - the
+// ISS marker first, then the user's own green disc.
 static void drawAltitude(const ISSPosition& position, int markerX, int markerY) {
-  const int nearestX = std::min(std::max(markerX, ALTITUDE_X), ALTITUDE_X + ALTITUDE_W - 1);
-  const int nearestY = std::min(std::max(markerY, ALTITUDE_Y), ALTITUDE_Y + ALTITUDE_H - 1);
-  const int dx = markerX - nearestX, dy = markerY - nearestY;
-  if (dx * dx + dy * dy <= MARKER_RADIUS * MARKER_RADIUS) return;
+  if (circleHitsBadge(markerX, markerY, MARKER_RADIUS)) return;
+  if (Settings_HasLocation()) {
+    int ux, uy;
+    project(Settings_Lat(), Settings_Lon(), ux, uy);
+    displayPoint(ux, uy);
+    if (circleHitsBadge(ux, uy, USER_MARKER_RADIUS)) return;
+  }
 
   char text[24];
   snprintf(text, sizeof(text), "%.0f km", position.altitudeKm);
@@ -40,20 +126,31 @@ static void drawAltitude(const ISSPosition& position, int markerX, int markerY) 
   UI_TextCentered(text, ALTITUDE_Y + 6, C_WHITE, 2);
 }
 
-static void project(double lat, double lon, int& x, int& y) {
-  constexpr int center = LCD_WIDTH / 2;
-  const double mapY = ISS_MAP_TOP + (90 - lat) * (ISS_MAP_HEIGHT - 1) / 180;
-  const double dy = mapY - LCD_HEIGHT / 2;
-  const double half = fmin(ISS_MAP_MAX_HALF, sqrt(ISS_MAP_RADIUS * ISS_MAP_RADIUS - dy * dy));
-  x = center + lround(lon * half / 180);
-  y = lround(mapY);
+// Green outline on the configured device location - the same position source
+// the aircraft radar screen uses. Drawn before the track and the ISS marker,
+// so when the two overlap the ISS wins; the black halo keeps the ring readable
+// on the dark gray land.
+static void drawUserMarker() {
+  if (!Settings_HasLocation()) return;
+  int x, y;
+  project(Settings_Lat(), Settings_Lon(), x, y);
+  displayPoint(x, y);
+  gfx->fillCircle(x, y, USER_MARKER_RADIUS + 1, C_BLACK);
+  gfx->drawCircle(x, y, USER_MARKER_RADIUS, C_GREEN);
+  gfx->drawCircle(x, y, USER_MARKER_RADIUS - 1, C_GREEN);
 }
 
 static void drawMap() {
-  for (int row = 0; row < ISS_MAP_HEIGHT; ++row) {
+  const int top = s_mapExpanded ? EXPANDED_TOP : ISS_MAP_TOP;
+  const int bottom = s_mapExpanded ? EXPANDED_BOTTOM : ISS_MAP_TOP + ISS_MAP_HEIGHT - 1;
+  for (int y = top; y <= bottom; ++y) {
+    const int row = lround((y - top) * (ISS_MAP_HEIGHT - 1) / static_cast<double>(bottom - top));
+    const double scale = s_mapExpanded ? expandedRowScale(ISS_MAP_TOP + row, y) : 1.0;
     for (uint16_t i = ISS_LAND_ROW[row]; i < ISS_LAND_ROW[row + 1]; ++i) {
       const auto& span = ISS_LAND_SPANS[i];
-      gfx->drawFastHLine(span[0], ISS_MAP_TOP + row, span[1] - span[0] + 1, LAND);
+      const int left = scaledX(span[0], scale);
+      const int right = scaledX(span[1], scale);
+      gfx->drawFastHLine(left, y, right - left + 1, LAND);
     }
   }
 }
@@ -80,8 +177,12 @@ static void drawTrack() {
     const auto& a = s_track[i - 1];
     const auto& b = s_track[i];
     // Skip unavailable samples and break at the map seam.
-    if (a.x >= 0 && b.x >= 0 && abs(b.x - a.x) < ISS_MAP_MAX_HALF)
-      gfx->drawLine(a.x, a.y, b.x, b.y, i <= TRACK_POINTS / 2 ? PAST_TRACK : NEXT_TRACK);
+    if (a.x >= 0 && b.x >= 0 && abs(b.x - a.x) < ISS_MAP_MAX_HALF) {
+      int ax = a.x, ay = a.y, bx = b.x, by = b.y;
+      displayPoint(ax, ay);
+      displayPoint(bx, by);
+      gfx->drawLine(ax, ay, bx, by, i <= TRACK_POINTS / 2 ? PAST_TRACK : NEXT_TRACK);
+    }
   }
 }
 
@@ -89,8 +190,10 @@ void ScreenISS_Draw() {
   Layout_Begin();
   gfx->fillScreen(C_BLACK);
   UI_DrawStatusLine(LY_STATUS);
-  ISSDiagram_Draw();
+  if (!s_mapExpanded) ISSDiagram_Draw();
   drawMap();
+  drawMapButton();
+  drawUserMarker();
 
   // UI redraws can still update the clock and docking status between fixes.
   static ISSPosition current;
@@ -114,6 +217,7 @@ void ScreenISS_Draw() {
     drawTrack();
     int x, y;
     project(current.latitude, current.longitude, x, y);
+    displayPoint(x, y);
     gfx->fillCircle(x, y, MARKER_RADIUS, C_DKGRAY);
     gfx->fillCircle(x, y, 6, NEXT_TRACK);
     gfx->fillCircle(x, y, 4, C_WHITE);

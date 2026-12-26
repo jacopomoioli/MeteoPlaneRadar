@@ -11,6 +11,8 @@ A little round screen for seeing what's flying overhead, running on a Waveshare 
 |![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)|![ChatGPT quota](media/chatgpt.png)|
 |-|-|-|-|-|
 
+These device captures predate the new label placement, flight details and map controls.
+
 ## Screens
 
 | Screen | Content |
@@ -34,6 +36,10 @@ You need a **Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** a
 
 Most browser settings apply as soon as you change them. Location and enabled screens apply after a restart. Use **Restart now** when prompted or let the board restart automatically after two minutes. The web UI's **Restart** status shows why the board last rebooted, including requested restarts and firmware updates.
 
+Under **Screens**, move screens up or down to change the launcher and cycling order. Settings stays last and never cycles. A duration of `0` inherits the global interval. Setting the global interval to `0` stops automatic cycling, including screens with their own duration.
+
+The browser can reset sections that have firmware defaults. Before an import, it checks the file and shows the changes. Older unversioned backups are supported. Backups omit Wi-Fi and admin passwords but may contain coordinates and local feed URLs.
+
 ## Aircraft radar
 
 The default feed is **adsb.fi**. To use your own receiver, open **Aircraft → Aircraft source**, select **tar1090** as the default and enter the full JSON URL your board can reach. For example, `http://192.168.1.10/tar1090/data/aircraft.json`. Swipe up or down on the radar to switch between the two feeds until the next restart. Route and photo lookups still use their own online sources.
@@ -46,8 +52,11 @@ On either feed, set **Aircraft → Radar view → Aircraft trail (minutes)** to 
 - Enable **Highlight military aircraft** to mark aircraft your feed identifies as military.
 - All 1,425 airline logos are embedded in the firmware and available offline. Choose a white or transparent background and set the logo size from 50% to 200%. At 100%, logos are 16 × 16 pixels.
 - Change the icon size, altitude colours and units, or hide the altitude legend to make more room on the map.
+- **Radar label density** defaults to automatic. At 9, 16, 26 and 41 visible aircraft the radar progressively reduces map detail and ordinary callsigns. Choose Minimal, Clean, Normal or Detailed to fix the density. Watched and emergency aircraft get first choice of label space when enabled.
 - Tap an aircraft for altitude, speed, type, registration and route when available. When no route is shown, details can display the full name for one of 72 common aircraft types from an on-device lookup. Tap the photo for a larger view. Routes are looked up by callsign and can be wrong.
 - Turn on **Aircraft nearby** to bring up the radar or flight details automatically. You can also highlight a callsign or ICAO address and show emergency squawks.
+
+In flight details, **Follow** temporarily expands the radar range as the aircraft moves away. Closing the panel restores your range. **Watch** replaces the single saved watch target with the callsign, or the ICAO address when no callsign is available. The closest-approach estimate assumes constant ground speed and track for up to 15 minutes. A dash means the estimate or reading is unavailable.
 
 ## Weather radar, clock and forecast
 
@@ -75,11 +84,19 @@ The outer ring shows weekly quota remaining and the inner ring shows five-hour q
 
 | Gesture | Action |
 | --- | --- |
+| Tap the screen dots at the top | Open the circular screen selector |
+| Hold the center on an empty area | Open brightness and day/night controls |
 | Swipe left or right | Change range on the aircraft or weather radar |
+| Double-tap the aircraft map or the center of the weather map | Restore default range |
 | Swipe up or down | Switch aircraft feeds on the aircraft radar |
-| Tap on the aircraft radar | Open flight details |
+| Tap or hold an aircraft | Open flight details or start following |
+| Swipe left or right in flight details | Browse visible aircraft |
+| Tap the photo, then tap again | Expand or close the photo |
+| Tap the weather timeline | Pause or resume; swipe while paused to step through frames |
+| Tap the ISS map | Expand or return to the station view |
+| Tap a forecast day | Show daily temperatures, precipitation, wind and sun times |
 | Tap the clock | Toggle day and night brightness |
-| Hold the left or right half | Go to the previous or next screen |
+| Hold near the left or right edge | Go to the previous or next screen |
 
 The browser's **Control** tab also switches screens and radar range.
 
@@ -87,7 +104,7 @@ The browser's **Control** tab also switches screens and radar range.
 
 Open **Preview** and click **Start preview** to mirror the screen. Choose 120 × 120, 240 × 240 or 480 × 480 and set how often it refreshes. **Save PNG** grabs a fresh frame at the selected resolution.
 
-![preview](media/preview.png)
+The preview uses the same circular viewport as the physical display. The screen selector and playback controls are operated on the device.
 
 ## What this fork changes
 

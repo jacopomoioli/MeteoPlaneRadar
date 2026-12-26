@@ -100,6 +100,7 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // "the whole country", a fixed view that ignores where the user is (see the
 // CZ_VIEW_* box below). Keep it last - it is the widest of them all.
 #define METEO_RANGES_KM { 25.0f, 50.0f, 100.0f, 200.0f, 0.0f }
+#define METEO_RANGE_DEFAULT_IDX 1
 
 // Prodleva mezi pokusy o data meteoradaru, kdyz zadna nejsou. Plati pro oba
 // zdroje: u CHMU bez ni slo prvni nacteni znovu pri kazdem pruchodu smyckou,
@@ -191,6 +192,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // taps - so require this much continuous silence before accepting that the
 // finger is really up. Real gestures last 40 ms and up, so 60 ms costs nothing.
 #define TOUCH_RELEASE_MS 60
+#define TOUCH_DOUBLE_TAP_MS 300UL     // from first lift to start of the second tap
+#define TOUCH_DOUBLE_TAP_RADIUS 40    // maximum distance between the two taps, in pixels
 
 // 1 = only read the controller when it says it has something to report.
 //
@@ -312,6 +315,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // ---------------------------------------------------------------------------
 //  Screens
 //
+//  Stable IDs stored in NVS and exposed by the web API. ScreenRegistry.cpp
+//  defines the display order independently of these values.
 // ---------------------------------------------------------------------------
 #define SCREEN_CLOCK_I    0
 #define SCREEN_PLANES_I   1

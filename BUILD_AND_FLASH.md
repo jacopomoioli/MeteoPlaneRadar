@@ -2,6 +2,11 @@
 
 Run these commands from the repository root. They target the Waveshare ESP32-S3-Touch-LCD-2.1.
 
+The browser interface lives in `web/`. After editing it, run `python3 tools/pack_web.py`
+and include the regenerated `WebPage.h` and `WebUpdatePage.h` in the same change.
+The headers are checked in so Arduino IDE and native builds work without a web toolchain.
+The Docker build checks that the embedded pages match their sources.
+
 ## Docker
 
 Build the toolchain image once, then compile the current checkout. The first image build downloads about 1 GB of tools. The binary and USB boot files are written to `build/docker/`.
@@ -54,6 +59,7 @@ arduino-cli lib install "GFX Library for Arduino@1.5.3" "PNGdec@1.1.6" "ArduinoJ
 ```
 
 ```sh
+python3 tools/pack_web.py --check
 FQBN='esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=custom,CDCOnBoot=cdc,FlashMode=qio'
 BUILD_DIR="${TMPDIR:-/tmp}/meteoplaneradar-build"
 arduino-cli compile --fqbn "$FQBN" --build-path "$BUILD_DIR" \
