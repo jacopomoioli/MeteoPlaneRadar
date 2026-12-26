@@ -930,8 +930,8 @@ $("tabs").addEventListener("click",event=>{
 });
 
 let previewSession=null,previewStatus="",previewCapturing=false;
-let previewTouch=null,previewTouchChain=Promise.resolve();
 const PREVIEW_SIZE=480;
+const PREVIEW_DOUBLE_TAP_MS=300,PREVIEW_DOUBLE_TAP_RADIUS=40; // matches Config.h in display pixels
 function renderPreviewStatus(){
  const screen=$("previewScreen"), live=previewSession!==null;
  screen.classList.toggle("running",live);
@@ -948,32 +948,21 @@ function setPreviewStatus(status){
  renderPreviewStatus();
 }
 function stopPreview(){
- previewTouch=null;
  if(!previewSession)return;
  const session=previewSession;
  previewSession=null;
  clearTimeout(session.timer);
+ clearTimeout(session.tap?.timer);
  session.request?.abort();
+ session.inputAbort.abort();
  setPreviewStatus("");
 }
-function schedulePreview(session){
- const delay=Math.max(0,Number($("previewInterval").value)*1000-(performance.now()-session.started));
+function schedulePreview(session,delay=Math.max(0,Number($("previewInterval").value)*1000-(performance.now()-session.started))){
+ clearTimeout(session.timer);
  session.timer=setTimeout(()=>{
   session.timer=0;
   fetchPreview(session);
  },delay);
-}
-// A gesture changes the device screen; do not make the user wait a full
-// refresh interval to see the result.
-function refreshPreviewSoon(){
- const session=previewSession;
- if(!session)return;
- if(session.request){session.urgent=true;return;}
- if(session.timer){clearTimeout(session.timer);session.timer=0;}
- session.timer=setTimeout(()=>{
-  session.timer=0;
-  if(session===previewSession)fetchPreview(session);
- },80);
 }
 function paintPreview(ctx,bytes){
  const {width,height}=ctx.canvas;
@@ -995,8 +984,12 @@ async function fetchPreview(session){
  const request=new AbortController();
  session.request=request;
  const timeout=setTimeout(()=>request.abort(),6000);
+ const touch=session.touchRefresh;
+ let waitingForTouch=false;
  try{
-  const response=await fetch("/api/preview?f="+Number($("previewRes").value),{signal:request.signal,cache:"no-store"});
+  const url="/api/preview?f="+Number($("previewRes").value)+(touch?"&touch="+touch.ticket:"");
+  const response=await fetch(url,{signal:request.signal,cache:"no-store"});
+  if(response.status===202){waitingForTouch=true;return;}
   if(!response.ok)throw new Error("Preview unavailable");
   const off=response.status===204;
   const bytes=off?null:new Uint8Array(await response.arrayBuffer());
@@ -1010,14 +1003,18 @@ async function fetchPreview(session){
   clearTimeout(timeout);
   session.request=null;
   if(session===previewSession){
-   if(session.urgent){session.urgent=false;refreshPreviewSoon();}
+   if(touch&&touch===session.touchRefresh&&(!waitingForTouch||performance.now()>=touch.deadline)){
+    session.touchRefresh=null;
+   }
+   if(session.touchRefresh)schedulePreview(session,session.touchRefresh===touch?50:0);
    else schedulePreview(session);
   }
  }
 }
 function startPreview(){
  if(previewSession)return;
- previewSession={timer:0,request:null,urgent:false};
+ previewSession={timer:0,request:null,touchRefresh:null,contact:null,tap:null,
+  inputAbort:new AbortController(),touchChain:Promise.resolve()};
  setPreviewStatus("previewLoading");
  fetchPreview(previewSession);
 }
@@ -1028,9 +1025,8 @@ $("previewToggle").addEventListener("click",()=>{
  startPreview();
 });
 
-// Touch on the live preview drives the device. The page classifies the
-// gesture with the same thresholds as Gestures.cpp and sends one small
-// request; the device routes it through its normal gesture handler.
+// Classify contacts on the preview before sending so double-tap timing uses
+// pointer events, even when requests are delayed or arrive close together.
 function previewPoint(event){
  const rect=$("previewScreen").getBoundingClientRect();
  const x=Math.round((event.clientX-rect.left)/rect.width*PREVIEW_SIZE);
@@ -1061,41 +1057,90 @@ function previewGesture(touch,now){
  }
  return null;
 }
-function sendPreviewTouch(gesture){
- // Keep order for double taps; the device groups two taps itself.
- previewTouchChain=previewTouchChain.catch(()=>{})
-  .then(()=>api("/api/touch",gesture))
-  .then(response=>{if(response.ok)refreshPreviewSoon();})
-  .catch(()=>{});
+function sendPreviewTouch(session,gesture){
+ session.touchChain=session.touchChain.then(async()=>{
+  if(session!==previewSession)return;
+  const response=await api("/api/touch",gesture,session.inputAbort.signal);
+  if(!response.ok)return;
+  const {ticket}=await response.json();
+  if(session!==previewSession)return;
+  // The ticket also covers the case where a finger on the glass delays dispatch.
+  session.touchRefresh={ticket,deadline:performance.now()+3000};
+  if(!session.request)schedulePreview(session,0);
+ }).catch(()=>{});
+}
+function nearbyPreviewTaps(a,b){
+ const dx=a.x-b.x,dy=a.y-b.y;
+ return dx*dx+dy*dy<=PREVIEW_DOUBLE_TAP_RADIUS*PREVIEW_DOUBLE_TAP_RADIUS;
+}
+function finishPreviewTap(session){
+ const tap=session.tap;
+ if(!tap)return;
+ clearTimeout(tap.timer);
+ session.tap=null;
+ sendPreviewTouch(session,tap.gesture);
 }
 const previewSurface=$("previewScreen");
 previewSurface.addEventListener("pointerdown",event=>{
- if(!previewSession||previewCapturing||previewTouch)return;
+ const session=previewSession;
+ if(!session||previewCapturing||session.contact)return;
  if(!event.isPrimary||(event.pointerType==="mouse"&&event.button!==0))return;
  const p=previewPoint(event);
  if(!previewOnGlass(p.x,p.y))return;
+ const tap=session.tap;
+ if(tap){
+  if(event.timeStamp-tap.released<=PREVIEW_DOUBLE_TAP_MS&&nearbyPreviewTaps(tap.gesture,p)){
+   clearTimeout(tap.timer); // the second tap has started within the window
+  }else finishPreviewTap(session);
+ }
  event.preventDefault();
  try{previewSurface.setPointerCapture(event.pointerId);}catch(e){}
- previewTouch={id:event.pointerId,startX:p.x,startY:p.y,lastX:p.x,lastY:p.y,
-  travelX:0,travelY:0,started:performance.now()};
+ session.contact={id:event.pointerId,startX:p.x,startY:p.y,lastX:p.x,lastY:p.y,
+  travelX:0,travelY:0,started:event.timeStamp};
 });
 previewSurface.addEventListener("pointermove",event=>{
- if(!previewTouch||event.pointerId!==previewTouch.id)return;
+ const touch=previewSession?.contact;
+ if(!touch||event.pointerId!==touch.id)return;
  event.preventDefault();
- previewTrack(previewTouch,event);
+ previewTrack(touch,event);
 });
 previewSurface.addEventListener("pointerup",event=>{
- if(!previewTouch||event.pointerId!==previewTouch.id)return;
+ const session=previewSession,touch=session?.contact;
+ if(!touch||event.pointerId!==touch.id)return;
  event.preventDefault();
- const touch=previewTouch;
- previewTouch=null;
+ session.contact=null;
  previewTrack(touch,event);
- const gesture=previewGesture(touch,performance.now());
- if(gesture&&previewSession&&!previewCapturing)sendPreviewTouch(gesture);
+ const gesture=previewGesture(touch,event.timeStamp);
+ if(!gesture){finishPreviewTap(session);return;}
+ if(gesture.kind!=="tap"){
+  session.tap=null; // a swipe or hold takes precedence over an unresolved tap
+  sendPreviewTouch(session,gesture);
+  return;
+ }
+ const first=session.tap?.gesture;
+ if(first&&nearbyPreviewTaps(first,gesture)){
+  session.tap=null;
+  sendPreviewTouch(session,{...gesture,kind:"doubletap",firstX:first.x,firstY:first.y});
+  return;
+ }
+ finishPreviewTap(session);
+ session.tap={gesture,released:event.timeStamp,timer:setTimeout(()=>finishPreviewTap(session),PREVIEW_DOUBLE_TAP_MS)};
 });
 function cancelPreviewTouch(event){
- if(previewTouch?.id===event.pointerId)previewTouch=null;
+ const session=previewSession;
+ if(session?.contact?.id!==event.pointerId)return;
+ session.contact=null;
+ finishPreviewTap(session);
 }
+// A second finger can land outside the preview's hit area while the first
+// has pointer capture. Cancel the whole contact, and ignore the secondary pointer.
+document.addEventListener("pointerdown",event=>{
+ const contact=previewSession?.contact;
+ if(contact&&event.pointerType==="touch"&&event.pointerId!==contact.id){
+  previewSession.contact=null;
+  finishPreviewTap(previewSession);
+ }
+},true);
 previewSurface.addEventListener("pointercancel",cancelPreviewTouch);
 previewSurface.addEventListener("lostpointercapture",cancelPreviewTouch);
 previewSurface.addEventListener("contextmenu",event=>{if(previewSession)event.preventDefault();});
@@ -1111,7 +1156,7 @@ try{
 }catch(e){}
 previewInterval.addEventListener("change",()=>{
  try{localStorage.setItem("mprPreviewInterval",previewInterval.value);}catch(e){}
- if(previewSession?.timer){clearTimeout(previewSession.timer);schedulePreview(previewSession);}
+ if(previewSession?.timer&&!previewSession.touchRefresh)schedulePreview(previewSession);
 });
 const previewRes=$("previewRes");
 try{
@@ -1305,8 +1350,8 @@ function drawScrBtns(cur,enabled){
 }
 // POST JSON. A 403 from a protected action means the admin password did not
 // match - said in words rather than as a bare "Failed".
-async function api(u,b){
- return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+async function api(u,b,signal){
+ return fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{}),signal});
 }
 async function errorText(response,body){
  if(response.status===403)return COPY.pwWrong;

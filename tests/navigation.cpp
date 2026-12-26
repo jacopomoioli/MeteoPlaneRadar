@@ -56,39 +56,52 @@ int main() {
   testMillis += TOUCH_DOUBLE_TAP_MS;
   assert(get().kind == GestureKind::Tap);
 
-  // Remote gestures from the web preview enter the same recognizer path.
-  assert(!Gestures_Remote(GestureKind::DoubleTap, 10, 10, 0));
-  assert(Gestures_Remote(GestureKind::Tap, 240, 20, 0));
-  testMillis += 5;
+  // A browser single tap is already classified, even at a double-tap target.
+  uint32_t ticket = 0;
+  assert(!Gestures_Remote({GestureKind::None, 10, 10, 0}, ticket));
+  assert(Gestures_Remote({GestureKind::Tap, 130, 120, 0}, ticket));
+  assert(Gestures_RemotePending(ticket));
+  assert(get().kind == GestureKind::Tap && !Gestures_TapPending());
+  assert(Gestures_RemotePending(ticket));  // dispatch can still change this loop's frame
   Gestures_Pump();
-  assert(get().kind == GestureKind::Tap);
+  assert(!Gestures_RemotePending(ticket));
 
-  assert(Gestures_Remote(GestureKind::Tap, 130, 120, 0));
-  assert(Gestures_Remote(GestureKind::Tap, 134, 122, 0));
-  testMillis += 5;
-  Gestures_Pump();
-  assert(get().kind == GestureKind::None && Gestures_TapPending());
-  testMillis += 5;
-  Gestures_Pump();
+  // Arrival and dispatch latency cannot change a browser tap pair.
+  assert(Gestures_Remote({GestureKind::DoubleTap, 134, 122, 0}, ticket, 130, 120));
+  testMillis += 2 * TOUCH_DOUBLE_TAP_MS;
   assert(get().kind == GestureKind::DoubleTap && !Gestures_TapPending());
+  Gestures_Pump();
+  assert(!Gestures_RemotePending(ticket));
 
-  assert(Gestures_Remote(GestureKind::Horizontal, 300, 240, -1));
-  testMillis += 5;
-  Gestures_Pump();
+  // Where no double tap is supported, dispatch both and settle after the second.
+  assert(Gestures_Remote({GestureKind::DoubleTap, 244, 22, 0}, ticket, 240, 20));
   auto remote = get();
-  assert(remote.kind == GestureKind::Horizontal && remote.direction == -1);
-  assert(Gestures_Remote(GestureKind::Hold, 240, 240, 0));
-  testMillis += 5;
+  assert(remote.kind == GestureKind::Tap && remote.x == 240);
   Gestures_Pump();
+  assert(Gestures_RemotePending(ticket));
+  remote = get();
+  assert(remote.kind == GestureKind::Tap && remote.x == 244);
+  Gestures_Pump();
+  assert(!Gestures_RemotePending(ticket));
+
+  assert(Gestures_Remote({GestureKind::Horizontal, 300, 240, -1}, ticket));
+  remote = get();
+  assert(remote.kind == GestureKind::Horizontal && remote.direction == -1);
+  assert(Gestures_Remote({GestureKind::Hold, 240, 240, 0}, ticket));
+  touch(240, 20);
+  assert(get().kind == GestureKind::None && Gestures_RemotePending(ticket));
+  release();
+  assert(get().kind == GestureKind::Tap && Gestures_RemotePending(ticket));
   remote = get();
   assert(remote.kind == GestureKind::Hold && remote.x == 240 && remote.y == 240);
+  Gestures_Pump();
+  assert(!Gestures_RemotePending(ticket));
 
   // Clearing the screen also drops gestures still waiting in the queue.
-  assert(Gestures_Remote(GestureKind::Tap, 100, 100, 0));
+  assert(Gestures_Remote({GestureKind::Tap, 100, 100, 0}, ticket));
   Gestures_Clear();
-  testMillis += 5;
   Gestures_Pump();
-  assert(get().kind == GestureKind::None);
+  assert(get().kind == GestureKind::None && !Gestures_RemotePending(ticket));
 
   assert(RadarLayout_Density(0, 8).showRunways);
   assert(!RadarLayout_Density(0, 9).showRunways);

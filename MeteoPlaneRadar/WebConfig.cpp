@@ -286,9 +286,8 @@ static void handleRange() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
-// A gesture from the live preview. The page has already classified the finger
-// using the same thresholds as Gestures.cpp; it waits in the gesture queue and
-// is dispatched by loop() with the same code as a touch on the glass.
+// A gesture from the live preview. Return a ticket so the browser can ask for
+// a frame after the drawing loop has handled the gesture.
 static void handleTouch() {
   JsonDocument doc;
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
@@ -296,13 +295,19 @@ static void handleTouch() {
   const char* name = doc["kind"] | "";
   GestureKind kind = GestureKind::None;
   if (!strcmp(name, "tap")) kind = GestureKind::Tap;
+  else if (!strcmp(name, "doubletap")) kind = GestureKind::DoubleTap;
   else if (!strcmp(name, "hold")) kind = GestureKind::Hold;
   else if (!strcmp(name, "horizontal")) kind = GestureKind::Horizontal;
   else if (!strcmp(name, "vertical")) kind = GestureKind::Vertical;
 
   const int x = doc["x"] | -1;
   const int y = doc["y"] | -1;
-  if (kind == GestureKind::None || x < 0 || x >= LCD_WIDTH || y < 0 || y >= LCD_HEIGHT) {
+  const int firstX = kind == GestureKind::DoubleTap ? (doc["firstX"] | -1) : x;
+  const int firstY = kind == GestureKind::DoubleTap ? (doc["firstY"] | -1) : y;
+  const auto onScreen = [](int lx, int ly) {
+    return lx >= 0 && lx < LCD_WIDTH && ly >= 0 && ly < LCD_HEIGHT;
+  };
+  if (kind == GestureKind::None || !onScreen(x, y) || !onScreen(firstX, firstY)) {
     s_srv.send(400, "application/json", "{\"error\":\"gesture\"}");
     return;
   }
@@ -310,11 +315,15 @@ static void handleTouch() {
   if (kind == GestureKind::Horizontal || kind == GestureKind::Vertical) {
     dir = (doc["dir"] | 0) < 0 ? -1 : +1;
   }
-  if (!Gestures_Remote(kind, x, y, dir)) {
+  uint32_t ticket;
+  if (!Gestures_Remote({kind, x, y, dir}, ticket, firstX, firstY)) {
     s_srv.send(503, "application/json", "{\"error\":\"busy\"}");
     return;
   }
-  s_srv.send(200, "application/json", "{\"ok\":true}");
+  JsonDocument res;
+  res["ok"] = true;
+  res["ticket"] = ticket;
+  sendJson(200, res);
 }
 
 // Beep the buzzer for one second, as a test. The request is queued like every

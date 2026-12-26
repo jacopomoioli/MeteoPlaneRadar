@@ -6,12 +6,14 @@
 // =============================================================================
 #include "WebPreview.h"
 #include "WebConfig.h"
+#include "Gestures.h"
 #include "Display_ST7701.h"
 #include "Config.h"
 #include "NightMode.h"
 #include <esp_heap_caps.h>
 #include <lwip/sockets.h>
 #include <errno.h>
+#include <stdlib.h>
 
 // The snapshot buffer is sized to the most recently requested resolution.
 static NetworkClient s_previewClient;
@@ -49,6 +51,11 @@ void WebPreview_Send(WebServer& s_srv) {
   const uint16_t* frame = LCD_DisplayedFrame();
   if (WebConfig_UpdateBusy() || !frame) {
     s_srv.send(503, "text/plain", "Preview unavailable");
+    return;
+  }
+  // Wait for the loop that handled the gesture to finish drawing.
+  if (s_srv.hasArg("touch") && Gestures_RemotePending(strtoul(s_srv.arg("touch").c_str(), nullptr, 10))) {
+    s_srv.send(202);
     return;
   }
   if (NightMode_ScreenOff()) {

@@ -15,8 +15,8 @@ void Gestures_Pump();
 // other taps are delivered immediately, without a double-tap delay.
 bool Gestures_Take(Gesture& gesture, bool (*doubleTapAt)(int, int));
 bool Gestures_TapPending();
-// A gesture from the web preview, queued and delivered by Gestures_Pump() like
-// one from the glass. Returns false when the queue is full or the kind is not
-// one the preview sends (Tap, Hold, Horizontal, Vertical).
-bool Gestures_Remote(GestureKind kind, int x, int y, int dir);
+// The browser resolves tap timing before sending. For a double-tap candidate,
+// firstX/firstY identify the first tap; the screen still decides what it accepts.
+bool Gestures_Remote(const Gesture& gesture, uint32_t& ticket, int firstX = 0, int firstY = 0);
+bool Gestures_RemotePending(uint32_t ticket);
 void Gestures_Clear();

@@ -16,43 +16,66 @@ static int s_startX, s_startY, s_lastX, s_lastY;
 static int s_travelX, s_travelY;
 static unsigned long s_started, s_lastSeen, s_lastPump;
 
-// Gestures sent from the web preview. The handler only pushes and Gestures_Pump
-// injects one when the real glass is quiet, so the existing double-tap logic
-// and dispatchTouch() see them exactly as if a finger had produced them.
+// The browser groups taps before they enter the queue, so network delays never
+// enter the glass recognizer's clock. The queue stays on the drawing loop.
 constexpr int kRemoteQueueSize = 8;
 struct RemoteGesture {
-  GestureKind kind;
-  int16_t x, y;
-  int8_t dir;
+  Gesture gesture;
+  int firstX, firstY;
 };
 static RemoteGesture s_remote[kRemoteQueueSize]{};
 static uint8_t s_remoteHead = 0;
 static uint8_t s_remoteCount = 0;
+static uint32_t s_remoteIssued = 0;
+static uint32_t s_remoteCompleted = 0;
+static uint32_t s_remoteDrawn = 0;
 
-bool Gestures_Remote(GestureKind kind, int x, int y, int dir) {
-  if (kind != GestureKind::Tap && kind != GestureKind::Hold &&
-      kind != GestureKind::Horizontal && kind != GestureKind::Vertical) return false;
-  if (s_remoteCount >= kRemoteQueueSize) return false;
+bool Gestures_Remote(const Gesture& gesture, uint32_t& ticket, int firstX, int firstY) {
+  if (gesture.kind == GestureKind::None || s_remoteCount >= kRemoteQueueSize) return false;
   const uint8_t tail = (s_remoteHead + s_remoteCount) % kRemoteQueueSize;
-  s_remote[tail] = {kind, (int16_t)x, (int16_t)y, (int8_t)dir};
+  s_remote[tail] = {gesture, firstX, firstY};
   ++s_remoteCount;
+  ticket = ++s_remoteIssued;
   return true;
 }
 
-static void pumpRemote(unsigned long now) {
-  if (s_down || s_ready.gesture.kind != GestureKind::None || s_remoteCount == 0) return;
-  const RemoteGesture& g = s_remote[s_remoteHead];
-  Gesture result{g.kind, g.x, g.y, g.dir};
+bool Gestures_RemotePending(uint32_t ticket) {
+  // Outstanding tickets are consecutive, including across uint32_t wrap.
+  return ticket - s_remoteDrawn - 1 < s_remoteIssued - s_remoteDrawn;
+}
+
+static bool nearTap(int x, int y, int firstX, int firstY) {
+  const int dx = x - firstX;
+  const int dy = y - firstY;
+  return dx * dx + dy * dy <= TOUCH_DOUBLE_TAP_RADIUS * TOUCH_DOUBLE_TAP_RADIUS;
+}
+
+static bool takeRemote(Gesture& gesture, bool (*doubleTapAt)(int, int)) {
+  if (s_down || s_remoteCount == 0) return false;
+  RemoteGesture& entry = s_remote[s_remoteHead];
+  gesture = entry.gesture;
+  if (gesture.kind == GestureKind::DoubleTap &&
+      (!nearTap(gesture.x, gesture.y, entry.firstX, entry.firstY) ||
+       !doubleTapAt(entry.firstX, entry.firstY) || !doubleTapAt(gesture.x, gesture.y))) {
+    // Let each tap act normally outside a double-tap target.
+    gesture = {GestureKind::Tap, entry.firstX, entry.firstY, 0};
+    entry.gesture.kind = GestureKind::Tap;
+    return true;
+  }
   s_remoteHead = (s_remoteHead + 1) % kRemoteQueueSize;
   --s_remoteCount;
+  ++s_remoteCompleted;
 #if TOUCH_DEBUG
   const char* names[] = {"ignored", "tap", "double tap", "hold", "horizontal", "vertical"};
-  Serial.printf("TOUCH: remote (%d,%d) -> %s\n", result.x, result.y, names[(uint8_t)result.kind]);
+  Serial.printf("TOUCH: remote (%d,%d) -> %s\n", gesture.x, gesture.y, names[(uint8_t)gesture.kind]);
 #endif
-  s_ready = {result, now, now};
+  return true;
 }
 
 void Gestures_Pump() {
+  // The previous loop's input and screen redraw have both finished. A preview
+  // request must wait until here even for actions that draw in the screen tick.
+  s_remoteDrawn = s_remoteCompleted;
   const unsigned long now = millis();
   if (now - s_lastPump < 5) return;
   s_lastPump = now;
@@ -77,13 +100,8 @@ void Gestures_Pump() {
     return;
   }
 
-  if (!s_down) {
-    pumpRemote(now);
-    return;
-  }
-
   // Both controllers can skip samples mid-drag. Require continuous silence.
-  if (now - s_lastSeen < TOUCH_RELEASE_MS) return;
+  if (!s_down || now - s_lastSeen < TOUCH_RELEASE_MS) return;
   s_down = false;
   if (s_ignoreContact) {
     s_ignoreContact = false;
@@ -118,10 +136,8 @@ void Gestures_Pump() {
 }
 
 static bool nearFirstTap(int x, int y, unsigned long pressed) {
-  const int dx = x - s_tap.gesture.x;
-  const int dy = y - s_tap.gesture.y;
   return pressed - s_tap.released <= TOUCH_DOUBLE_TAP_MS &&
-         dx * dx + dy * dy <= TOUCH_DOUBLE_TAP_RADIUS * TOUCH_DOUBLE_TAP_RADIUS;
+         nearTap(x, y, s_tap.gesture.x, s_tap.gesture.y);
 }
 
 bool Gestures_Take(Gesture& gesture, bool (*doubleTapAt)(int, int)) {
@@ -149,7 +165,7 @@ bool Gestures_Take(Gesture& gesture, bool (*doubleTapAt)(int, int)) {
     }
   }
 
-  if (ready.kind == GestureKind::None) return false;
+  if (ready.kind == GestureKind::None) return takeRemote(gesture, doubleTapAt);
   if (ready.kind == GestureKind::Tap && doubleTapAt(ready.x, ready.y)) {
     s_tap = s_ready;
     s_ready = {};
@@ -166,5 +182,6 @@ void Gestures_Clear() {
   s_ready = {};
   s_tap = {};
   s_remoteHead = s_remoteCount = 0;  // no stale remote gesture on the new screen
+  s_remoteCompleted = s_remoteIssued;
   s_ignoreContact = s_down;  // a held finger must lift before acting on the new screen
 }

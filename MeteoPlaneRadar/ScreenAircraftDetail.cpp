@@ -55,8 +55,10 @@ unsigned long s_selectedAt = 0;
 unsigned long s_receivedAt = 0;
 bool s_lostDrawn = false;
 const PlanePhoto* s_photoDrawn = nullptr;
+bool s_waitingForPhotoDrawn = false;
 
 unsigned long ageMs() { return millis() - s_receivedAt; }
+bool photoWaitElapsed() { return millis() - s_selectedAt >= PHOTO_WAIT_MS; }
 
 unsigned long totalAgeMs() {
   const float positionAge = s_aircraft.seenPosSec;
@@ -149,6 +151,7 @@ void drawPhoto(const PlanePhoto& photo, const Rect& rect) {
 void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
   gfx->fillRoundRect(PHOTO.x, PHOTO.y, PHOTO.w, PHOTO.h, 8, CHIP);
   s_photoDrawn = PlanePhoto_Get();
+  s_waitingForPhotoDrawn = false;
   constexpr int pad = 4;
   constexpr int captionH = 14;
   const int mediaW = PHOTO.w - 2 * pad;
@@ -174,8 +177,8 @@ void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
     }
     const char* hex = s_aircraft.hex;
     const bool photoSupported = strlen(hex) == 6 && strspn(hex, "0123456789abcdefABCDEF") == 6;
-    caption = !photoSupported ? "No photo" : millis() - s_selectedAt < PHOTO_WAIT_MS ?
-              "Waiting for photo" : "No photo yet";
+    s_waitingForPhotoDrawn = photoSupported && !photoWaitElapsed();
+    caption = !photoSupported ? "No photo" : s_waitingForPhotoDrawn ? "Waiting for photo" : "No photo yet";
   }
   textFit(caption, PHOTO.x, PHOTO.y + PHOTO.h - captionH +
           (captionH - LY_CHAR_H(1)) / 2, PHOTO.w, 1, 1,
@@ -314,6 +317,7 @@ void ScreenAircraftDetail_Select(const char* hex, bool follow) {
   s_haveAircraft = false;
   s_lostDrawn = false;
   s_photoDrawn = nullptr;
+  s_waitingForPhotoDrawn = false;
   s_selectedAt = millis();
   refreshAircraft();
   selectMedia();
@@ -335,6 +339,7 @@ void ScreenAircraftDetail_Close(const char* reason) {
   s_misses = 0;
   s_lostDrawn = false;
   s_photoDrawn = nullptr;
+  s_waitingForPhotoDrawn = false;
   selectMedia();
 }
 
@@ -364,7 +369,8 @@ bool ScreenAircraftDetail_Tick() {
     return true;
   }
   const bool lost = s_haveAircraft && (s_misses > 0 || totalAgeMs() > ADSB_STALE_MS);
-  return routeChanged || lost != s_lostDrawn || s_photoDrawn != PlanePhoto_Get();
+  return routeChanged || lost != s_lostDrawn || s_photoDrawn != PlanePhoto_Get() ||
+         (s_waitingForPhotoDrawn && photoWaitElapsed());
 }
 
 static bool handlePhotoTap(int x, int y) {
