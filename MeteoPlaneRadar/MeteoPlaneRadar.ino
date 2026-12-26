@@ -18,7 +18,7 @@
 //    3) ISS         - current position and orbital ground track
 //    4) Weather     - animated precipitation, CHMU or RainViewer
 //    5) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    6) ChatGPT     - quota from a configured local bridge
+//    6) AI Usage    - ChatGPT bridge or OpenCode Go usage (one provider at a time)
 //    7) Settings    - always reachable, and shows the web address
 //
 //  Configuration lives in a browser. The device serves its own settings page

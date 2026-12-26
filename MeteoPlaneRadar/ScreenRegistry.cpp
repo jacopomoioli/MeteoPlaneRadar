@@ -19,7 +19,7 @@ static constexpr ScreenDescriptor s_screens[] = {
    ScreenWeather_Draw, ScreenWeather_HandleTap, ScreenWeather_ChangeRange, ScreenWeather_RangeText},
   {SCREEN_FORECAST_I, "forecast", "Forecast", ScreenForecast_Enter, ScreenForecast_Tick,
    ScreenForecast_Draw, ScreenForecast_HandleTap, nullptr, nullptr},
-  {SCREEN_CHATGPT_I, "chatgpt", "ChatGPT", nullptr, ScreenChatGPT_Tick,
+  {SCREEN_CHATGPT_I, "chatgpt", "AI Usage", nullptr, ScreenChatGPT_Tick,
    ScreenChatGPT_Draw, nullptr, nullptr, nullptr},
   {SCREEN_SETTINGS_I, "settings", "Settings", ScreenSettings_Enter, ScreenSettings_Tick,
    ScreenSettings_Draw, ScreenSettings_HandleTap, nullptr, nullptr},

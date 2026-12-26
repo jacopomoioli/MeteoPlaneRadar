@@ -89,6 +89,7 @@ bool validConfigField(const char* key, JsonVariantConst value) {
   }
   // Read-only metadata emitted by backups/config responses.
   if (strcmp(key, HasLocation) == 0 || strcmp(key, HasPassword) == 0 ||
+      strcmp(key, "hasOpenCodeUsageKey") == 0 ||
       strcmp(key, "apMode") == 0 || strcmp(key, "restartPending") == 0) return value.is<bool>();
   if (strcmp(key, FirmwareVersion) == 0 || strcmp(key, "ip") == 0) return value.is<const char*>();
   if (strcmp(key, "restartIn") == 0) return value.is<uint32_t>();
@@ -118,6 +119,29 @@ void describeArray(JsonObject out, const ArrayDef& def, const ArrayItem* items, 
 }
 
 const char* numberKey(Number id) { return Definition(id).field.key; }
+
+constexpr char UsageOrderKey[] = "usageOrder";
+constexpr const char* UsageProviderKeys[USAGE_PROVIDER_COUNT] = {"chatgpt", "opencode"};
+
+bool parseUsageOrder(JsonVariantConst value, uint8_t* out) {
+  const JsonArrayConst array = value.as<JsonArrayConst>();
+  if (array.isNull() || array.size() != USAGE_PROVIDER_COUNT) return false;
+  uint8_t seen = 0;
+  uint8_t index = 0;
+  for (JsonVariantConst item : array) {
+    const JsonString text = item.as<JsonString>();
+    if (text.isNull() || text.size() != strlen(text.c_str())) return false;
+    int provider = -1;
+    for (uint8_t i = 0; i < USAGE_PROVIDER_COUNT; ++i) {
+      if (strcmp(text.c_str(), UsageProviderKeys[i]) == 0) { provider = i; break; }
+    }
+    if (provider < 0 || (seen & (1u << provider))) return false;
+    seen |= 1u << provider;
+    if (out) out[index] = static_cast<uint8_t>(provider);
+    ++index;
+  }
+  return true;
+}
 }
 
 bool Settings_Validate(JsonObjectConst cfg, String& error) {
@@ -126,7 +150,8 @@ bool Settings_Validate(JsonObjectConst cfg, String& error) {
   for (JsonPairConst entry : cfg) {
     const char* key = entry.key().c_str();
     if (entry.key().size() != strlen(key)) return fail(error, "config");
-    if (strcmp(key, "screenOrder") == 0 || strcmp(key, "screenSeconds") == 0) continue;
+    if (strcmp(key, "screenOrder") == 0 || strcmp(key, "screenSeconds") == 0 ||
+        strcmp(key, UsageOrderKey) == 0) continue;
     const JsonVariantConst value = entry.value();
     if (strcmp(key, Screens.key) != 0) {
       if (!validConfigField(key, value)) return fail(error, key);
@@ -147,10 +172,22 @@ bool Settings_Validate(JsonObjectConst cfg, String& error) {
     if (!mergedScreens(screens)) return fail(error, Screens.key);
   }
 
+  const JsonVariantConst usageOrderValue = cfg[UsageOrderKey];
+  if (!usageOrderValue.isNull() && !parseUsageOrder(usageOrderValue, nullptr))
+    return fail(error, UsageOrderKey);
+
   const JsonVariantConst lat = cfg[Latitude.field.key];
   const JsonVariantConst lon = cfg[Longitude.field.key];
   if ((!lat.isNull() || !lon.isNull()) &&
       (lat | Settings_Lat()) == 0 && (lon | Settings_Lon()) == 0) return fail(error, Latitude.field.key);
+
+  const JsonVariantConst gpt = cfg[numberKey(Number::UsageChatGPT)];
+  const JsonVariantConst openCode = cfg[numberKey(Number::UsageOpenCode)];
+  if (gpt.is<bool>() || openCode.is<bool>()) {
+    const bool gptOn = gpt.is<bool>() ? gpt.as<bool>() : Settings_UsageChatGPT();
+    const bool openCodeOn = openCode.is<bool>() ? openCode.as<bool>() : Settings_UsageOpenCode();
+    if (!gptOn && !openCodeOn) return fail(error, "usageProvider");
+  }
 
   const JsonVariantConst lo = cfg[numberKey(Number::AltMin)];
   const JsonVariantConst hi = cfg[numberKey(Number::AltMax)];
@@ -219,6 +256,14 @@ void Settings_Describe(JsonObject out) {
   }
   describeArray(out, AltBands, BandItems, BandCount);
   describeArray(out, AltColors, ColorItems, ColorCount);
+  {
+    JsonObject order = out[UsageOrderKey].to<JsonObject>();
+    order["label"] = "AI Usage display order";
+    order["description"] = "Order in which enabled AI Usage providers are shown.";
+    order["restart"] = false;
+    JsonArray defaults = order["default"].to<JsonArray>();
+    for (uint8_t i = 0; i < USAGE_PROVIDER_COUNT; ++i) defaults.add(UsageProviderKeys[i]);
+  }
   JsonObject screens = describe(out, Screens);
   JsonObject defaults = screens["default"].to<JsonObject>();
   JsonObject labels = screens["labels"].to<JsonObject>();
@@ -235,6 +280,7 @@ void Settings_ToJson(JsonObject out) {
   out[Longitude.field.key] = Settings_Lon();
   out[HasLocation] = Settings_HasLocation();
   out[HasPassword] = Settings_HasAdminPassword();
+  out["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
   for (uint8_t i = 0; i < NumberCount; ++i) {
     const auto& def = Numbers[i];
     if (!def.field.key) continue;
@@ -258,6 +304,11 @@ void Settings_ToJson(JsonObject out) {
   for (uint8_t order = 0; order < SCREEN_N; ++order) {
     const auto& screen = ScreenAt(order);
     if (screen.id != SCREEN_SETTINGS_I) screens[screen.key] = Settings_ScreenEnabled(screen.id);
+  }
+  JsonArray usageOrder = out[UsageOrderKey].to<JsonArray>();
+  for (uint8_t i = 0; i < USAGE_PROVIDER_COUNT; ++i) {
+    const uint8_t provider = Settings_UsageOrder(i);
+    if (provider < USAGE_PROVIDER_COUNT) usageOrder.add(UsageProviderKeys[provider]);
   }
   ScreenSchedule_ToJson(out);
 }
@@ -334,6 +385,17 @@ bool Settings_FromJson(JsonObjectConst in) {
     if (color != Settings_AltColor(i)) {
       Settings_SetAltColor(i, color);
       changed = true;
+    }
+  }
+
+  const JsonVariantConst usageOrderValue = in[UsageOrderKey];
+  if (!usageOrderValue.isNull()) {
+    uint8_t order[USAGE_PROVIDER_COUNT] = {};
+    if (parseUsageOrder(usageOrderValue, order)) {
+      bool same = true;
+      for (uint8_t i = 0; i < USAGE_PROVIDER_COUNT; ++i)
+        if (Settings_UsageOrder(i) != order[i]) same = false;
+      if (!same && Settings_SetUsageOrder(order, USAGE_PROVIDER_COUNT)) changed = true;
     }
   }
 

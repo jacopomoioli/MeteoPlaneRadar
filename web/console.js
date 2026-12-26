@@ -1,9 +1,9 @@
-const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",fontHdr:"Text",
+const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",fontHdr:"Text",
   tabPreview:"Preview",previewStart:"Start preview",previewStop:"Stop preview",previewInterval:"Refresh interval",
   previewRes:"Resolution",previewSave:"Save PNG",previewSaved:"Screenshot saved",
   previewLoading:"Loading preview…",previewLive:"Live",
   previewOff:"Display off",previewRetry:"Preview unavailable. Retrying…",
-  tabSys:"System",
+  tabSys:"System",tabStatus:"Device status",
   timezone:"Time zone",
   wifi:"Wi-Fi",network:"Network",password:"Password",scan:"Scan",connect:"Connect",
   wifiHint:"Join the Wi-Fi network you selected, then open the address shown on the device.",
@@ -31,6 +31,10 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   buzzerSquawk:"Sound buzzer for emergency alerts",
   buzzerQuotaReset:"Sound buzzer when the 5-hour limit resets",
   buzzerQuotaEmpty:"Sound buzzer when the 5-hour allowance runs out",
+  openCodeKeySet:"API key configured",openCodeKeyNone:"No API key configured",
+  openCodeKeySaved:"API key saved",openCodeKeyCleared:"API key removed",
+  openCodeKeyRequired:"Enter an API key first.",
+  openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
   planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
@@ -113,6 +117,7 @@ const NAV_ICONS={
  tScr:"M3 5h14v11H3z M21 9v11H7",
  tLook:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0z",
  tSys:"M10 3h4l.6 2.5 1.5.9 2.5-.7 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.5-.7-1.5.9L14 21h-4l-.6-2.5-1.5-.9-2.5.7-2-3.5L5.2 13v-2L3.4 9.2l2-3.5 2.5.7 1.5-.9L10 3z M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+ tStatus:"M22 12h-4l-3 9L9 3l-3 9H2",
  tClock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2",
  tPlanes:"M12 3c1 0 1.5 1 1.5 2.5V9l7.5 5v2l-7.5-2v4l2.5 1.5V21l-4-1-4 1v-1.5l2.5-1.5v-4L3 16v-2l7.5-5V5.5C10.5 4 11 3 12 3z",
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
@@ -454,7 +459,10 @@ async function errorText(response,body){
   screenSeconds:"Set screen durations to whole seconds from 0 to 3600. Settings has no duration.",
   planeSource:"Aircraft source must be adsb.fi (0) or tar1090 (1).",
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
-  chatGPTQuotaUrl:"Enter a full HTTP or HTTPS quota feed URL.",
+  chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
+  openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
+  usageProvider:"Keep at least one AI Usage provider enabled.",
+  usageOrder:"AI Usage display order must list each provider once.",
  };
  if(typeof error==="string"&&own(known,error))return known[error];
  if(typeof error==="string"&&own(SCHEMA,error)){
@@ -607,6 +615,8 @@ const AUTO = [
  ["planeTrailMin","change","planeTrailMin",e=>e.valueAsNumber],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["usageChatGPT","change","usageChatGPT",e=>e.checked],
+  ["usageOpenCode","change","usageOpenCode",e=>e.checked],
   ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
   ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
@@ -820,8 +830,80 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
 };
+function usageKeyState(){
+ if(!$("openCodeKeyState"))return;
+ const on=!!CFG.hasOpenCodeUsageKey;
+ $("openCodeKeyState").textContent=on?COPY.openCodeKeySet:COPY.openCodeKeyNone;
+ $("openCodeKeyState").className="hint "+(on?"ok":"warn");
+}
+async function saveUsageKey(){
+ const input=$("openCodeUsageKey"), key=input.value.trim();
+ if(!key){msg(COPY.openCodeKeyRequired,"warn");return;}
+ try{
+  const r=await api("/api/usage-key",{key});
+  if(!r.ok)throw new Error(await errorText(r));
+  const j=await r.json();
+  CFG.hasOpenCodeUsageKey=!!j.hasOpenCodeUsageKey;
+  input.value="";usageKeyState();msg(COPY.openCodeKeySaved,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+async function clearUsageKey(){
+ if(!CFG.hasOpenCodeUsageKey)return;
+ if(!confirm(COPY.openCodeKeyClearConfirm))return;
+ try{
+  const r=await api("/api/usage-key",{clear:true});
+  if(!r.ok)throw new Error(await errorText(r));
+  const j=await r.json();
+  CFG.hasOpenCodeUsageKey=!!j.hasOpenCodeUsageKey;
+  usageKeyState();msg(COPY.openCodeKeyCleared,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+$("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
+$("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
+
+const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
+function currentUsageOrder(){
+ const wrapper=$("usageProviderCards");
+ if(!wrapper)return USAGE_PROVIDER_KEYS.slice();
+ const order=[...wrapper.children]
+  .map(card=>card.id.replace(/^usageCard-/,""))
+  .filter(key=>USAGE_PROVIDER_KEYS.includes(key));
+ for(const key of USAGE_PROVIDER_KEYS)if(!order.includes(key))order.push(key);
+ return order;
+}
+function applyUsageOrder(order=currentUsageOrder()){
+ const wrapper=$("usageProviderCards");
+ if(!wrapper)return;
+ const ordered=[];
+ for(const key of order??[])if(USAGE_PROVIDER_KEYS.includes(key)&&!ordered.includes(key))ordered.push(key);
+ for(const key of USAGE_PROVIDER_KEYS)if(!ordered.includes(key))ordered.push(key);
+ for(const key of ordered){const card=$("usageCard-"+key);if(card)wrapper.append(card);}
+ ordered.forEach((key,index)=>{
+  wrapper.querySelectorAll(`[data-usage-move="${key}"]`).forEach(button=>{
+   const step=Number(button.dataset.usageStep);
+   button.setAttribute("aria-disabled",String(
+    (index===0&&step<0)||(index===ordered.length-1&&step>0)));
+  });
+ });
+}
+function wireUsageOrder(){
+ document.querySelectorAll("[data-usage-move]").forEach(button=>{
+  button.addEventListener("click",()=>{
+   if(button.getAttribute("aria-disabled")==="true")return;
+   const key=button.dataset.usageMove, step=Number(button.dataset.usageStep);
+   const order=currentUsageOrder();
+   const index=order.indexOf(key), next=index+step;
+   if(index<0||next<0||next>=order.length)return;
+   [order[index],order[next]]=[order[next],order[index]];
+   applyUsageOrder(order);
+   button.focus();
+   autoSave("usageOrder",order);
+  });
+ });
+}
+wireUsageOrder();
 function fillSettings(keys){
  const changed=key=>!keys||own(keys,key);
  for(const [id,,key] of AUTO){
@@ -846,6 +928,7 @@ function fillSettings(keys){
   for(const {key} of dataScreens())screenDuration(key).value=CFG.screenSeconds?.[key]||"";
  }
  if(changed("screenOrder"))applyScreenOrder(CFG.screenOrder);
+ if(changed("usageOrder"))applyUsageOrder(CFG.usageOrder);
  if(changed("altBands"))BANDS_M=(CFG.altBands??[2000,6000,10000]).slice();
  if(changed("altColors")){
   (CFG.altColors??[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));
@@ -853,7 +936,7 @@ function fillSettings(keys){
  if(changed("altMin"))FILT_FT[0]=CFG.altMin??0;
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
- deps();bri();iconScaleLbl();updateAirlineLogoScale();tabVis();
+ deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();tabVis();
 }
 
 async function load(){

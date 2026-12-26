@@ -113,4 +113,62 @@ int main(int argc, char** argv) {
   check(R"({"screenOrder":["iss","planes","iss","meteo","forecast","chatgpt"]})", false);
   check(R"({"screenSeconds":{"iss":3601}})", false);
   check(R"({"screenSeconds":{"settings":10}})", false);
+
+  // AI Usage providers and write-only OpenCode Go key.
+  assert(Settings_UsageChatGPT());
+  assert(!Settings_UsageOpenCode());
+  assert(!Settings_HasOpenCodeUsageKey());
+  assert(!Settings_ValidOpenCodeUsageKey(""));
+  assert(!Settings_ValidOpenCodeUsageKey("has space"));
+  assert(!Settings_ValidOpenCodeUsageKey("line\nbreak"));
+  assert(!Settings_SetOpenCodeUsageKey("has space"));
+  assert(Settings_ValidOpenCodeUsageKey("oc_sk_test-123"));
+  assert(Settings_SetOpenCodeUsageKey("oc_sk_test-123"));
+  assert(Settings_HasOpenCodeUsageKey());
+  {
+    JsonDocument exposed, backupDoc;
+    Settings_ToJson(exposed.to<JsonObject>());
+    Settings_Export(backupDoc.to<JsonObject>());
+    assert(exposed["hasOpenCodeUsageKey"] == true);
+    String exposedJson, backupJson;
+    serializeJson(exposed, exposedJson);
+    serializeJson(backupDoc, backupJson);
+    assert(exposedJson.find("oc_sk_test-123") == String::npos);
+    assert(backupJson.find("oc_sk_test-123") == String::npos);
+    assert(!exposed.containsKey("openCodeUsageKey"));
+  }
+  check(R"({"openCodeUsageKey":"oc_sk_test-123"})", false);
+  check(R"({"hasOpenCodeUsageKey":true})", true);
+  check(R"({"usageOpenCode":true})", true, true);
+  assert(Settings_UsageChatGPT() && Settings_UsageOpenCode());
+  check(R"({"usageChatGPT":false})", true, true);
+  assert(!Settings_UsageChatGPT() && Settings_UsageOpenCode());
+  check(R"({"usageOpenCode":false})", false);
+  check(R"({"usageChatGPT":false,"usageOpenCode":false})", false);
+  check(R"({"usageChatGPT":true})", true, true);
+  assert(Settings_UsageChatGPT() && Settings_UsageOpenCode());
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
+  check(R"({"usageOrder":["opencode","chatgpt"]})", true, true);
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
+  check(R"({"usageOrder":["chatgpt"]})", false);
+  check(R"({"usageOrder":["chatgpt","chatgpt"]})", false);
+  check(R"({"usageOrder":["chatgpt","unknown"]})", false);
+  Settings_Begin();
+  assert(Settings_UsageChatGPT());
+  assert(Settings_UsageOpenCode());
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
+  assert(Settings_HasOpenCodeUsageKey());
+  assert(strcmp(Settings_OpenCodeUsageKey(), "oc_sk_test-123") == 0);
+  Settings_ClearOpenCodeUsageKey();
+  Settings_Begin();
+  assert(!Settings_HasOpenCodeUsageKey());
+  Settings_ClearAll();
+  assert(Settings_UsageChatGPT());
+  assert(!Settings_UsageOpenCode());
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(!Settings_HasOpenCodeUsageKey());
 }

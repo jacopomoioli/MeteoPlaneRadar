@@ -80,8 +80,10 @@ static bool txtReserve(size_t need) {
   return true;
 }
 
-bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS) {
+bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS,
+                   const char* bearerToken, int* httpStatus) {
   out = "";
+  if (httpStatus) *httpStatus = 0;
   if (WiFi.status() != WL_CONNECTED) return false;
 
   // Plain http:// endpoints exist too - ip-api.com serves TLS to paying users
@@ -104,8 +106,12 @@ bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS
   http.setReuse(false);
   if (!http.begin(client, url)) { Serial.printf("%s: begin() failed\n", tag); return false; }
   http.collectHeaders(DATE_HDR, 1);
+  if (bearerToken && *bearerToken) {
+    http.addHeader("Authorization", String("Bearer ") + bearerToken);
+  }
 
   int code = http.GET();
+  if (httpStatus) *httpStatus = code;
   if (code != HTTP_CODE_OK) {
     if (verifyTLS && code < 0) logTlsError(secure, tag);
     Serial.printf("%s: HTTP %d\n", tag, code);

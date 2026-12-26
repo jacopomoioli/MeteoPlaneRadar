@@ -239,7 +239,8 @@ static void dispatchTouch() {
   const int x = gesture.x, y = gesture.y;
   const bool tap = kind == GestureKind::Tap;
   const bool overlay = ScreenLauncher_Open();
-  if (kind == GestureKind::Vertical && s_screen != SCREEN_PLANES_I && !overlay) return;
+  if (kind == GestureKind::Vertical && s_screen != SCREEN_PLANES_I &&
+      s_screen != SCREEN_CHATGPT_I && !overlay) return;
 
   // 0.9.2: the display is switched off for the night. The touch only lights it
   // - it must not also switch a screen or select an aircraft in the dark - and
@@ -282,8 +283,11 @@ static void dispatchTouch() {
   if (!tap) s_touchPauseUntil = millis() + autoRotatePauseMs();
   switch (kind) {
     case GestureKind::Vertical:
-      if (activeModalOpen()) ScreenPlanes_CloseDetail();
-      else {
+      if (s_screen == SCREEN_CHATGPT_I) {
+        ScreenChatGPT_SwitchProvider();
+      } else if (activeModalOpen()) {
+        ScreenPlanes_CloseDetail();
+      } else {
         ADSB_ToggleSource();
         ScreenPlanes_SourceChanged();
       }

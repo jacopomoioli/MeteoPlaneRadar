@@ -17,9 +17,12 @@
 
 // GET the URL and put the whole body in `out`. Call on the feed worker.
 //   tag - short name for the serial log ("PREDPOVED", "RAINVIEWER", ...)
+// Optional bearerToken adds an Authorization header; it is never logged.
+// Optional httpStatus receives the HTTP status (0 when no response arrived).
 // Returns false on no link, not enough heap, a non-200 status or an empty body;
 // the reason is printed once, so a caller can just retry later.
-bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS = false);
+bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS = false,
+                   const char* bearerToken = nullptr, int* httpStatus = nullptr);
 
 // GET the URL into a caller-supplied buffer - for binary payloads (PNG tiles)
 // where a String would double the memory needed.

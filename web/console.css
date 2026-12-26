@@ -95,6 +95,9 @@ input[type=file] { max-width: 100% }
 .screen-order { display: flex; gap: 4px }
 .screen-order button { flex: 1; padding-inline: 0 }
 .screen-order [aria-disabled=true] { opacity: .43; cursor: default }
+.usage-order { display: flex; gap: 6px; margin-left: auto }
+.usage-order button.sec { min-height: 38px; padding: 6px 14px; font-size: 14px }
+.usage-order [aria-disabled=true] { opacity: .43; cursor: default }
 .abgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 }
 .abgrid label { display: flex; flex-direction: column; gap: 4px; color: var(--mut); font-size: 12px }
 .abgrid input { width: 100% }

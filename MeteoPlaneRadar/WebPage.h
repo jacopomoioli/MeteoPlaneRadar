@@ -175,6 +175,9 @@ input[type=file] { max-width: 100% }
 .screen-order { display: flex; gap: 4px }
 .screen-order button { flex: 1; padding-inline: 0 }
 .screen-order [aria-disabled=true] { opacity: .43; cursor: default }
+.usage-order { display: flex; gap: 6px; margin-left: auto }
+.usage-order button.sec { min-height: 38px; padding: 6px 14px; font-size: 14px }
+.usage-order [aria-disabled=true] { opacity: .43; cursor: default }
 .abgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 }
 .abgrid label { display: flex; flex-direction: column; gap: 4px; color: var(--mut); font-size: 12px }
 .abgrid input { width: 100% }
@@ -295,11 +298,12 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
 <div class="console">
   <nav class="tabs" id="tabs" aria-label="Configuration">
     <button data-tab="tPreview" class="on" data-copy="tabPreview" aria-current="true">Preview</button>
-    <button data-tab="tCtl"    data-copy="tabCtl">Control</button>
+    <button data-tab="tCtl"    data-copy="tabCtl">Networking</button>
     <button data-tab="tLoc"    data-copy="tabLoc">Location</button>
     <button data-tab="tScr"    data-copy="tabScr">Screens</button>
     <button data-tab="tLook"   data-copy="tabLook">Display</button>
     <button data-tab="tSys"    data-copy="tabSys">System</button>
+    <button data-tab="tStatus" data-copy="tabStatus">Device status</button>
   </nav>
 
 <main class="wrap">
@@ -342,6 +346,8 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
     <div class="preview-options">
       <label for="previewInterval" data-copy="previewInterval">Refresh interval</label>
       <select id="previewInterval">
+        <option value="0.1">0.1 s</option>
+        <option value="0.5">0.5 s</option>
         <option value="1" selected>1 s</option>
         <option value="2">2 s</option>
         <option value="3">3 s</option>
@@ -359,9 +365,23 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
     <p id="previewStatus" class="preview-state" role="status"></p>
     </div>
   </div>
+
+  <div class="card" id="cardRemote">
+    <h2 data-copy="remote">Remote control</h2>
+    <div class="row" id="scrBtns"></div>
+    <div class="row remote-step">
+      <button class="sec" onclick="stepScreen(-1)" aria-label="Previous screen">&#8592;</button>
+      <button class="sec" onclick="stepScreen(1)" aria-label="Next screen">&#8594;</button>
+      <span class="spacer"></span>
+      <span data-copy="rangeLbl">Range</span>
+      <button class="sec" id="rMinus" onclick="stepRange(-1)" aria-label="Decrease range">&minus;</button>
+      <b id="rangeNow">&ndash;</b>
+      <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
+    </div>
+  </div>
 </section>
 
-<!-- ================= CONTROL ================= -->
+<!-- ================= NETWORKING ================= -->
 <section id="tCtl" class="tab hide">
   <div class="card hide" id="cardWifi">
     <h2 data-copy="wifi">Wi-Fi</h2>
@@ -382,25 +402,6 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <div class="row wifi-slot"><label for="ws2">Network 3</label><input type="text" id="ws2" list="ssidList" maxlength="32"><input type="password" id="wp2" maxlength="64" aria-label="Network 3 password"></div>
       <button class="sec" onclick="saveWifiList()" data-copy="wifiSaveList">Save networks</button>
     </div>
-  </div>
-
-  <div class="card" id="cardRemote">
-    <h2 data-copy="remote">Remote control</h2>
-    <div class="row" id="scrBtns"></div>
-    <div class="row remote-step">
-      <button class="sec" onclick="stepScreen(-1)" aria-label="Previous screen">&#8592;</button>
-      <button class="sec" onclick="stepScreen(1)" aria-label="Next screen">&#8594;</button>
-      <span class="spacer"></span>
-      <span data-copy="rangeLbl">Range</span>
-      <button class="sec" id="rMinus" onclick="stepRange(-1)" aria-label="Decrease range">&minus;</button>
-      <b id="rangeNow">&ndash;</b>
-      <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2 data-copy="statusHdr">Device status</h2>
-    <table id="statusTab"></table>
   </div>
 </section>
 
@@ -640,13 +641,41 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   </div>
 </section>
 
-<!-- ================= CHATGPT ================= -->
+<!-- ================= AI USAGE ================= -->
 <section id="tChatGPT" class="tab hide">
+  <div id="usageProviderCards">
+    <div class="card" id="usageCard-chatgpt">
+      <h2>ChatGPT</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="ChatGPT display order">
+        <button type="button" class="sec" data-usage-move="chatgpt" data-usage-step="-1" aria-label="Move ChatGPT up">↑</button>
+        <button type="button" class="sec" data-usage-move="chatgpt" data-usage-step="1" aria-label="Move ChatGPT down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageChatGPT"><span>Enable ChatGPT provider</span></label></div>
+      <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
+        <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/quota"></div>
+      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-opencode">
+      <h2>OpenCode Go</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="OpenCode Go display order">
+        <button type="button" class="sec" data-usage-move="opencode" data-usage-step="-1" aria-label="Move OpenCode Go up">↑</button>
+        <button type="button" class="sec" data-usage-move="opencode" data-usage-step="1" aria-label="Move OpenCode Go down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageOpenCode"><span>Enable OpenCode Go provider</span></label></div>
+      <div class="row"><label for="openCodeUsageKey">OpenCode Go API key</label>
+        <input type="password" id="openCodeUsageKey" maxlength="255" spellcheck="false" autocomplete="off" placeholder="oc_..."></div>
+      <div class="row actions">
+        <button type="button" class="sec" id="saveOpenCodeKey">Save key</button>
+        <button type="button" class="sec" id="clearOpenCodeKey">Clear key</button>
+      </div>
+      <p class="hint" id="openCodeKeyState"></p>
+      <p class="hint">The key is stored on the device and sent only to opencode.ai over HTTPS. It is excluded from exports and backups.</p>
+    </div>
+  </div>
   <div class="card">
-    <h2>ChatGPT</h2>
-    <div class="row"><label for="chatGPTQuotaUrl">ChatGPT usage feed URL</label>
-      <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
-             placeholder="http://192.168.1.20:8765/quota"></div>
+    <h2>Buzzer</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaReset"><span data-copy="buzzerQuotaReset">Sound buzzer when the 5-hour limit resets</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaEmpty"><span data-copy="buzzerQuotaEmpty">Sound buzzer when the 5-hour allowance runs out</span></label></div>
   </div>
@@ -702,6 +731,14 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   </div>
 </section>
 
+<!-- ================= DEVICE STATUS ================= -->
+<section id="tStatus" class="tab hide">
+  <div class="card">
+    <h2 data-copy="statusHdr">Device status</h2>
+    <table id="statusTab"></table>
+  </div>
+</section>
+
 </main>
 </div>
 
@@ -724,12 +761,12 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
 </dialog>
 
 <script>
-const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",fontHdr:"Text",
+const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Display",fontHdr:"Text",
   tabPreview:"Preview",previewStart:"Start preview",previewStop:"Stop preview",previewInterval:"Refresh interval",
   previewRes:"Resolution",previewSave:"Save PNG",previewSaved:"Screenshot saved",
   previewLoading:"Loading preview…",previewLive:"Live",
   previewOff:"Display off",previewRetry:"Preview unavailable. Retrying…",
-  tabSys:"System",
+  tabSys:"System",tabStatus:"Device status",
   timezone:"Time zone",
   wifi:"Wi-Fi",network:"Network",password:"Password",scan:"Scan",connect:"Connect",
   wifiHint:"Join the Wi-Fi network you selected, then open the address shown on the device.",
@@ -757,6 +794,10 @@ const COPY={tabCtl:"Control",tabLoc:"Location",tabScr:"Screens",tabLook:"Display
   buzzerSquawk:"Sound buzzer for emergency alerts",
   buzzerQuotaReset:"Sound buzzer when the 5-hour limit resets",
   buzzerQuotaEmpty:"Sound buzzer when the 5-hour allowance runs out",
+  openCodeKeySet:"API key configured",openCodeKeyNone:"No API key configured",
+  openCodeKeySaved:"API key saved",openCodeKeyCleared:"API key removed",
+  openCodeKeyRequired:"Enter an API key first.",
+  openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
   planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
@@ -839,6 +880,7 @@ const NAV_ICONS={
  tScr:"M3 5h14v11H3z M21 9v11H7",
  tLook:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0z",
  tSys:"M10 3h4l.6 2.5 1.5.9 2.5-.7 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.5-.7-1.5.9L14 21h-4l-.6-2.5-1.5-.9-2.5.7-2-3.5L5.2 13v-2L3.4 9.2l2-3.5 2.5.7 1.5-.9L10 3z M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+ tStatus:"M22 12h-4l-3 9L9 3l-3 9H2",
  tClock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2",
  tPlanes:"M12 3c1 0 1.5 1 1.5 2.5V9l7.5 5v2l-7.5-2v4l2.5 1.5V21l-4-1-4 1v-1.5l2.5-1.5v-4L3 16v-2l7.5-5V5.5C10.5 4 11 3 12 3z",
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
@@ -1180,7 +1222,10 @@ async function errorText(response,body){
   screenSeconds:"Set screen durations to whole seconds from 0 to 3600. Settings has no duration.",
   planeSource:"Aircraft source must be adsb.fi (0) or tar1090 (1).",
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
-  chatGPTQuotaUrl:"Enter a full HTTP or HTTPS quota feed URL.",
+  chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
+  openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
+  usageProvider:"Keep at least one AI Usage provider enabled.",
+  usageOrder:"AI Usage display order must list each provider once.",
  };
  if(typeof error==="string"&&own(known,error))return known[error];
  if(typeof error==="string"&&own(SCHEMA,error)){
@@ -1333,6 +1378,8 @@ const AUTO = [
  ["planeTrailMin","change","planeTrailMin",e=>e.valueAsNumber],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["usageChatGPT","change","usageChatGPT",e=>e.checked],
+  ["usageOpenCode","change","usageOpenCode",e=>e.checked],
   ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
   ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
@@ -1546,8 +1593,80 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
 };
+function usageKeyState(){
+ if(!$("openCodeKeyState"))return;
+ const on=!!CFG.hasOpenCodeUsageKey;
+ $("openCodeKeyState").textContent=on?COPY.openCodeKeySet:COPY.openCodeKeyNone;
+ $("openCodeKeyState").className="hint "+(on?"ok":"warn");
+}
+async function saveUsageKey(){
+ const input=$("openCodeUsageKey"), key=input.value.trim();
+ if(!key){msg(COPY.openCodeKeyRequired,"warn");return;}
+ try{
+  const r=await api("/api/usage-key",{key});
+  if(!r.ok)throw new Error(await errorText(r));
+  const j=await r.json();
+  CFG.hasOpenCodeUsageKey=!!j.hasOpenCodeUsageKey;
+  input.value="";usageKeyState();msg(COPY.openCodeKeySaved,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+async function clearUsageKey(){
+ if(!CFG.hasOpenCodeUsageKey)return;
+ if(!confirm(COPY.openCodeKeyClearConfirm))return;
+ try{
+  const r=await api("/api/usage-key",{clear:true});
+  if(!r.ok)throw new Error(await errorText(r));
+  const j=await r.json();
+  CFG.hasOpenCodeUsageKey=!!j.hasOpenCodeUsageKey;
+  usageKeyState();msg(COPY.openCodeKeyCleared,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+$("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
+$("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
+
+const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
+function currentUsageOrder(){
+ const wrapper=$("usageProviderCards");
+ if(!wrapper)return USAGE_PROVIDER_KEYS.slice();
+ const order=[...wrapper.children]
+  .map(card=>card.id.replace(/^usageCard-/,""))
+  .filter(key=>USAGE_PROVIDER_KEYS.includes(key));
+ for(const key of USAGE_PROVIDER_KEYS)if(!order.includes(key))order.push(key);
+ return order;
+}
+function applyUsageOrder(order=currentUsageOrder()){
+ const wrapper=$("usageProviderCards");
+ if(!wrapper)return;
+ const ordered=[];
+ for(const key of order??[])if(USAGE_PROVIDER_KEYS.includes(key)&&!ordered.includes(key))ordered.push(key);
+ for(const key of USAGE_PROVIDER_KEYS)if(!ordered.includes(key))ordered.push(key);
+ for(const key of ordered){const card=$("usageCard-"+key);if(card)wrapper.append(card);}
+ ordered.forEach((key,index)=>{
+  wrapper.querySelectorAll(`[data-usage-move="${key}"]`).forEach(button=>{
+   const step=Number(button.dataset.usageStep);
+   button.setAttribute("aria-disabled",String(
+    (index===0&&step<0)||(index===ordered.length-1&&step>0)));
+  });
+ });
+}
+function wireUsageOrder(){
+ document.querySelectorAll("[data-usage-move]").forEach(button=>{
+  button.addEventListener("click",()=>{
+   if(button.getAttribute("aria-disabled")==="true")return;
+   const key=button.dataset.usageMove, step=Number(button.dataset.usageStep);
+   const order=currentUsageOrder();
+   const index=order.indexOf(key), next=index+step;
+   if(index<0||next<0||next>=order.length)return;
+   [order[index],order[next]]=[order[next],order[index]];
+   applyUsageOrder(order);
+   button.focus();
+   autoSave("usageOrder",order);
+  });
+ });
+}
+wireUsageOrder();
 function fillSettings(keys){
  const changed=key=>!keys||own(keys,key);
  for(const [id,,key] of AUTO){
@@ -1572,6 +1691,7 @@ function fillSettings(keys){
   for(const {key} of dataScreens())screenDuration(key).value=CFG.screenSeconds?.[key]||"";
  }
  if(changed("screenOrder"))applyScreenOrder(CFG.screenOrder);
+ if(changed("usageOrder"))applyUsageOrder(CFG.usageOrder);
  if(changed("altBands"))BANDS_M=(CFG.altBands??[2000,6000,10000]).slice();
  if(changed("altColors")){
   (CFG.altColors??[0xF800,0xFC00,0xFFE0,0x001F]).forEach((v,i)=>$("ac"+i).value=rgb565ToHex(v));
@@ -1579,7 +1699,7 @@ function fillSettings(keys){
  if(changed("altMin"))FILT_FT[0]=CFG.altMin??0;
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
- deps();bri();iconScaleLbl();updateAirlineLogoScale();tabVis();
+ deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();tabVis();
 }
 
 async function load(){

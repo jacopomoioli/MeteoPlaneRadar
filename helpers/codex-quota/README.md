@@ -41,4 +41,4 @@ All timestamps are Unix seconds. The feed includes the windows Codex reports for
 
 Until the first successful refresh, the endpoint responds with HTTP 503 and `{"error":"quota_unavailable"}`. After a successful refresh, a failed refresh keeps the last snapshot and sets `stale` to `true`. A radar client can also use its own last successful fetch time if the Mac goes offline.
 
-In MeteoPlaneRadar's web interface, open **ChatGPT**, enter the feed URL, and enable the screen. After the device restarts, select **ChatGPT** in **Control** or cycle to it on the display.
+In MeteoPlaneRadar's web interface, open **AI Usage**, enable **ChatGPT**, enter the feed URL, and enable the **AI Usage** screen under **Screens**. After the device restarts, select **AI Usage** in the **Preview** remote control or cycle to it on the display.

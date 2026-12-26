@@ -51,8 +51,8 @@ static const struct BuzzerButton {
   bool (*get)();
   void (*set)(bool);
 } s_buzzerButtons[] = {
-  {"ChatGPT", "5h", "Exhaust", Settings_BuzzerQuotaEmpty, Settings_SetBuzzerQuotaEmpty},
-  {"ChatGPT", "5h", "Reset", Settings_BuzzerQuotaReset, Settings_SetBuzzerQuotaReset},
+  {"AI Usage", "5h", "Exhaust", Settings_BuzzerQuotaEmpty, Settings_SetBuzzerQuotaEmpty},
+  {"AI Usage", "5h", "Reset", Settings_BuzzerQuotaReset, Settings_SetBuzzerQuotaReset},
   {"Emergency", "Squawk", "Buzzer", Settings_BuzzerSquawk, Settings_SetBuzzerSquawk},
 };
 

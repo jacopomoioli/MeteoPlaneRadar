@@ -125,6 +125,20 @@ const char* Settings_Tar1090Url();
 bool Settings_ValidTar1090Url(const char* url);  // empty clears the endpoint
 const char* Settings_ChatGPTQuotaUrl();
 bool Settings_ValidChatGPTQuotaUrl(const char* url);  // empty clears the endpoint
+bool Settings_UsageChatGPT();
+void Settings_SetUsageChatGPT(bool on);
+bool Settings_UsageOpenCode();
+void Settings_SetUsageOpenCode(bool on);
+// Display/swipe order: positions 0..USAGE_PROVIDER_COUNT-1 hold provider IDs.
+uint8_t Settings_UsageOrder(uint8_t index);
+bool Settings_SetUsageOrder(const uint8_t* order, uint8_t count);
+// OpenCode Go key, write-only like the admin password. It never appears in
+// the config JSON or backups; the page only learns whether one is configured.
+bool Settings_HasOpenCodeUsageKey();
+bool Settings_ValidOpenCodeUsageKey(const char* key);
+bool Settings_SetOpenCodeUsageKey(const char* key);
+void Settings_ClearOpenCodeUsageKey();
+const char* Settings_OpenCodeUsageKey();
 uint8_t Settings_PlaneTrailMin();              // 0 disables trails
 uint8_t Settings_PlanePollSec();               // 0 uses the radar range
 

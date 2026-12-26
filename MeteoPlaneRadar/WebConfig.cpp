@@ -426,8 +426,8 @@ static void handleExport() {
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
   Settings_Export(o);
-  // Never in it: the WiFi passwords and the admin password. A backup file ends
-  // up in a download folder, in an email, in a support ticket.
+  // Never in it: the WiFi passwords, the admin password and AI provider API keys.
+  // A backup file ends up in a download folder, in an email, in a support ticket.
   String out;
   serializeJsonPretty(doc, out);
   s_srv.sendHeader("Cache-Control", "no-store");
@@ -454,6 +454,34 @@ static void handleImport() {
   s_pend.clear(); s_pendOn = false;      // the import is the newer word
   s_wantRestart = true;
   JsonDocument res; res["ok"] = true;
+  sendJson(200, res);
+}
+
+// Write-only OpenCode Go API key. The page sends a non-empty key to replace
+// the stored one or {clear:true} to remove it; the device only reports whether
+// a key is configured. It is never included in config JSON or backups.
+static void handleUsageKey() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  const JsonVariantConst clear = doc["clear"];
+  const JsonVariantConst key = doc["key"];
+  if (clear.is<bool>() && clear.as<bool>()) {
+    Settings_ClearOpenCodeUsageKey();
+  } else if (key.is<const char*>()) {
+    const char* value = key.as<const char*>();
+    if (!*value) {
+      Settings_ClearOpenCodeUsageKey();
+    } else if (!Settings_ValidOpenCodeUsageKey(value) || !Settings_SetOpenCodeUsageKey(value)) {
+      s_srv.send(400, "application/json", "{\"error\":\"openCodeUsageKey\"}");
+      return;
+    }
+  } else {
+    s_srv.send(400, "application/json", "{\"error\":\"openCodeUsageKey\"}");
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
   sendJson(200, res);
 }
 
@@ -549,6 +577,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/export", HTTP_POST, handleExportPost);
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
+  s_srv.on("/api/usage-key", HTTP_POST, handleUsageKey);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
   s_srv.on("/api/reset", HTTP_POST, handleReset);
   WebUpdate_Register(s_srv);

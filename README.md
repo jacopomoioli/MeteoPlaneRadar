@@ -8,7 +8,7 @@ A little round screen for seeing what's flying overhead, running on a Waveshare 
 - track the position of the ISS and its visiting spacecraft
 - mirror the display in your browser and save a PNG
 
-|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)|![ChatGPT quota](media/chatgpt.png)|
+|![radar](media/radar.png)|![details](media/details.png)|![fullscreen](media/fullscreen.png)|![ISS](media/iss.png)|![AI Usage](media/chatgpt.png)|
 |-|-|-|-|-|
 
 These device captures predate the new label placement, flight details and map controls.
@@ -22,7 +22,7 @@ These device captures predate the new label placement, flight details and map co
 | Weather radar | Animated RainViewer precipitation radar |
 | Clock | Time, date, ISO week, current weather and a configurable seconds ring. Optional layouts show the Sun and Moon or the next few hours of weather |
 | Forecast | Current weather, two three-hour windows, a seven-day outlook, air quality and pollen where available |
-| ChatGPT | Remaining Codex quota, five-hour and weekly reset countdowns, and banked resets |
+| AI Usage | ChatGPT bridge or OpenCode Go usage: remaining quota, reset countdowns and banked resets (ChatGPT) |
 | Settings | On-device controls and the IP address for the web UI |
 
 ## Getting started
@@ -38,7 +38,7 @@ Most browser settings apply as soon as you change them. Location and enabled scr
 
 Under **Screens**, move screens up or down to change the launcher and cycling order. Settings stays last and never cycles. A duration of `0` inherits the global interval. Setting the global interval to `0` stops automatic cycling, including screens with their own duration.
 
-The browser can reset sections that have firmware defaults. Before an import, it checks the file and shows the changes. Older unversioned backups are supported. Backups omit Wi-Fi and admin passwords but may contain coordinates and local feed URLs.
+The browser can reset sections that have firmware defaults. Before an import, it checks the file and shows the changes. Older unversioned backups are supported. Backups omit Wi-Fi passwords, the admin password and AI provider API keys but may contain coordinates and local feed URLs.
 
 ## Aircraft radar
 
@@ -68,17 +68,22 @@ The clock and forecast show wind direction where space allows. The clock also sh
 
 ## ISS tracker
 
-Select **ISS** from the browser’s **Control** tab or cycle to it by holding the right side of the display. The screen is enabled by default and can be turned off under **Screens**.
+Select **ISS** in the browser’s **Preview** remote control or cycle to it by holding the right side of the display. The screen is enabled by default and can be turned off under **Screens**.
 
 The station diagram shows the current visiting spacecraft at eight commonly used docking and berthing ports. Each lettered port has a card that shows its name and whether it is open or has a visiting vehicle. Docking data refreshes every 30 minutes while the screen is active.
 
 The bottom map updates the station’s predicted position and altitude every two minutes. It uses NASA Johnson Space Center’s orbital prediction and switches to the Where the ISS at? backup feed if NASA’s data is unavailable. The map has built-in land polygons and shows the previous and upcoming ground track.
 
-## ChatGPT quota
+## AI Usage
 
-Start the [Codex quota bridge](helpers/codex-quota/README.md) on your Mac and bind it to a LAN address reachable by the radar. In MeteoPlaneRadar's web interface, open **ChatGPT**, enter the full endpoint URL such as `http://192.168.1.20:8765/quota`, and enable the screen. After the screen settings restart, select **ChatGPT** in **Control** or cycle to it on the display.
+The **AI Usage** screen supports **ChatGPT** and **OpenCode Go** as separate providers. Enable the screen under **Screens**, then enable one or both providers in **AI Usage**:
 
-The outer ring shows weekly quota remaining and the inner ring shows five-hour quota remaining. The screen refreshes the feed once a minute while visible and marks the last reading stale if updates fail.
+- **ChatGPT:** start the [Codex quota bridge](helpers/codex-quota/README.md) on your Mac and bind it to a LAN address reachable by the radar. Enter the full endpoint URL, such as `http://192.168.1.20:8765/quota`, and enable **ChatGPT**.
+- **OpenCode Go:** create an API key accepted by Go, enter it under **OpenCode Go API key**, click **Save key**, and enable **OpenCode Go**. The radar calls `https://opencode.ai/inference/go/v1/usage` directly over HTTPS once a minute. The key is stored on the device, never returned by the web UI, and excluded from exports and backups. Use **Clear key** to remove it.
+
+After enabling the screen, let the device restart if prompted, then select **AI Usage** in the **Preview** remote control or cycle to it on the display. When both providers are enabled, swipe up or down on the AI Usage screen to switch between them. Use **Display order** arrows on each provider card to choose which provider comes first. The title shows the active provider.
+
+The outer ring shows weekly quota remaining and the inner ring shows five-hour (or rolling) quota remaining. The screen refreshes once a minute while visible and marks the last reading stale if updates fail. ChatGPT also shows a five-hour reset countdown and banked resets. OpenCode Go also shows monthly quota remaining and how many days until it resets. The same buzzer alerts apply to the five-hour/rolling window. If OpenCode Go rejects the key (HTTP 401), the screen says the API key was rejected; if the key is valid but the account has no Go coverage, such as no active Go subscription (HTTP 403), it says the key needs a Go plan.
 
 ## Controls
 
@@ -98,7 +103,7 @@ The outer ring shows weekly quota remaining and the inner ring shows five-hour q
 | Tap the clock | Toggle day and night brightness |
 | Hold near the left or right edge | Go to the previous or next screen |
 
-The browser's **Control** tab also switches screens and radar range.
+The browser's **Preview** tab also switches screens and radar range.
 
 ## Live preview and screenshots
 

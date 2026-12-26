@@ -23,11 +23,12 @@
 <div class="console">
   <nav class="tabs" id="tabs" aria-label="Configuration">
     <button data-tab="tPreview" class="on" data-copy="tabPreview" aria-current="true">Preview</button>
-    <button data-tab="tCtl"    data-copy="tabCtl">Control</button>
+    <button data-tab="tCtl"    data-copy="tabCtl">Networking</button>
     <button data-tab="tLoc"    data-copy="tabLoc">Location</button>
     <button data-tab="tScr"    data-copy="tabScr">Screens</button>
     <button data-tab="tLook"   data-copy="tabLook">Display</button>
     <button data-tab="tSys"    data-copy="tabSys">System</button>
+    <button data-tab="tStatus" data-copy="tabStatus">Device status</button>
   </nav>
 
 <main class="wrap">
@@ -70,6 +71,8 @@
     <div class="preview-options">
       <label for="previewInterval" data-copy="previewInterval">Refresh interval</label>
       <select id="previewInterval">
+        <option value="0.1">0.1 s</option>
+        <option value="0.5">0.5 s</option>
         <option value="1" selected>1 s</option>
         <option value="2">2 s</option>
         <option value="3">3 s</option>
@@ -87,9 +90,23 @@
     <p id="previewStatus" class="preview-state" role="status"></p>
     </div>
   </div>
+
+  <div class="card" id="cardRemote">
+    <h2 data-copy="remote">Remote control</h2>
+    <div class="row" id="scrBtns"></div>
+    <div class="row remote-step">
+      <button class="sec" onclick="stepScreen(-1)" aria-label="Previous screen">&#8592;</button>
+      <button class="sec" onclick="stepScreen(1)" aria-label="Next screen">&#8594;</button>
+      <span class="spacer"></span>
+      <span data-copy="rangeLbl">Range</span>
+      <button class="sec" id="rMinus" onclick="stepRange(-1)" aria-label="Decrease range">&minus;</button>
+      <b id="rangeNow">&ndash;</b>
+      <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
+    </div>
+  </div>
 </section>
 
-<!-- ================= CONTROL ================= -->
+<!-- ================= NETWORKING ================= -->
 <section id="tCtl" class="tab hide">
   <div class="card hide" id="cardWifi">
     <h2 data-copy="wifi">Wi-Fi</h2>
@@ -110,25 +127,6 @@
       <div class="row wifi-slot"><label for="ws2">Network 3</label><input type="text" id="ws2" list="ssidList" maxlength="32"><input type="password" id="wp2" maxlength="64" aria-label="Network 3 password"></div>
       <button class="sec" onclick="saveWifiList()" data-copy="wifiSaveList">Save networks</button>
     </div>
-  </div>
-
-  <div class="card" id="cardRemote">
-    <h2 data-copy="remote">Remote control</h2>
-    <div class="row" id="scrBtns"></div>
-    <div class="row remote-step">
-      <button class="sec" onclick="stepScreen(-1)" aria-label="Previous screen">&#8592;</button>
-      <button class="sec" onclick="stepScreen(1)" aria-label="Next screen">&#8594;</button>
-      <span class="spacer"></span>
-      <span data-copy="rangeLbl">Range</span>
-      <button class="sec" id="rMinus" onclick="stepRange(-1)" aria-label="Decrease range">&minus;</button>
-      <b id="rangeNow">&ndash;</b>
-      <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2 data-copy="statusHdr">Device status</h2>
-    <table id="statusTab"></table>
   </div>
 </section>
 
@@ -368,13 +366,41 @@
   </div>
 </section>
 
-<!-- ================= CHATGPT ================= -->
+<!-- ================= AI USAGE ================= -->
 <section id="tChatGPT" class="tab hide">
+  <div id="usageProviderCards">
+    <div class="card" id="usageCard-chatgpt">
+      <h2>ChatGPT</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="ChatGPT display order">
+        <button type="button" class="sec" data-usage-move="chatgpt" data-usage-step="-1" aria-label="Move ChatGPT up">↑</button>
+        <button type="button" class="sec" data-usage-move="chatgpt" data-usage-step="1" aria-label="Move ChatGPT down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageChatGPT"><span>Enable ChatGPT provider</span></label></div>
+      <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
+        <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/quota"></div>
+      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-opencode">
+      <h2>OpenCode Go</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="OpenCode Go display order">
+        <button type="button" class="sec" data-usage-move="opencode" data-usage-step="-1" aria-label="Move OpenCode Go up">↑</button>
+        <button type="button" class="sec" data-usage-move="opencode" data-usage-step="1" aria-label="Move OpenCode Go down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageOpenCode"><span>Enable OpenCode Go provider</span></label></div>
+      <div class="row"><label for="openCodeUsageKey">OpenCode Go API key</label>
+        <input type="password" id="openCodeUsageKey" maxlength="255" spellcheck="false" autocomplete="off" placeholder="oc_..."></div>
+      <div class="row actions">
+        <button type="button" class="sec" id="saveOpenCodeKey">Save key</button>
+        <button type="button" class="sec" id="clearOpenCodeKey">Clear key</button>
+      </div>
+      <p class="hint" id="openCodeKeyState"></p>
+      <p class="hint">The key is stored on the device and sent only to opencode.ai over HTTPS. It is excluded from exports and backups.</p>
+    </div>
+  </div>
   <div class="card">
-    <h2>ChatGPT</h2>
-    <div class="row"><label for="chatGPTQuotaUrl">ChatGPT usage feed URL</label>
-      <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
-             placeholder="http://192.168.1.20:8765/quota"></div>
+    <h2>Buzzer</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaReset"><span data-copy="buzzerQuotaReset">Sound buzzer when the 5-hour limit resets</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaEmpty"><span data-copy="buzzerQuotaEmpty">Sound buzzer when the 5-hour allowance runs out</span></label></div>
   </div>
@@ -427,6 +453,14 @@
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
       <span data-copy="srcIcons">aircraft silhouettes from</span> <a href="https://github.com/wiedehopf/tar1090/blob/5d59b1ba2c5e30eb23f1161940367b7767f10ad5/html/markers.js" target="_blank" rel="noopener">tar1090</a>
     </p>
+  </div>
+</section>
+
+<!-- ================= DEVICE STATUS ================= -->
+<section id="tStatus" class="tab hide">
+  <div class="card">
+    <h2 data-copy="statusHdr">Device status</h2>
+    <table id="statusTab"></table>
   </div>
 </section>
 
