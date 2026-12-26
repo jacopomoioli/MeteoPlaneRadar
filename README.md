@@ -65,13 +65,18 @@ Tap **Map** or the map itself for a larger view of the ground track. Tap the map
   <img src="media/iss.png" width="220" alt="ISS tracker showing visiting spacecraft, docking ports and the ground track">
 </p>
 
-### Weather Radar
+### Weather Radar and Forecast
 
 [RainViewer](https://www.rainviewer.com/) shows animated precipitation. Tap the timeline to pause or resume, and swipe it while paused to step through frames. Swipe left or right on the map to change range, or double-tap the center to restore the default.
 
 Where the CHMI feed has coverage, you can have automatic rotation show the weather radar only when rain is nearby.
 
-<p align="center"><em>Weather Radar screenshot pending.</em></p>
+The separate **Forecast** screen shows a seven-day outlook, with air quality and pollen where available. Tap a forecast day for details.
+
+<p align="center">
+  <img src="media/weather_radar.png" width="220" alt="RainViewer precipitation radar centered on Bergen, Norway">
+  <img src="media/weather_forecast.png" width="220" alt="Forecast screen showing near-term rain, a seven-day outlook and air quality">
+</p>
 
 ### AI Usage
 
@@ -89,7 +94,7 @@ Enable the providers you want to show. The outer ring shows weekly quota remaini
 
 ### Clock
 
-The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather. The separate **Forecast** screen shows a seven-day outlook, with air quality and pollen where available. Tap a forecast day for details.
+The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather.
 
 <p align="center"><em>Clock screenshot pending.</em></p>
 
