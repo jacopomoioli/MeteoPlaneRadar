@@ -56,6 +56,40 @@ int main() {
   testMillis += TOUCH_DOUBLE_TAP_MS;
   assert(get().kind == GestureKind::Tap);
 
+  // Remote gestures from the web preview enter the same recognizer path.
+  assert(!Gestures_Remote(GestureKind::DoubleTap, 10, 10, 0));
+  assert(Gestures_Remote(GestureKind::Tap, 240, 20, 0));
+  testMillis += 5;
+  Gestures_Pump();
+  assert(get().kind == GestureKind::Tap);
+
+  assert(Gestures_Remote(GestureKind::Tap, 130, 120, 0));
+  assert(Gestures_Remote(GestureKind::Tap, 134, 122, 0));
+  testMillis += 5;
+  Gestures_Pump();
+  assert(get().kind == GestureKind::None && Gestures_TapPending());
+  testMillis += 5;
+  Gestures_Pump();
+  assert(get().kind == GestureKind::DoubleTap && !Gestures_TapPending());
+
+  assert(Gestures_Remote(GestureKind::Horizontal, 300, 240, -1));
+  testMillis += 5;
+  Gestures_Pump();
+  auto remote = get();
+  assert(remote.kind == GestureKind::Horizontal && remote.direction == -1);
+  assert(Gestures_Remote(GestureKind::Hold, 240, 240, 0));
+  testMillis += 5;
+  Gestures_Pump();
+  remote = get();
+  assert(remote.kind == GestureKind::Hold && remote.x == 240 && remote.y == 240);
+
+  // Clearing the screen also drops gestures still waiting in the queue.
+  assert(Gestures_Remote(GestureKind::Tap, 100, 100, 0));
+  Gestures_Clear();
+  testMillis += 5;
+  Gestures_Pump();
+  assert(get().kind == GestureKind::None);
+
   assert(RadarLayout_Density(0, 8).showRunways);
   assert(!RadarLayout_Density(0, 9).showRunways);
   assert(RadarLayout_Density(0, 15).showLogos);

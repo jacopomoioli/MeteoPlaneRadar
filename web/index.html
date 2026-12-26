@@ -36,7 +36,7 @@
 
 <section id="tPreview" class="tab">
   <div class="card preview-card">
-    <button type="button" class="preview-screen" id="previewScreen" aria-label="Start preview">
+    <div class="preview-screen" id="previewScreen" role="img" aria-label="Device screen preview">
       <canvas id="previewFrame" width="240" height="240" aria-hidden="true"></canvas>
       <svg class="preview-art" viewBox="0 0 240 240" width="240" height="240" aria-hidden="true" focusable="false">
         <defs>
@@ -65,8 +65,7 @@
           <use href="#previewAircraft" transform="translate(158 172) rotate(-53) scale(.7)"/>
         </g>
       </svg>
-      <span class="preview-start" data-copy="previewStart">Start preview</span>
-    </button>
+    </div>
     <div class="preview-controls">
     <div class="preview-options">
       <label for="previewInterval" data-copy="previewInterval">Refresh interval</label>
@@ -85,7 +84,10 @@
         <option value="2" selected>240 × 240</option>
         <option value="4">120 × 120</option>
       </select>
-      <button class="sec" id="previewSave" data-copy="previewSave">Save PNG</button>
+      <div class="preview-actions">
+        <button type="button" id="previewToggle" aria-label="Start preview">Start preview</button>
+        <button class="sec" id="previewSave" data-copy="previewSave">Save PNG</button>
+      </div>
     </div>
     <p id="previewStatus" class="preview-state" role="status"></p>
     </div>

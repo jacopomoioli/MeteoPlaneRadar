@@ -16,6 +16,42 @@ static int s_startX, s_startY, s_lastX, s_lastY;
 static int s_travelX, s_travelY;
 static unsigned long s_started, s_lastSeen, s_lastPump;
 
+// Gestures sent from the web preview. The handler only pushes and Gestures_Pump
+// injects one when the real glass is quiet, so the existing double-tap logic
+// and dispatchTouch() see them exactly as if a finger had produced them.
+constexpr int kRemoteQueueSize = 8;
+struct RemoteGesture {
+  GestureKind kind;
+  int16_t x, y;
+  int8_t dir;
+};
+static RemoteGesture s_remote[kRemoteQueueSize]{};
+static uint8_t s_remoteHead = 0;
+static uint8_t s_remoteCount = 0;
+
+bool Gestures_Remote(GestureKind kind, int x, int y, int dir) {
+  if (kind != GestureKind::Tap && kind != GestureKind::Hold &&
+      kind != GestureKind::Horizontal && kind != GestureKind::Vertical) return false;
+  if (s_remoteCount >= kRemoteQueueSize) return false;
+  const uint8_t tail = (s_remoteHead + s_remoteCount) % kRemoteQueueSize;
+  s_remote[tail] = {kind, (int16_t)x, (int16_t)y, (int8_t)dir};
+  ++s_remoteCount;
+  return true;
+}
+
+static void pumpRemote(unsigned long now) {
+  if (s_down || s_ready.gesture.kind != GestureKind::None || s_remoteCount == 0) return;
+  const RemoteGesture& g = s_remote[s_remoteHead];
+  Gesture result{g.kind, g.x, g.y, g.dir};
+  s_remoteHead = (s_remoteHead + 1) % kRemoteQueueSize;
+  --s_remoteCount;
+#if TOUCH_DEBUG
+  const char* names[] = {"ignored", "tap", "double tap", "hold", "horizontal", "vertical"};
+  Serial.printf("TOUCH: remote (%d,%d) -> %s\n", result.x, result.y, names[(uint8_t)result.kind]);
+#endif
+  s_ready = {result, now, now};
+}
+
 void Gestures_Pump() {
   const unsigned long now = millis();
   if (now - s_lastPump < 5) return;
@@ -41,8 +77,13 @@ void Gestures_Pump() {
     return;
   }
 
+  if (!s_down) {
+    pumpRemote(now);
+    return;
+  }
+
   // Both controllers can skip samples mid-drag. Require continuous silence.
-  if (!s_down || now - s_lastSeen < TOUCH_RELEASE_MS) return;
+  if (now - s_lastSeen < TOUCH_RELEASE_MS) return;
   s_down = false;
   if (s_ignoreContact) {
     s_ignoreContact = false;
@@ -124,5 +165,6 @@ bool Gestures_TapPending() { return s_tap.gesture.kind == GestureKind::Tap; }
 void Gestures_Clear() {
   s_ready = {};
   s_tap = {};
+  s_remoteHead = s_remoteCount = 0;  // no stale remote gesture on the new screen
   s_ignoreContact = s_down;  // a held finger must lift before acting on the new screen
 }

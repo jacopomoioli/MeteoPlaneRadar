@@ -109,7 +109,7 @@ The browser's **Preview** tab also switches screens and radar range.
 
 Open **Preview** and click **Start preview** to mirror the screen. Choose 120 × 120, 240 × 240 or 480 × 480 and set how often it refreshes. **Save PNG** grabs a fresh frame at the selected resolution.
 
-The preview uses the same circular viewport as the physical display. The screen selector and playback controls are operated on the device.
+While the preview is live, touch or click it to control the device with the same single-finger gestures as the glass: tap, double-tap, hold, and horizontal or vertical swipes. Multi-touch is ignored. The preview uses the same circular viewport as the physical display. The screen selector and playback controls are operated on the device.
 
 ## What this fork changes
 

@@ -2,6 +2,7 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   tabPreview:"Preview",previewStart:"Start preview",previewStop:"Stop preview",previewInterval:"Refresh interval",
   previewRes:"Resolution",previewSave:"Save PNG",previewSaved:"Screenshot saved",
   previewLoading:"Loading preview…",previewLive:"Live",
+  previewTouch:"Live preview: touch to control the device",previewIdle:"Device screen preview",
   previewOff:"Display off",previewRetry:"Preview unavailable. Retrying…",
   tabSys:"System",tabStatus:"Device status",
   timezone:"Time zone",
@@ -165,11 +166,16 @@ $("tabs").addEventListener("click",event=>{
 });
 
 let previewSession=null,previewStatus="",previewCapturing=false;
+let previewTouch=null,previewTouchChain=Promise.resolve();
+const PREVIEW_SIZE=480;
 function renderPreviewStatus(){
- const screen=$("previewScreen");
- screen.classList.toggle("running",previewSession!==null);
- screen.setAttribute("aria-label",COPY[previewSession?"previewStop":"previewStart"]);
- screen.title=screen.getAttribute("aria-label");
+ const screen=$("previewScreen"), live=previewSession!==null;
+ screen.classList.toggle("running",live);
+ screen.setAttribute("aria-label",COPY[live?"previewTouch":"previewIdle"]);
+ screen.title=live?COPY.previewTouch:"";
+ const toggle=$("previewToggle");
+ toggle.textContent=COPY[live?"previewStop":"previewStart"];
+ toggle.setAttribute("aria-label",toggle.textContent);
  $("previewStatus").textContent=previewStatus?COPY[previewStatus]:"";
 }
 function setPreviewStatus(status){
@@ -178,6 +184,7 @@ function setPreviewStatus(status){
  renderPreviewStatus();
 }
 function stopPreview(){
+ previewTouch=null;
  if(!previewSession)return;
  const session=previewSession;
  previewSession=null;
@@ -191,6 +198,18 @@ function schedulePreview(session){
   session.timer=0;
   fetchPreview(session);
  },delay);
+}
+// A gesture changes the device screen; do not make the user wait a full
+// refresh interval to see the result.
+function refreshPreviewSoon(){
+ const session=previewSession;
+ if(!session)return;
+ if(session.request){session.urgent=true;return;}
+ if(session.timer){clearTimeout(session.timer);session.timer=0;}
+ session.timer=setTimeout(()=>{
+  session.timer=0;
+  if(session===previewSession)fetchPreview(session);
+ },80);
 }
 function paintPreview(ctx,bytes){
  const {width,height}=ctx.canvas;
@@ -226,21 +245,101 @@ async function fetchPreview(session){
  finally{
   clearTimeout(timeout);
   session.request=null;
-  if(session===previewSession)schedulePreview(session);
+  if(session===previewSession){
+   if(session.urgent){session.urgent=false;refreshPreviewSoon();}
+   else schedulePreview(session);
+  }
  }
 }
 function startPreview(){
  if(previewSession)return;
- previewSession={timer:0,request:null};
+ previewSession={timer:0,request:null,urgent:false};
  setPreviewStatus("previewLoading");
  fetchPreview(previewSession);
 }
-$("previewScreen").addEventListener("click",()=>{
+$("previewToggle").addEventListener("click",()=>{
  if(previewCapturing)return;
  if(previewSession){stopPreview();return;}
  if(TAB!=="tPreview"||document.hidden)return;
  startPreview();
 });
+
+// Touch on the live preview drives the device. The page classifies the
+// gesture with the same thresholds as Gestures.cpp and sends one small
+// request; the device routes it through its normal gesture handler.
+function previewPoint(event){
+ const rect=$("previewScreen").getBoundingClientRect();
+ const x=Math.round((event.clientX-rect.left)/rect.width*PREVIEW_SIZE);
+ const y=Math.round((event.clientY-rect.top)/rect.height*PREVIEW_SIZE);
+ return {x:Math.max(0,Math.min(PREVIEW_SIZE-1,x)),y:Math.max(0,Math.min(PREVIEW_SIZE-1,y))};
+}
+function previewOnGlass(x,y){
+ const dx=x-PREVIEW_SIZE/2,dy=y-PREVIEW_SIZE/2;
+ return dx*dx+dy*dy<=PREVIEW_SIZE*PREVIEW_SIZE/4;
+}
+function previewTrack(touch,event){
+ const p=previewPoint(event);
+ touch.lastX=p.x;touch.lastY=p.y;
+ const tx=Math.abs(p.x-touch.startX),ty=Math.abs(p.y-touch.startY);
+ if(tx>touch.travelX)touch.travelX=tx;
+ if(ty>touch.travelY)touch.travelY=ty;
+}
+function previewGesture(touch,now){
+ const dx=touch.lastX-touch.startX,dy=touch.lastY-touch.startY;
+ const adx=Math.abs(dx),ady=Math.abs(dy),duration=now-touch.started;
+ if(duration<=700&&ady>=70&&adx<=90&&ady>adx)
+  return {kind:"vertical",x:touch.lastX,y:touch.lastY,dir:dy<0?1:-1};
+ if(duration<=700&&adx>=70&&ady<=90)
+  return {kind:"horizontal",x:touch.lastX,y:touch.lastY,dir:dx<0?1:-1};
+ if(touch.travelX<60&&touch.travelY<60){
+  if(duration>=500)return {kind:"hold",x:touch.startX,y:touch.startY,dir:0};
+  return {kind:"tap",x:touch.lastX,y:touch.lastY,dir:0};
+ }
+ return null;
+}
+function sendPreviewTouch(gesture){
+ // Keep order for double taps; the device groups two taps itself.
+ previewTouchChain=previewTouchChain.catch(()=>{})
+  .then(()=>api("/api/touch",gesture))
+  .then(response=>{if(response.ok)refreshPreviewSoon();})
+  .catch(()=>{});
+}
+const previewSurface=$("previewScreen");
+previewSurface.addEventListener("pointerdown",event=>{
+ if(!previewSession||previewCapturing||previewTouch)return;
+ if(!event.isPrimary||(event.pointerType==="mouse"&&event.button!==0))return;
+ const p=previewPoint(event);
+ if(!previewOnGlass(p.x,p.y))return;
+ event.preventDefault();
+ try{previewSurface.setPointerCapture(event.pointerId);}catch(e){}
+ previewTouch={id:event.pointerId,startX:p.x,startY:p.y,lastX:p.x,lastY:p.y,
+  travelX:0,travelY:0,started:performance.now()};
+});
+previewSurface.addEventListener("pointermove",event=>{
+ if(!previewTouch||event.pointerId!==previewTouch.id)return;
+ event.preventDefault();
+ previewTrack(previewTouch,event);
+});
+previewSurface.addEventListener("pointerup",event=>{
+ if(!previewTouch||event.pointerId!==previewTouch.id)return;
+ event.preventDefault();
+ const touch=previewTouch;
+ previewTouch=null;
+ previewTrack(touch,event);
+ const gesture=previewGesture(touch,performance.now());
+ if(gesture&&previewSession&&!previewCapturing)sendPreviewTouch(gesture);
+});
+function cancelPreviewTouch(event){
+ if(previewTouch?.id===event.pointerId)previewTouch=null;
+}
+previewSurface.addEventListener("pointercancel",cancelPreviewTouch);
+previewSurface.addEventListener("lostpointercapture",cancelPreviewTouch);
+previewSurface.addEventListener("contextmenu",event=>{if(previewSession)event.preventDefault();});
+previewSurface.addEventListener("dblclick",event=>{if(previewSession)event.preventDefault();});
+previewSurface.addEventListener("dragstart",event=>event.preventDefault());
+for(const name of ["gesturestart","gesturechange","gestureend"]){
+ previewSurface.addEventListener(name,event=>{if(previewSession)event.preventDefault();},{passive:false});
+}
 const previewInterval=$("previewInterval");
 try{
  const saved=localStorage.getItem("mprPreviewInterval");
@@ -273,7 +372,7 @@ $("previewSave").addEventListener("click",async()=>{
  const resume=previewSession!==null;
  stopPreview();
  previewCapturing=true;
- $("previewSave").disabled=previewRes.disabled=true;
+ $("previewToggle").disabled=$("previewSave").disabled=previewRes.disabled=true;
  const factor=Number(previewRes.value);
  try{
   const response=await fetch("/api/preview?f="+factor,{cache:"no-store"});
@@ -294,7 +393,7 @@ $("previewSave").addEventListener("click",async()=>{
  }catch(e){msg(COPY.failed,"err");}
  finally{
   previewCapturing=false;
-  $("previewSave").disabled=previewRes.disabled=false;
+  $("previewToggle").disabled=$("previewSave").disabled=previewRes.disabled=false;
   if(resume&&TAB==="tPreview"&&!document.hidden)startPreview();
  }
 });
@@ -1210,6 +1309,5 @@ applyCopy();
 for(const button of $("tabs").children){
  prependIcon(button,NAV_ICONS[button.dataset.tab],"nav-icon");
 }
-prependIcon($("previewScreen").querySelector(".preview-start"),"M8 5l12 7-12 7z","action-icon");
 prependIcon($("previewSave"),"M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4","action-icon");
 load();

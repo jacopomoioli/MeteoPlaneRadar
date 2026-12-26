@@ -12,6 +12,8 @@
 #include "WebGeocode.h"
 #include "ScreenRegistry.h"
 #include "ScreenManager.h"
+#include "Gestures.h"
+#include "Display_ST7701.h"
 #include "SettingsSchema.h"
 #include "ISSData.h"
 #include "Settings.h"
@@ -281,6 +283,37 @@ static void handleRange() {
   if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
   int st = doc["step"] | 0;
   s_reqRangeStep = (st < 0) ? -1 : ((st > 0) ? +1 : 0);
+  s_srv.send(200, "application/json", "{\"ok\":true}");
+}
+
+// A gesture from the live preview. The page has already classified the finger
+// using the same thresholds as Gestures.cpp; it waits in the gesture queue and
+// is dispatched by loop() with the same code as a touch on the glass.
+static void handleTouch() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+
+  const char* name = doc["kind"] | "";
+  GestureKind kind = GestureKind::None;
+  if (!strcmp(name, "tap")) kind = GestureKind::Tap;
+  else if (!strcmp(name, "hold")) kind = GestureKind::Hold;
+  else if (!strcmp(name, "horizontal")) kind = GestureKind::Horizontal;
+  else if (!strcmp(name, "vertical")) kind = GestureKind::Vertical;
+
+  const int x = doc["x"] | -1;
+  const int y = doc["y"] | -1;
+  if (kind == GestureKind::None || x < 0 || x >= LCD_WIDTH || y < 0 || y >= LCD_HEIGHT) {
+    s_srv.send(400, "application/json", "{\"error\":\"gesture\"}");
+    return;
+  }
+  int dir = 0;
+  if (kind == GestureKind::Horizontal || kind == GestureKind::Vertical) {
+    dir = (doc["dir"] | 0) < 0 ? -1 : +1;
+  }
+  if (!Gestures_Remote(kind, x, y, dir)) {
+    s_srv.send(503, "application/json", "{\"error\":\"busy\"}");
+    return;
+  }
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -568,6 +601,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/status", HTTP_GET, handleStatus);
   s_srv.on("/api/screen", HTTP_POST, handleScreen);
   s_srv.on("/api/range", HTTP_POST, handleRange);
+  s_srv.on("/api/touch", HTTP_POST, handleTouch);
   s_srv.on("/api/buzzer", HTTP_POST, handleBuzzer);
   s_srv.on("/api/scan", HTTP_GET, handleScan);
   s_srv.on("/api/wifi", HTTP_POST, handleWifi);
