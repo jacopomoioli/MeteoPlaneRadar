@@ -19,7 +19,8 @@ c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src \
 build/host/settings
 ```
 
-The navigation tests simulate touch samples. The settings tests use a typed,
+The navigation tests simulate touch samples and check selector hit areas,
+separators and label fit with two through seven screens. The settings tests use a typed,
 in-memory Preferences store to check migration, saved order, data validation
 and backup round trips. Pass a directory to `build/host/settings` to write
 `config.json` and `schema.json` fixtures there for local UI testing.

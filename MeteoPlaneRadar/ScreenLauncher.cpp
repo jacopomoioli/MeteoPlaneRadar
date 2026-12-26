@@ -2,66 +2,135 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include "LauncherIcons.h"
+#include "LauncherWheel.h"
 #include "Layout.h"
 #include "NightMode.h"
+#include "Outside.h"
 #include "ScreenRegistry.h"
 #include "Settings.h"
 #include "UI.h"
 
 static constexpr int CENTER_X = LCD_WIDTH / 2;
 static constexpr int CENTER_Y = LCD_HEIGHT / 2;
-static constexpr int ORBIT_R = 150;
-static constexpr int TILE_R = 54;
-static constexpr int CLOSE_R = 42;
 static constexpr int SLIDER_X = CENTER_X - 115;
 static constexpr int SLIDER_W = 230;
 static constexpr int SLIDER_Y = CENTER_Y - 10;
 
-struct Tile {
-  int id, x, y;
+using namespace LauncherWheel;
+
+struct Wedge {
+  int id;
+  Sector sector;
 };
 static LauncherPanel s_panel = LauncherPanel::None;
-static Tile s_tiles[SCREEN_N];
-static int s_tileCount = 0;
+static Wedge s_wedges[SCREEN_N];
+static int s_wedgeCount = 0;
+static int s_drawnMinute = -1;
 
 bool ScreenLauncher_Open() { return s_panel != LauncherPanel::None; }
-void ScreenLauncher_Show(LauncherPanel panel) { s_panel = panel; }
-
-static bool inCircle(int x, int y, int cx, int cy, int r) {
-  const int dx = x - cx;
-  const int dy = y - cy;
-  return dx * dx + dy * dy <= r * r;
+void ScreenLauncher_Show(LauncherPanel panel) {
+  if (s_panel != panel) s_wedgeCount = 0;
+  s_panel = panel;
 }
 
-static void tileLabel(const char* label, int x, int y, uint16_t color) {
-  constexpr int w = 2 * TILE_R;
-  // The long weather label is the only multi-word screen name.
-  const char* space = strchr(label, ' ');
-  if (space) {
-    char first[16];
-    snprintf(first, sizeof(first), "%.*s", (int)(space - label), label);
-    UI_TextCenteredIn(first, x - TILE_R, w, y - 17, color, 2);
-    UI_TextCenteredIn(space + 1, x - TILE_R, w, y + 1, color, 2);
-  } else {
-    UI_TextCenteredIn(label, x - TILE_R, w, y - 8, color, 2);
+static int localMinute() {
+  if (!Outside_TimeValid()) return -1;
+  const time_t now = time(nullptr);
+  struct tm local;
+  if (!localtime_r(&now, &local)) return -1;
+  return local.tm_hour * 60 + local.tm_min;
+}
+
+bool ScreenLauncher_Tick() {
+  return s_panel == LauncherPanel::Screens && localMinute() != s_drawnMinute;
+}
+
+static void drawSpan(int y, int first, int last, uint16_t color) {
+  if (first <= last)
+    gfx->drawFastHLine(CENTER_X + first, CENTER_Y + y, last - first + 1, color);
+}
+
+static void drawWedgeLayer(const Sector& sector, int inset, uint16_t color) {
+  const int outer = OuterRadius - inset;
+  const int inner = InnerRadius + inset;
+  for (int y = -outer; y <= outer; ++y) {
+    const int half = DiskHalfWidth(outer * outer, y);
+    const Span row = sector.ClipRow(y, inset, {-half, half});
+    if (row.first > row.last) continue;
+
+    // Draw the two pieces separately on rows that cross the center disc.
+    const int hole = DiskHalfWidth(inner * inner - 1, y);
+    if (hole < 0) {
+      drawSpan(y, row.first, row.last, color);
+    } else {
+      drawSpan(y, row.first, min(row.last, -hole - 1), color);
+      drawSpan(y, max(row.first, hole + 1), row.last, color);
+    }
   }
+}
+
+static void drawWedgeContent(const Wedge& wedge, uint16_t color) {
+  const Sector& sector = wedge.sector;
+  const char* name = ScreenById(wedge.id)->name;
+  const char* space = wedge.id == SCREEN_METEO_I ? strchr(name, ' ') : nullptr;
+  char first[16];
+  const char* labels[2] = {name, nullptr};
+  if (space) {
+    snprintf(first, sizeof(first), "%.*s", (int)(space - name), name);
+    labels[0] = first;
+    labels[1] = space + 1;
+  }
+  const int lines = space ? 2 : 1;
+  const int cx = sector.content.x;
+  uint8_t size = 2;
+  int top = ContentTop(sector, lines, LY_CHAR_H(size));
+
+  // Measure the horizontal labels against the actual sector, including the
+  // arc beside diagonal wedges. The smaller size is a fallback for wide text.
+  for (int line = 0; line < lines; ++line) {
+    const int width = Layout_TextW(labels[line], size);
+    const int y = top + IconSize + IconGap + line * (LY_CHAR_H(size) + LineGap);
+    if (!sector.FitsRect(cx - (width + 1) / 2, y, width, LY_CHAR_H(size), 6)) {
+      size = 1;
+      top = ContentTop(sector, lines, LY_CHAR_H(size));
+      break;
+    }
+  }
+
+  LauncherIcon_Draw(wedge.id, CENTER_X + cx, CENTER_Y + top + IconSize / 2, color);
+  for (int line = 0; line < lines; ++line) {
+    const int y = top + IconSize + IconGap + line * (LY_CHAR_H(size) + LineGap);
+    UI_TextCenteredIn(labels[line], CENTER_X + cx - OuterRadius, 2 * OuterRadius,
+                      CENTER_Y + y, color, size);
+  }
+}
+
+static void drawWheelCenter() {
+  s_drawnMinute = localMinute();
+  char clock[16] = "--:--";
+  if (s_drawnMinute >= 0)
+    snprintf(clock, sizeof(clock), "%02d:%02d", s_drawnMinute / 60, s_drawnMinute % 60);
+  UI_TextCentered(clock, CENTER_Y - 28, C_WHITE, 4);
+
+  const int closeWidth = Layout_TextW("Close", 2) + 18;
+  gfx->drawRoundRect(CENTER_X - closeWidth / 2, CENTER_Y + 12, closeWidth, 24, 8, C_DKGRAY);
+  UI_TextCentered("Close", CENTER_Y + 16, C_GRAY, 2);
 }
 
 static void drawScreens(const int* visible, int count, int active) {
-  s_tileCount = count;
-  gfx->drawCircle(CENTER_X, CENTER_Y, ORBIT_R, C_DKGRAY);
+  s_wedgeCount = count;
   for (int i = 0; i < count; ++i) {
-    const float angle = 6.2831853f * i / count;
-    const int x = CENTER_X + (int)lroundf(ORBIT_R * sinf(angle));
-    const int y = CENTER_Y - (int)lroundf(ORBIT_R * cosf(angle));
-    const bool selected = visible[i] == active;
-    s_tiles[i] = {visible[i], x, y};
-    gfx->fillCircle(x, y, TILE_R, C_DKGRAY);
-    gfx->drawCircle(x, y, TILE_R, selected ? C_CYAN : C_GRAY);
-    tileLabel(ScreenById(visible[i])->name, x, y, selected ? C_CYAN : C_WHITE);
+    const Wedge wedge{visible[i], Sector::At(i, count)};
+    s_wedges[i] = wedge;
+    const bool selected = wedge.id == active;
+    drawWedgeLayer(wedge.sector, 0, selected ? C_CYAN : C_GRAY);
+    drawWedgeLayer(wedge.sector, selected ? 2 : 1,
+                   selected ? UI_Blend565(C_DKGRAY, C_CYAN, 2) : C_DKGRAY);
+    drawWedgeContent(wedge, selected ? C_CYAN : C_WHITE);
   }
-  gfx->drawCircle(CENTER_X, CENTER_Y, CLOSE_R, C_GRAY);
-  tileLabel("Close", CENTER_X, CENTER_Y, C_WHITE);
+  drawWheelCenter();
 }
 
 struct QuickButton {
@@ -106,14 +175,19 @@ static bool hit(const QuickButton& button, int x, int y) {
 
 int ScreenLauncher_Tap(int x, int y) {
   if (s_panel == LauncherPanel::Screens) {
-    for (int i = 0; i < s_tileCount; ++i) {
-      const auto& tile = s_tiles[i];
-      if (inCircle(x, y, tile.x, tile.y, TILE_R)) {
-        s_panel = LauncherPanel::None;
-        return tile.id;
+    const int dx = x - CENTER_X;
+    const int dy = y - CENTER_Y;
+    if (dx * dx + dy * dy < InnerRadius * InnerRadius) {
+      ScreenLauncher_Show(LauncherPanel::None);
+      return -1;
+    }
+    for (int i = 0; i < s_wedgeCount; ++i) {
+      if (s_wedges[i].sector.Contains(dx, dy)) {
+        const int id = s_wedges[i].id;
+        ScreenLauncher_Show(LauncherPanel::None);
+        return id;
       }
     }
-    if (inCircle(x, y, CENTER_X, CENTER_Y, CLOSE_R)) s_panel = LauncherPanel::None;
   } else if (s_panel == LauncherPanel::Quick) {
     if (x >= SLIDER_X - 15 && x <= SLIDER_X + SLIDER_W + 15 && abs(y - SLIDER_Y) <= 23) {
       const int brightness = constrain((x - SLIDER_X) * 100 / SLIDER_W, 10, 100);
@@ -122,9 +196,9 @@ int ScreenLauncher_Tap(int x, int y) {
     } else if (hit(DAY_NIGHT_BUTTON, x, y)) {
       NightMode_Toggle();
     } else if (hit(SCREENS_BUTTON, x, y)) {
-      s_panel = LauncherPanel::Screens;
+      ScreenLauncher_Show(LauncherPanel::Screens);
     } else if (hit(CLOSE_BUTTON, x, y)) {
-      s_panel = LauncherPanel::None;
+      ScreenLauncher_Show(LauncherPanel::None);
     }
   }
   return -1;
@@ -146,9 +220,4 @@ void ScreenDots_Draw(const int* visible, int count, int active) {
     if (visible[i] == active) gfx->fillCircle(x, LY_DOTS, 4, C_WHITE);
     else                      gfx->drawCircle(x, LY_DOTS, 4, C_GRAY);
   }
-}
-
-bool ScreenDots_Hit(int x, int y, int count) {
-  return count > 1 && abs(x - CENTER_X) <= (count - 1) * dotGap(count) / 2 + 14 &&
-         abs(y - LY_DOTS) <= 10;  // stay above the status / screen-specific controls
 }

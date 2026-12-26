@@ -30,9 +30,10 @@ static constexpr int MARKER_RADIUS = 9;
 static constexpr int USER_MARKER_RADIUS = 7;
 static constexpr int CENTER_X = LCD_WIDTH / 2;
 static constexpr int EXPANDED_TOP = 108, EXPANDED_BOTTOM = 404, EXPANDED_HALF = 212;
-static constexpr int MAP_BUTTON_W = 132, MAP_BUTTON_H = 24;
-static constexpr int MAP_BUTTON_X = CENTER_X - MAP_BUTTON_W / 2;
-static constexpr int EXPAND_X = 31, EXPAND_Y = 310, EXPAND_SIZE = 30, BACK_BUTTON_Y = 64;
+static constexpr int BACK_BUTTON_W = 192, BACK_BUTTON_H = 44, BACK_BUTTON_Y = 56;
+static constexpr int BACK_BUTTON_X = CENTER_X - BACK_BUTTON_W / 2;
+static constexpr int EXPAND_X = 29, EXPAND_Y = ISS_MAP_TOP, EXPAND_W = 34, EXPAND_H = 36;
+static constexpr int EXPAND_TAP_PAD = 4;
 static bool s_mapExpanded = false;
 
 void ScreenISS_Enter() {
@@ -46,10 +47,10 @@ static double mapHalfWidth(double y, int maxHalf) {
 
 bool ScreenISS_HandleTap(int x, int y) {
   const bool onButton = s_mapExpanded
-    ? x >= MAP_BUTTON_X && x < MAP_BUTTON_X + MAP_BUTTON_W &&
-      y >= BACK_BUTTON_Y && y < BACK_BUTTON_Y + MAP_BUTTON_H
-    : x >= EXPAND_X - 6 && x < EXPAND_X + EXPAND_SIZE + 6 &&
-      y >= EXPAND_Y - 6 && y < EXPAND_Y + EXPAND_SIZE + 6;
+    ? x >= BACK_BUTTON_X && x < BACK_BUTTON_X + BACK_BUTTON_W &&
+      y >= BACK_BUTTON_Y && y < BACK_BUTTON_Y + BACK_BUTTON_H
+    : x >= EXPAND_X - EXPAND_TAP_PAD && x < EXPAND_X + EXPAND_W + EXPAND_TAP_PAD &&
+      y >= EXPAND_Y - EXPAND_TAP_PAD && y < EXPAND_Y + EXPAND_H + EXPAND_TAP_PAD;
   const int top = s_mapExpanded ? EXPANDED_TOP : ISS_MAP_TOP;
   const int bottom = s_mapExpanded ? EXPANDED_BOTTOM : ALTITUDE_Y - 1;
   const int half = s_mapExpanded ? EXPANDED_HALF : ISS_MAP_MAX_HALF;
@@ -85,18 +86,30 @@ static void displayPoint(int& x, int& y) {
 
 static void drawMapButton() {
   if (s_mapExpanded) {
-    gfx->drawRoundRect(MAP_BUTTON_X, BACK_BUTTON_Y, MAP_BUTTON_W, MAP_BUTTON_H, 6, C_CYAN);
-    UI_TextCentered("< Back to ISS", BACK_BUTTON_Y + 8, C_CYAN, 1);
+    constexpr char label[] = "Back to ISS";
+    constexpr int textSize = 2, arrowW = 18, gap = 10;
+    constexpr int centerY = BACK_BUTTON_Y + BACK_BUTTON_H / 2;
+    const int textW = Layout_TextW(label, textSize);
+    const int arrowX = CENTER_X - (arrowW + gap + textW) / 2;
+    gfx->fillRoundRect(BACK_BUTTON_X, BACK_BUTTON_Y, BACK_BUTTON_W, BACK_BUTTON_H, 10, C_GRAY);
+    gfx->fillTriangle(arrowX, centerY, arrowX + 8, centerY - 7,
+                      arrowX + 8, centerY + 7, C_BLACK);
+    gfx->fillRect(arrowX + 7, centerY - 1, arrowW - 7, 3, C_BLACK);
+    UI_TextCenteredIn(label, arrowX + arrowW + gap, textW,
+                      centerY - LY_CHAR_H(textSize) / 2, C_BLACK, textSize);
     return;
   }
-  // Keep the entire map clear, including northern latitudes near the top edge.
-  constexpr int x = EXPAND_X + 6, y = EXPAND_Y + 6, side = EXPAND_SIZE - 12;
-  for (int i : {0, 1}) {
-    for (int j : {0, 1}) {
-      gfx->drawFastHLine(x + i * (side - 6), y + j * side, 7, C_CYAN);
-      gfx->drawFastVLine(x + i * side, y + j * (side - 6), 7, C_CYAN);
-    }
-  }
+  // Keep the labeled control in the gutter, clear of the map and its markers.
+  constexpr int left = EXPAND_X + EXPAND_W / 2 - 6, right = left + 12;
+  constexpr int top = EXPAND_Y + 6, bottom = top + 12;
+  gfx->fillRoundRect(EXPAND_X, EXPAND_Y, EXPAND_W, EXPAND_H, 8, C_DKGRAY);
+  gfx->drawRoundRect(EXPAND_X, EXPAND_Y, EXPAND_W, EXPAND_H, 8, C_GRAY);
+  gfx->drawLine(left, bottom, right, top, C_WHITE);
+  gfx->drawFastHLine(right - 5, top, 6, C_WHITE);
+  gfx->drawFastVLine(right, top, 6, C_WHITE);
+  gfx->drawFastHLine(left, bottom, 6, C_WHITE);
+  gfx->drawFastVLine(left, bottom - 5, 6, C_WHITE);
+  UI_TextCenteredIn("Map", EXPAND_X, EXPAND_W, EXPAND_Y + 23, C_WHITE, 1);
 }
 
 // True when a circle of the given radius at (x, y) touches the altitude badge,

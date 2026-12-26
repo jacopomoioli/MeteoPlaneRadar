@@ -3,8 +3,8 @@
 
 struct Aircraft;
 
-constexpr int DETAIL_PW = 332;
-constexpr int DETAIL_PH = 248;
+constexpr int DETAIL_PW = 360;
+constexpr int DETAIL_PH = 288;
 
 const char* ScreenAircraftDetail_SelectedHex();
 const Aircraft* ScreenAircraftDetail_Selected();

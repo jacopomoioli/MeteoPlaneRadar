@@ -106,7 +106,6 @@ static int firstVisible() {
 static bool          s_dotsOn = true;     // shown since s_dotsSince
 static unsigned long s_dotsSince = 0;
 static bool          s_dotsAuto = false;  // the next enterActive() is the cycling
-static int           s_dotsDrawnCount = 0;
 static int           s_drawnNavigation[SCREEN_N];
 static int           s_drawnNavigationCount = 0;
 
@@ -128,14 +127,12 @@ static int navigationList(int* visible) {
 
 static void drawActive() {
   s_drawnNavigationCount = navigationList(s_drawnNavigation);
-  s_dotsDrawnCount = 0;
   if (ScreenLauncher_Open()) {
     ScreenLauncher_Draw(s_drawnNavigation, s_drawnNavigationCount, s_screen);
   } else {
     ScreenById(s_screen)->draw();
     if (s_drawnNavigationCount) {
-      s_dotsDrawnCount = s_drawnNavigationCount;
-      ScreenDots_Draw(s_drawnNavigation, s_dotsDrawnCount, s_screen);
+      ScreenDots_Draw(s_drawnNavigation, s_drawnNavigationCount, s_screen);
     }
   }
   gfx->flush();    // hand the framebuffer over; Canvas16 switches to the other
@@ -216,9 +213,16 @@ static bool nearCenter(int x, int y, int radius) {
   return dx * dx + dy * dy <= radius * radius;
 }
 
+static bool launcherHit(int y) {
+  if (!ScreenLauncher_InTopBand(y)) return false;
+  if (s_screen == SCREEN_PLANES_I && ScreenPlanes_PhotoExpanded()) return false;
+  int visible[SCREEN_N];
+  return visibleList(visible) > 1;
+}
+
 static bool doubleTapAt(int x, int y) {
   if (ScreenLauncher_Open() || NightMode_ScreenOff() || s_alertOn || activeModalOpen() ||
-      ScreenDots_Hit(x, y, s_dotsDrawnCount)) return false;
+      launcherHit(y)) return false;
   if (s_screen == SCREEN_PLANES_I) return true;
   // Only the map accepts this gesture: taps on weather playback controls are
   // kept immediate and independent, even when they arrive close together.
@@ -263,10 +267,12 @@ static void dispatchTouch() {
     drawActive();
     return;
   }
-  if (tap && ScreenDots_Hit(x, y, s_dotsDrawnCount)) {
+  if (tap && launcherHit(y)) {
     alertTakenOver();
     s_touchPauseUntil = millis() + autoRotatePauseMs();
-    ScreenLauncher_Show(LauncherPanel::Screens);
+    // The weather playback button overlaps the lower edge of the band.
+    if (s_screen != SCREEN_METEO_I || !ScreenWeather_HandleTap(x, y))
+      ScreenLauncher_Show(LauncherPanel::Screens);
     drawActive();
     return;
   }
@@ -500,8 +506,13 @@ void ScreenManager_Tick(bool locating) {
   static bool wantDraw = false;
   if (s_screen != SCREEN_CHATGPT_I && (Settings_BuzzerQuotaReset() || Settings_BuzzerQuotaEmpty()))
     ScreenChatGPT_Tick();
-  if (!locating || (s_screen != SCREEN_PLANES_I && s_screen != SCREEN_METEO_I))
-    wantDraw |= activeTick();
+  // Keep the underlying feed running, but let the overlay decide when to
+  // redraw. Closing it always draws the current screen with fresh data.
+  if (!locating || (s_screen != SCREEN_PLANES_I && s_screen != SCREEN_METEO_I)) {
+    const bool changed = activeTick();
+    if (!ScreenLauncher_Open()) wantDraw |= changed;
+  }
+  if (ScreenLauncher_Open()) wantDraw |= ScreenLauncher_Tick();
   if (wantDraw && millis() - lastDraw >= 80) {
     wantDraw = false;
     drawActive();

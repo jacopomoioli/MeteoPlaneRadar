@@ -1,7 +1,10 @@
 #include "Touch.h"
 #include "Gestures.h"
+#include "LauncherWheel.h"
+#include "ScreenLauncher.h"
 #include "RadarLayout.h"
 #include <cassert>
+#include <initializer_list>
 
 static TouchData sample;
 void Touch_Read(TouchData* out) { *out = sample; }
@@ -22,7 +25,59 @@ static Gesture get() {
   return g;
 }
 
+static void checkLauncherWheel() {
+  static_assert(ScreenLauncher_InTopBand(0) && ScreenLauncher_InTopBand(79));
+  static_assert(!ScreenLauncher_InTopBand(-1) && !ScreenLauncher_InTopBand(80));
+  using namespace LauncherWheel;
+  assert(Sector::At(0, 1).Contains(0, OuterRadius));
+  for (int count = 2; count <= 7; ++count) {
+    const Sector top = Sector::At(0, count);
+    assert(top.content.x == 0 && top.content.y == -ContentRadius);
+    assert(!top.Contains(0, 1 - InnerRadius));
+    assert(top.Contains(0, -InnerRadius));
+    assert(top.Contains(0, -OuterRadius));
+    assert(!top.Contains(0, -OuterRadius - 1));
+    if (count > 2) {
+      assert(Sector::At(1, count).content.x > 0);
+      assert(Sector::At(count - 1, count).content.x < 0);
+    }
+
+    for (int index = 0; index < count; ++index) {
+      const Sector sector = Sector::At(index, count);
+      for (int other = 0; other < count; ++other) {
+        assert(Sector::At(other, count).Contains(sector.content.x, sector.content.y) ==
+               (index == other));
+      }
+
+      // Both neighbors leave a black separator across the full annular width.
+      const Sector next = Sector::At((index + 1) % count, count);
+      for (int radius : {InnerRadius + 1, ContentRadius, OuterRadius - 1}) {
+        const int x = (int)lroundf(-sector.endY * radius);
+        const int y = (int)lroundf(sector.endX * radius);
+        assert(!sector.Contains(x, y));
+        assert(!next.Contains(x, y));
+      }
+
+      // Check the largest built-in size-2 label widths (AA fonts are narrower)
+      // in every position; screen ordering is configurable.
+      const int topSingle = ContentTop(sector, 1, 16);
+      const int topDouble = ContentTop(sector, 2, 16);
+      for (int iconTop : {topSingle, topDouble}) {
+        assert(sector.FitsRect(sector.content.x - IconSize / 2, iconTop,
+                               IconSize, IconSize, 6));
+      }
+      const int singleLabel = topSingle + IconSize + IconGap;
+      const int doubleLabel = topDouble + IconSize + IconGap;
+      assert(sector.FitsRect(sector.content.x - 48, singleLabel, 96, 16, 6));  // Settings
+      assert(sector.FitsRect(sector.content.x - 42, doubleLabel, 84, 16, 6));  // Weather
+      assert(sector.FitsRect(sector.content.x - 30, doubleLabel + 16 + LineGap,
+                             60, 16, 6));  // radar
+    }
+  }
+}
+
 int main() {
+  checkLauncherWheel();
   touch(240, 18);
   release();
   assert(get().kind == GestureKind::Tap);

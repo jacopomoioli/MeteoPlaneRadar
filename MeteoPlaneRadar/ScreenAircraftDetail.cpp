@@ -27,13 +27,18 @@ struct Rect {
 constexpr int CX = LCD_WIDTH / 2;
 constexpr int CY = LCD_HEIGHT / 2;
 constexpr Rect PANEL{CX - DETAIL_PW / 2, CY - DETAIL_PH / 2, DETAIL_PW, DETAIL_PH};
-constexpr int LEFT = PANEL.x + 12;
-constexpr int INNER_W = PANEL.w - 24;
-constexpr Rect CLOSE{PANEL.x + PANEL.w - 58, PANEL.y + 2, 54, 54};
-constexpr int METRICS_Y = PANEL.y + 124;
-constexpr int ROW_PITCH = 38;
-constexpr Rect PHOTO{LEFT + 204, METRICS_Y, 104, 108};
-constexpr int STATUS_Y = PANEL.y + 235;
+constexpr int PAD_X = 16;
+constexpr int LEFT = PANEL.x + PAD_X;
+constexpr int INNER_W = PANEL.w - 2 * PAD_X;
+constexpr Rect CLOSE{PANEL.x + PANEL.w - 62, PANEL.y + 6, 54, 54};
+constexpr int ROUTE_Y = PANEL.y + 64;
+constexpr int ROUTE_H = 44;
+constexpr int METRICS_Y = PANEL.y + 144;
+constexpr int COLUMN_W = 100;
+constexpr int COLUMN_PITCH = COLUMN_W + 10;
+constexpr int ROW_PITCH = 42;
+constexpr Rect PHOTO{LEFT + 2 * COLUMN_PITCH, METRICS_Y, INNER_W - 2 * COLUMN_PITCH, 118};
+constexpr int STATUS_Y = PANEL.y + PANEL.h - 12 - LY_CHAR_H(1);
 constexpr unsigned long PHOTO_WAIT_MS = 10000UL;
 constexpr uint16_t CARD = 0x10A3;
 constexpr uint16_t CHIP = 0x21A7;
@@ -43,7 +48,7 @@ static_assert(LY_LEGEND + 10 + LY_CHAR_H(1) <= PANEL.y, "Detail covers legend");
 static_assert(PANEL.y + PANEL.h <= LY_RANGE, "Detail covers range");
 static_assert((DETAIL_PW * DETAIL_PW + DETAIL_PH * DETAIL_PH) <=
               (LCD_WIDTH - 8) * (LCD_WIDTH - 8), "Detail corners must fit the round panel");
-static_assert(LY_CHAR_W(2) * 8 <= 98, "Eight-character value must fit one column");
+static_assert(LY_CHAR_W(2) * 8 <= COLUMN_W, "Eight-character value must fit one column");
 
 char s_hex[sizeof(Aircraft::hex)] = "";
 Aircraft s_aircraft;
@@ -152,8 +157,8 @@ void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
   gfx->fillRoundRect(PHOTO.x, PHOTO.y, PHOTO.w, PHOTO.h, 8, CHIP);
   s_photoDrawn = PlanePhoto_Get();
   s_waitingForPhotoDrawn = false;
-  constexpr int pad = 4;
-  constexpr int captionH = 14;
+  constexpr int pad = 6;
+  constexpr int captionH = 16;
   const int mediaW = PHOTO.w - 2 * pad;
   const int mediaH = PHOTO.h - pad - captionH;
   const char* caption;
@@ -186,6 +191,8 @@ void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
 }
 
 void drawEndpoint(const char* name, int x, int y, int width) {
+  constexpr int lineH = LY_CHAR_H(2);
+  constexpr int lineGap = 4;
   if (Layout_TextW(name, 2) > width) {
     char first[sizeof(RouteInfo::from)];
     for (const char* space = strchr(name, ' '); space; space = strchr(space + 1, ' ')) {
@@ -194,18 +201,21 @@ void drawEndpoint(const char* name, int x, int y, int width) {
       memcpy(first, name, count);
       first[count] = '\0';
       if (Layout_TextW(first, 2) <= width && Layout_TextW(space + 1, 2) <= width) {
-        textFit(first, x, y + 3, width, 2, 2, C_CYAN, true);
-        textFit(space + 1, x, y + 20, width, 2, 2, C_CYAN, true);
+        const int firstY = y + (ROUTE_H - 2 * lineH - lineGap) / 2;
+        textFit(first, x, firstY, width, 2, 2, C_CYAN, true);
+        textFit(space + 1, x, firstY + lineH + lineGap, width, 2, 2, C_CYAN, true);
         return;
       }
     }
   }
-  textFit(name, x, y + 12, width, 2, 1, C_CYAN, true);
+  textFit(name, x, y + (ROUTE_H - lineH) / 2, width, 2, 1, C_CYAN, true);
 }
 
 void drawRoute() {
-  const int y = PANEL.y + 57;
-  gfx->fillRoundRect(LEFT, y, INNER_W, 39, 8, CHIP);
+  constexpr int pad = 8;
+  constexpr int textW = INNER_W - 2 * pad;
+  constexpr int centerY = ROUTE_Y + (ROUTE_H - LY_CHAR_H(2)) / 2;
+  gfx->fillRoundRect(LEFT, ROUTE_Y, INNER_W, ROUTE_H, 8, CHIP);
   const bool enabled = Settings_ShowRoute();
   const RouteInfo* route = enabled ? Route_Get() : nullptr;
   if (route && (route->from[0] || route->to[0])) {
@@ -213,37 +223,36 @@ void drawRoute() {
     const char* to = route->to[0] ? route->to : "?";
     char line[2 * sizeof(RouteInfo::from) + 4];
     snprintf(line, sizeof(line), "%s > %s", from, to);
-    if (Layout_TextW(line, 3) <= INNER_W - 12) {
-      textFit(line, LEFT + 6, y + 8, INNER_W - 12, 3, 3, C_CYAN, true);
+    if (Layout_TextW(line, 3) <= textW) {
+      textFit(line, LEFT + pad, ROUTE_Y + (ROUTE_H - LY_CHAR_H(3)) / 2, textW, 3, 3, C_CYAN, true);
     } else {
       // Give both ends of a long route their own space so neither disappears.
-      constexpr int endpointW = (INNER_W - 36) / 2;
-      drawEndpoint(from, LEFT + 6, y, endpointW);
-      textFit(">", CX - 6, y + 12, 12, 2, 2, C_CYAN, true);
-      drawEndpoint(to, LEFT + INNER_W - 6 - endpointW, y, endpointW);
+      constexpr int endpointW = (textW - 24) / 2;
+      drawEndpoint(from, LEFT + pad, ROUTE_Y, endpointW);
+      textFit(">", CX - 6, centerY, 12, 2, 2, C_CYAN, true);
+      drawEndpoint(to, LEFT + INNER_W - pad - endpointW, ROUTE_Y, endpointW);
     }
   } else {
     const char* state = !enabled ? "Route disabled" : Route_GetState() == ROUTE_WAIT ?
                         T(S_ROUTE_WAIT) : "Route unavailable";
-    textFit(state, LEFT + 6, y + 12, INNER_W - 12, 2, 2, SECONDARY, true);
+    textFit(state, LEFT + pad, centerY, textW, 2, 2, SECONDARY, true);
   }
 }
 
 void value(const char* label, const char* number, const char* unit, int col, int row) {
-  constexpr int columnW = 98;
-  const int x = LEFT + 102 * col;
+  const int x = LEFT + COLUMN_PITCH * col;
   const int y = METRICS_Y + ROW_PITCH * row;
-  textFit(label, x, y, columnW, 1, 1, SECONDARY);
+  textFit(label, x, y, COLUMN_W, 1, 1, SECONDARY);
   int numberSize = 3;
-  constexpr int unitGap = 2;
+  constexpr int unitGap = 4;
   const int unitW = *unit ? Layout_TextW(unit, 1) + unitGap : 0;
-  while (numberSize > 1 && Layout_TextW(number, numberSize) > columnW - unitW) --numberSize;
-  const int numberY = y + LY_CHAR_H(1);
-  textFit(number, x, numberY, columnW - unitW, numberSize, numberSize, C_WHITE);
+  while (numberSize > 1 && Layout_TextW(number, numberSize) > COLUMN_W - unitW) --numberSize;
+  const int numberY = y + LY_CHAR_H(1) + 2;
+  textFit(number, x, numberY, COLUMN_W - unitW, numberSize, numberSize, C_WHITE);
   if (*unit) {
-    const int unitX = x + min(Layout_TextW(number, numberSize), columnW - unitW) + unitGap;
+    const int unitX = x + min(Layout_TextW(number, numberSize), COLUMN_W - unitW) + unitGap;
     textFit(unit, unitX, numberY + LY_CHAR_H(numberSize) - LY_CHAR_H(1),
-            x + columnW - unitX, 1, 1, SECONDARY);
+            x + COLUMN_W - unitX, 1, 1, SECONDARY);
   }
 }
 
@@ -434,9 +443,9 @@ void ScreenAircraftDetail_Draw(uint16_t iconColor, uint16_t topBearing,
   }
 
   const char* heading = s_haveAircraft && s_aircraft.callsign[0] ? s_aircraft.callsign : s_hex;
-  textFit(heading, LEFT, PANEL.y + 10, CLOSE.x - LEFT - 6, 3, 3, C_YELLOW);
+  textFit(heading, LEFT, PANEL.y + 12, CLOSE.x - LEFT - 6, 3, 3, C_YELLOW);
   if (!s_haveAircraft) {
-    textFit("Awaiting aircraft data", LEFT, PANEL.y + 112, INNER_W, 2, 2, SECONDARY, true);
+    textFit("Awaiting aircraft data", LEFT, CY - LY_CHAR_H(2) / 2, INNER_W, 2, 2, SECONDARY, true);
     return;
   }
   const char* airlineName = nullptr;
@@ -445,7 +454,7 @@ void ScreenAircraftDetail_Draw(uint16_t iconColor, uint16_t topBearing,
     if (airline && airline->name) airlineName = airline->name;
   }
   const bool showMilitary = Settings_PlaneMilitary() && s_aircraft.military;
-  const int airlineY = PANEL.y + 37;
+  const int airlineY = PANEL.y + 40;
   const int airlineW = CLOSE.x - LEFT - 6;
   if (airlineName && showMilitary) {
     constexpr const char* suffix = " (military)";
@@ -476,11 +485,11 @@ void ScreenAircraftDetail_Draw(uint16_t iconColor, uint16_t topBearing,
   drawRoute();
   const char* model = s_aircraft.type[0] ? AircraftType_Name(s_aircraft.type) : nullptr;
   if (!model) model = s_aircraft.type[0] ? s_aircraft.type : "Unknown model";
-  const int identityY = PANEL.y + 102;
+  const int identityY = PANEL.y + 118;
   const char* reg = s_aircraft.reg[0] ? s_aircraft.reg : nullptr;
   if (reg) {
     const int regW = Layout_TextW(reg, 2);
-    const int gap = 8;
+    const int gap = 12;
     if (regW + gap < INNER_W) {
       textFit(reg, LEFT, identityY, regW, 2, 2, C_CYAN);
       textFit(model, LEFT + regW + gap, identityY, INNER_W - regW - gap, 2, 1, C_WHITE);
