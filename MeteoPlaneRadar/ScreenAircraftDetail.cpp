@@ -30,9 +30,10 @@ constexpr Rect PANEL{CX - DETAIL_PW / 2, CY - DETAIL_PH / 2, DETAIL_PW, DETAIL_P
 constexpr int LEFT = PANEL.x + 12;
 constexpr int INNER_W = PANEL.w - 24;
 constexpr Rect CLOSE{PANEL.x + PANEL.w - 58, PANEL.y + 2, 54, 54};
-constexpr Rect PHOTO{LEFT + 204, PANEL.y + 154, 104, 96};
-constexpr Rect FOLLOW{LEFT, PANEL.y + 254, 148, 34};
-constexpr Rect WATCH{LEFT + 160, FOLLOW.y, 148, FOLLOW.h};
+constexpr int METRICS_Y = PANEL.y + 124;
+constexpr int ROW_PITCH = 38;
+constexpr Rect PHOTO{LEFT + 204, METRICS_Y, 104, 108};
+constexpr int STATUS_Y = PANEL.y + 235;
 constexpr unsigned long PHOTO_WAIT_MS = 10000UL;
 constexpr uint16_t CARD = 0x10A3;
 constexpr uint16_t CHIP = 0x21A7;
@@ -52,10 +53,16 @@ bool s_expanded = false;
 int s_misses = 0;
 unsigned long s_selectedAt = 0;
 unsigned long s_receivedAt = 0;
-unsigned long s_ageDrawn = 0;
+bool s_lostDrawn = false;
 const PlanePhoto* s_photoDrawn = nullptr;
 
 unsigned long ageMs() { return millis() - s_receivedAt; }
+
+unsigned long totalAgeMs() {
+  const float positionAge = s_aircraft.seenPosSec;
+  return ageMs() + (isfinite(positionAge) && positionAge > 0 ?
+                    (unsigned long)(min(positionAge, 86400.0f) * 1000) : 0);
+}
 
 bool refreshAircraft() {
   const int index = ADSB_DataHidden() ? -1 : ADSB_FindByHex(s_hex);
@@ -102,13 +109,6 @@ void textFit(const char* text, int x, int y, int width, uint8_t size,
   gfx->print(text);
 }
 
-void button(const Rect& rect, const char* text, bool active) {
-  gfx->fillRoundRect(rect.x, rect.y, rect.w, rect.h, 8, CHIP);
-  gfx->drawRoundRect(rect.x, rect.y, rect.w, rect.h, 8, active ? C_GREEN : SECONDARY);
-  textFit(text, rect.x + 4, rect.y + (rect.h - LY_CHAR_H(2)) / 2,
-          rect.w - 8, 2, 2, active ? C_GREEN : C_WHITE, true);
-}
-
 uint16_t interpolate565(uint16_t a, uint16_t b, unsigned weight) {
   const unsigned back = 256 - weight;
   const unsigned red = ((a >> 11) * back + (b >> 11) * weight) >> 8;
@@ -147,24 +147,29 @@ void drawPhoto(const PlanePhoto& photo, const Rect& rect) {
 }
 
 void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
+  gfx->fillRoundRect(PHOTO.x, PHOTO.y, PHOTO.w, PHOTO.h, 8, CHIP);
   s_photoDrawn = PlanePhoto_Get();
-  const int mediaHeight = PHOTO.h - 14;
+  constexpr int pad = 4;
+  constexpr int captionH = 14;
+  const int mediaW = PHOTO.w - 2 * pad;
+  const int mediaH = PHOTO.h - pad - captionH;
   const char* caption;
   if (s_photoDrawn) {
     const PlanePhoto& photo = *s_photoDrawn;
-    const float scale = min((float)PHOTO.w / photo.width, (float)mediaHeight / photo.height);
+    const float scale = min((float)mediaW / photo.width, (float)mediaH / photo.height);
     const int w = max(1, (int)(photo.width * scale));
     const int h = max(1, (int)(photo.height * scale));
-    drawPhoto(photo, {PHOTO.x + (PHOTO.w - w) / 2, PHOTO.y + (mediaHeight - h) / 2, w, h});
+    drawPhoto(photo, {PHOTO.x + pad + (mediaW - w) / 2,
+                      PHOTO.y + pad + (mediaH - h) / 2, w, h});
     caption = "Tap to expand";
   } else {
     const float radius = PlaneIcon_Radius(s_aircraft.icon, s_aircraft.hasTrack);
     if (radius > 0) {
-      const float scale = min((mediaHeight - 8) / (2.0f * radius),
+      const float scale = min((mediaH - 8) / (2.0f * radius),
                               3.0f * Settings_PlaneIconScalePct() / 100.0f);
       float track = s_aircraft.track - topBearing;
       if (track < 0) track += 360;
-      PlaneIcon_Draw(PHOTO.x + PHOTO.w / 2, PHOTO.y + mediaHeight / 2,
+      PlaneIcon_Draw(PHOTO.x + PHOTO.w / 2, PHOTO.y + pad + mediaH / 2,
                      track, s_aircraft.hasTrack, s_aircraft.icon, lost ? C_GRAY : iconColor, scale);
     }
     const char* hex = s_aircraft.hex;
@@ -172,8 +177,9 @@ void drawMedia(uint16_t iconColor, uint16_t topBearing, bool lost) {
     caption = !photoSupported ? "No photo" : millis() - s_selectedAt < PHOTO_WAIT_MS ?
               "Waiting for photo" : "No photo yet";
   }
-  textFit(caption, PHOTO.x, PHOTO.y + PHOTO.h - LY_CHAR_H(1),
-          PHOTO.w, 1, 1, s_photoDrawn ? C_CYAN : SECONDARY, true);
+  textFit(caption, PHOTO.x, PHOTO.y + PHOTO.h - captionH +
+          (captionH - LY_CHAR_H(1)) / 2, PHOTO.w, 1, 1,
+          s_photoDrawn ? C_CYAN : SECONDARY, true);
 }
 
 void drawEndpoint(const char* name, int x, int y, int width) {
@@ -223,32 +229,22 @@ void drawRoute() {
 void value(const char* label, const char* number, const char* unit, int col, int row) {
   constexpr int columnW = 98;
   const int x = LEFT + 102 * col;
-  const int y = PANEL.y + 154 + 24 * row;
+  const int y = METRICS_Y + ROW_PITCH * row;
   textFit(label, x, y, columnW, 1, 1, SECONDARY);
-  int numberSize = 2;
-  const int unitW = *unit ? Layout_TextW(unit, 1) + 4 : 0;
-  if (Layout_TextW(number, numberSize) > columnW - unitW) numberSize = 1;
+  int numberSize = 3;
+  constexpr int unitGap = 2;
+  const int unitW = *unit ? Layout_TextW(unit, 1) + unitGap : 0;
+  while (numberSize > 1 && Layout_TextW(number, numberSize) > columnW - unitW) --numberSize;
   const int numberY = y + LY_CHAR_H(1);
   textFit(number, x, numberY, columnW - unitW, numberSize, numberSize, C_WHITE);
   if (*unit) {
-    const int unitX = x + min(Layout_TextW(number, numberSize), columnW - unitW) + 4;
-    textFit(unit, unitX, numberY + 6, x + columnW - unitX, 1, 1, SECONDARY);
+    const int unitX = x + min(Layout_TextW(number, numberSize), columnW - unitW) + unitGap;
+    textFit(unit, unitX, numberY + LY_CHAR_H(numberSize) - LY_CHAR_H(1),
+            x + columnW - unitX, 1, 1, SECONDARY);
   }
 }
 
-float closestApproach(float distance, float bearing, unsigned long age, float* minutes) {
-  if (!s_aircraft.hasGroundTrack || !s_aircraft.hasSpeed ||
-      !isfinite(s_aircraft.track) || !isfinite(s_aircraft.gsKt) ||
-      s_aircraft.onGround || s_aircraft.gsKt <= 1.0f || distance <= 0.001f) return -1;
-  const float angle = (s_aircraft.track - bearing) * 0.0174532925f;
-  const float kmPerMinute = s_aircraft.gsKt * 1.852f / 60.0f;
-  *minutes = -distance * cosf(angle) / kmPerMinute - age / 60000.0f;
-  // Only a near-term forecast of an approaching target is useful. Treat
-  // reported speed and track as constant; this is horizontal distance only.
-  return *minutes > 0 && *minutes <= 15 ? distance * fabsf(sinf(angle)) : -1;
-}
-
-void drawValues(float distance, float bearing, unsigned long age, bool lost) {
+void drawValues(float distance, float bearing) {
   const bool metric = Settings_MetricUnits();
   constexpr const char* degrees = OUTSIDE_DEG_SYMBOL ? "\xF8" : "deg";
   char number[22];
@@ -293,20 +289,6 @@ void drawValues(float distance, float bearing, unsigned long age, bool lost) {
   } else {
     value("Bearing", "-", "", 1, 2);
   }
-
-  snprintf(number, sizeof(number), "%lu", age / (age < 60000UL ? 1000UL : 60000UL));
-  value("Position age", number, age < 60000UL ? "s" : "min", 0, 3);
-  float minutes;
-  const float cpa = lost ? -1 : closestApproach(distance, bearing, age, &minutes);
-  if (cpa >= 0) {
-    char label[22];
-    if (minutes < 1) snprintf(label, sizeof(label), "Closest <1 min");
-    else snprintf(label, sizeof(label), "Closest ~%.0f min", minutes);
-    snprintf(number, sizeof(number), "%.1f", cpa);
-    value(label, number, "km", 1, 3);
-  } else {
-    value("Est. closest", "-", "", 1, 3);
-  }
 }
 
 }  // namespace
@@ -330,6 +312,7 @@ void ScreenAircraftDetail_Select(const char* hex, bool follow) {
   s_expanded = false;
   s_misses = 0;
   s_haveAircraft = false;
+  s_lostDrawn = false;
   s_photoDrawn = nullptr;
   s_selectedAt = millis();
   refreshAircraft();
@@ -350,6 +333,7 @@ void ScreenAircraftDetail_Close(const char* reason) {
   s_haveAircraft = false;
   s_expanded = false;
   s_misses = 0;
+  s_lostDrawn = false;
   s_photoDrawn = nullptr;
   selectMedia();
 }
@@ -379,8 +363,8 @@ bool ScreenAircraftDetail_Tick() {
     ScreenAircraftDetail_Close("follow signal timed out");
     return true;
   }
-  return routeChanged || (s_haveAircraft && ageMs() / 1000UL != s_ageDrawn) ||
-         s_photoDrawn != PlanePhoto_Get();
+  const bool lost = s_haveAircraft && (s_misses > 0 || totalAgeMs() > ADSB_STALE_MS);
+  return routeChanged || lost != s_lostDrawn || s_photoDrawn != PlanePhoto_Get();
 }
 
 static bool handlePhotoTap(int x, int y) {
@@ -399,11 +383,6 @@ bool ScreenAircraftDetail_HandleTap(int x, int y) {
   if (handlePhotoTap(x, y)) return true;
   if (CLOSE.contains(x, y) || !PANEL.contains(x, y)) {
     ScreenAircraftDetail_Close("detail dismissed");
-  } else if (s_haveAircraft && FOLLOW.contains(x, y)) {
-    s_follow = !s_follow;
-  } else if (s_haveAircraft && WATCH.contains(x, y)) {
-    Settings_SetWatchCallsign(ScreenAircraftDetail_IsWatched(s_aircraft) ? "" :
-                              s_aircraft.callsign[0] ? s_aircraft.callsign : s_aircraft.hex);
   }
   return true;
 }
@@ -451,30 +430,64 @@ void ScreenAircraftDetail_Draw(uint16_t iconColor, uint16_t topBearing,
   const char* heading = s_haveAircraft && s_aircraft.callsign[0] ? s_aircraft.callsign : s_hex;
   textFit(heading, LEFT, PANEL.y + 10, CLOSE.x - LEFT - 6, 3, 3, C_YELLOW);
   if (!s_haveAircraft) {
-    textFit("Awaiting aircraft data", LEFT, PANEL.y + 125, INNER_W, 2, 2, SECONDARY, true);
+    textFit("Awaiting aircraft data", LEFT, PANEL.y + 112, INNER_W, 2, 2, SECONDARY, true);
     return;
   }
+  const char* airlineName = nullptr;
   if (Settings_PlaneMapFlags() & PLANE_DETAIL_AIRLINE_NAME) {
     const AirlineOperator* airline = Airline_Find(s_aircraft.callsign, s_aircraft.reg);
-    if (airline && airline->name)
-      textFit(airline->name, LEFT, PANEL.y + 37, CLOSE.x - LEFT - 6, 2, 1, C_WHITE);
+    if (airline && airline->name) airlineName = airline->name;
+  }
+  const bool showMilitary = Settings_PlaneMilitary() && s_aircraft.military;
+  const int airlineY = PANEL.y + 37;
+  const int airlineW = CLOSE.x - LEFT - 6;
+  if (airlineName && showMilitary) {
+    constexpr const char* suffix = " (military)";
+    uint8_t size = 2;
+    int nameW = Layout_TextW(airlineName, size);
+    int suffixW = Layout_TextW(suffix, size);
+    while (size > 1 && nameW + suffixW > airlineW) {
+      --size;
+      nameW = Layout_TextW(airlineName, size);
+      suffixW = Layout_TextW(suffix, size);
+    }
+    if (nameW + suffixW <= airlineW) {
+      textFit(airlineName, LEFT, airlineY, nameW, size, size, C_WHITE);
+      textFit(suffix, LEFT + nameW, airlineY, suffixW, size, size, C_ORANGE);
+    } else {
+      // Keep the suffix intact; clip the airline name into the remaining room.
+      const int nameRoom = airlineW - suffixW;
+      if (nameRoom > 0) {
+        textFit(airlineName, LEFT, airlineY, nameRoom, 1, 1, C_WHITE);
+        textFit(suffix, LEFT + nameRoom, airlineY, suffixW, 1, 1, C_ORANGE);
+      }
+    }
+  } else if (airlineName) {
+    textFit(airlineName, LEFT, airlineY, airlineW, 2, 1, C_WHITE);
+  } else if (showMilitary) {
+    textFit("(military)", LEFT, airlineY, airlineW, 2, 1, C_ORANGE);
   }
   drawRoute();
   const char* model = s_aircraft.type[0] ? AircraftType_Name(s_aircraft.type) : nullptr;
   if (!model) model = s_aircraft.type[0] ? s_aircraft.type : "Unknown model";
-  textFit(model, LEFT, PANEL.y + 102, INNER_W, 2, 1, C_WHITE);
-  char reg[20], icao[16];
-  snprintf(reg, sizeof(reg), "Reg: %s", s_aircraft.reg[0] ? s_aircraft.reg : "-");
-  snprintf(icao, sizeof(icao), "ICAO: %s", s_aircraft.hex);
-  textFit(reg, LEFT, PANEL.y + 122, 192, 2, 2, SECONDARY);
-  textFit(icao, LEFT + 198, PANEL.y + 126, INNER_W - 198, 1, 1, SECONDARY);
+  const int identityY = PANEL.y + 102;
+  const char* reg = s_aircraft.reg[0] ? s_aircraft.reg : nullptr;
+  if (reg) {
+    const int regW = Layout_TextW(reg, 2);
+    const int gap = 8;
+    if (regW + gap < INNER_W) {
+      textFit(reg, LEFT, identityY, regW, 2, 2, C_CYAN);
+      textFit(model, LEFT + regW + gap, identityY, INNER_W - regW - gap, 2, 1, C_WHITE);
+    } else {
+      textFit(model, LEFT, identityY, INNER_W, 2, 1, C_WHITE);
+    }
+  } else {
+    textFit(model, LEFT, identityY, INNER_W, 2, 1, C_WHITE);
+  }
 
-  const unsigned long feedAge = ageMs();
-  s_ageDrawn = feedAge / 1000UL;
-  const float positionAge = s_aircraft.seenPosSec;
-  const unsigned long age = feedAge + (isfinite(positionAge) && positionAge > 0 ?
-                                       (unsigned long)(min(positionAge, 86400.0f) * 1000) : 0);
+  const unsigned long age = totalAgeMs();
   const bool lost = s_misses > 0 || age > ADSB_STALE_MS;
+  s_lostDrawn = lost;
   // Match the radar projection at the international date line.
   const double lon = Settings_Lon();
   const double planeLon = lon + remainder(s_aircraft.lon - lon, 360.0);
@@ -482,18 +495,16 @@ void ScreenAircraftDetail_Draw(uint16_t iconColor, uint16_t topBearing,
   if (isfinite(s_aircraft.lat) && isfinite(planeLon))
     Geo_DistBearing(Settings_Lat(), lon, s_aircraft.lat, planeLon, &distance, &bearing);
 
-  char status[48];
-  const char* category = Settings_PlaneMilitary() && s_aircraft.military ? "Military" : "";
+  char status[64];
   const char* signal = lost ? T(S_SIGNAL_LOST) : "";
   const char* reason = alert ? (alertWindow ? "In the window" : "Nearby alert") : "";
+  const char* following = s_follow ? "Following" : "";
   snprintf(status, sizeof(status), "%s%s%s%s%s",
-           reason, *reason && (*signal || *category) ? "  |  " : "",
-           signal, *signal && *category ? "  |  " : "", category);
-  textFit(status, LEFT, PANEL.y + 142, INNER_W, 1, 1, lost ? C_YELLOW : alert ? C_CYAN : C_ORANGE);
+           reason, *reason && (*following || *signal) ? "  |  " : "",
+           following, *following && *signal ? "  |  " : "", signal);
+  textFit(status, LEFT, STATUS_Y, INNER_W, 1, 1,
+          lost ? C_YELLOW : alert ? C_CYAN : s_follow ? C_GREEN : C_ORANGE);
 
-  drawValues(distance, bearing, age, lost);
+  drawValues(distance, bearing);
   drawMedia(iconColor, topBearing, lost);
-  button(FOLLOW, s_follow ? "Following" : "Follow", s_follow);
-  const bool watching = ScreenAircraftDetail_IsWatched(s_aircraft);
-  button(WATCH, watching ? "Unwatch" : "Watch", watching);
 }

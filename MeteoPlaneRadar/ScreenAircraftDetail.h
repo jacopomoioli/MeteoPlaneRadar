@@ -4,7 +4,7 @@
 struct Aircraft;
 
 constexpr int DETAIL_PW = 332;
-constexpr int DETAIL_PH = 294;
+constexpr int DETAIL_PH = 248;
 
 const char* ScreenAircraftDetail_SelectedHex();
 const Aircraft* ScreenAircraftDetail_Selected();

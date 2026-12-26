@@ -56,7 +56,7 @@ On either feed, set **Aircraft → Radar view → Aircraft trail (minutes)** to 
 - Tap an aircraft for altitude, speed, type, registration and route when available. When no route is shown, details can display the full name for one of 72 common aircraft types from an on-device lookup. Tap the photo for a larger view. Routes are looked up by callsign and can be wrong.
 - Turn on **Aircraft nearby** to bring up the radar or flight details automatically. You can also highlight a callsign or ICAO address and show emergency squawks.
 
-In flight details, **Follow** temporarily expands the radar range as the aircraft moves away. Closing the panel restores your range. **Watch** replaces the single saved watch target with the callsign, or the ICAO address when no callsign is available. The closest-approach estimate assumes constant ground speed and track for up to 15 minutes. A dash means the estimate or reading is unavailable.
+Holding an aircraft on the radar starts following: the radar range expands as the aircraft moves away, and closing the detail panel restores your range. A watched callsign or ICAO address can be set in the web settings; the matching aircraft is highlighted on the radar. A dash means a reading is unavailable.
 
 ## Weather radar, clock and forecast
 
