@@ -725,6 +725,9 @@ const AUTO = [
  ["darkTo","change","darkTo",e=>tMin(e.value)],
  ["darkAlerts","change","darkAlerts",e=>e.checked],
  ["clockLayout","change","clockLayout",e=>+e.value],
+ ["clockZone1","change","clockZone1",e=>e.value],
+ ["clockZone2","change","clockZone2",e=>e.value],
+ ["clockZone3","change","clockZone3",e=>e.value],
  ["nightOffset","change","nightOffset",e=>+e.value],
  ["secStyle","change","secStyle",e=>+e.value],
  ["clockColor","change","clockColor",e=>hexToRgb565(e.value)],
@@ -890,6 +893,16 @@ function validField(field,key,value){
 }
 
 function applySchema(){
+ const cities=SCHEMA.clockZone1?.cities;
+ if(record(cities)){
+  const options=Object.entries(cities).sort(([,a],[,b])=>a.localeCompare(b));
+  for(const key of ["clockZone1","clockZone2","clockZone3"]){
+   const field=$(key);
+   field.replaceChildren(new Option("Off",""),...options.map(([id,city])=>new Option(city,id)));
+   field.value=CFG[key]??"";
+   field.disabled=false;
+  }
+ }
  const groups=new Map();
  const bindings=[
   ...AUTO.map(([id,,key])=>[key,id]),

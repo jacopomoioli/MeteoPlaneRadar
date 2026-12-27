@@ -2,6 +2,7 @@
 #include "SettingsDefinitions.h"
 #include "ScreenRegistry.h"
 #include "ScreenSchedule.h"
+#include "WorldClock.h"
 #include <initializer_list>
 #include <string.h>
 
@@ -68,6 +69,12 @@ bool validConfigField(const char* key, JsonVariantConst value) {
     if (strcmp(key, Texts[i].field.key) == 0) {
       return validString(value) && ValidText(static_cast<Text>(i), value.as<const char*>());
     }
+  }
+  for (const auto& def : ClockZones) {
+    if (strcmp(key, def.field.key) != 0) continue;
+    if (!validString(value)) return false;
+    const char* id = value.as<const char*>();
+    return !*id || WorldClock_Find(id);
   }
   for (const auto& option : MapOptions) {
     if (strcmp(key, option.field.key) != 0) continue;
@@ -242,6 +249,13 @@ void Settings_Describe(JsonObject out) {
     setting["default"] = "";
     setting["maxLength"] = def.max;
   }
+  for (const auto& def : ClockZones) describe(out, def.field)["default"] = "";
+  // All three selectors share the same catalog; send it once.
+  JsonObject cities = out[ClockZones[0].field.key]["cities"].to<JsonObject>();
+  for (size_t i = 0; i < WorldClock_ZoneCount; ++i) {
+    const auto& zone = WorldClock_Zones[i];
+    cities[zone.id] = zone.city;
+  }
   for (const auto& option : MapOptions) {
     JsonObject setting = describe(out, option.field);
     const bool enabled = (MapDefault & option.flag) != 0;
@@ -290,6 +304,10 @@ void Settings_ToJson(JsonObject out) {
   }
   for (uint8_t i = 0; i < TextCount; ++i) {
     out[Texts[i].field.key] = ReadText(static_cast<Text>(i));
+  }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    const auto* zone = Settings_ClockZone(i);
+    out[ClockZones[i].field.key] = zone ? zone->id : "";
   }
   for (const auto& option : MapOptions) {
     const bool enabled = (Settings_PlaneMapFlags() & option.flag) != 0;
@@ -346,6 +364,9 @@ bool Settings_FromJson(JsonObjectConst in) {
   }
   for (uint8_t i = 0; i < TextCount; ++i) {
     changed |= WriteText(static_cast<Text>(i), in[Texts[i].field.key].as<const char*>());
+  }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    changed |= WriteClockZone(i, in[ClockZones[i].field.key].as<const char*>());
   }
   uint8_t flags = Settings_PlaneMapFlags();
   for (const auto& option : MapOptions) {

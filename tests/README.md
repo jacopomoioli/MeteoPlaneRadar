@@ -15,6 +15,7 @@ c++ -std=c++17 -Itests/host -IMeteoPlaneRadar tests/navigation.cpp \
 build/host/navigation
 c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src \
   tests/settings.cpp MeteoPlaneRadar/Settings*.cpp MeteoPlaneRadar/ScreenSchedule.cpp \
+  MeteoPlaneRadar/WorldClock.cpp \
   -o build/host/settings
 build/host/settings
 ```

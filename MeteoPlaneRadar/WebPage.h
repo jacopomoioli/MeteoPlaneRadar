@@ -497,6 +497,16 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
         <option value="2" data-copy="clD">Forecast for the next 6 hours</option>
       </select></div>
   </div>
+  <div class="card">
+    <h2>Alternate time zones</h2>
+    <p class="hint">Choose up to three cities to show beneath the main clock.</p>
+    <div class="row"><label for="clockZone1">Time zone 1</label>
+      <select id="clockZone1" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone2">Time zone 2</label>
+      <select id="clockZone2" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone3">Time zone 3</label>
+      <select id="clockZone3" disabled><option value="">Off</option></select></div>
+  </div>
 </section>
 
 <!-- ================= AIRCRAFT ================= -->
@@ -1489,6 +1499,9 @@ const AUTO = [
  ["darkTo","change","darkTo",e=>tMin(e.value)],
  ["darkAlerts","change","darkAlerts",e=>e.checked],
  ["clockLayout","change","clockLayout",e=>+e.value],
+ ["clockZone1","change","clockZone1",e=>e.value],
+ ["clockZone2","change","clockZone2",e=>e.value],
+ ["clockZone3","change","clockZone3",e=>e.value],
  ["nightOffset","change","nightOffset",e=>+e.value],
  ["secStyle","change","secStyle",e=>+e.value],
  ["clockColor","change","clockColor",e=>hexToRgb565(e.value)],
@@ -1654,6 +1667,16 @@ function validField(field,key,value){
 }
 
 function applySchema(){
+ const cities=SCHEMA.clockZone1?.cities;
+ if(record(cities)){
+  const options=Object.entries(cities).sort(([,a],[,b])=>a.localeCompare(b));
+  for(const key of ["clockZone1","clockZone2","clockZone3"]){
+   const field=$(key);
+   field.replaceChildren(new Option("Off",""),...options.map(([id,city])=>new Option(city,id)));
+   field.value=CFG[key]??"";
+   field.disabled=false;
+  }
+ }
  const groups=new Map();
  const bindings=[
   ...AUTO.map(([id,,key])=>[key,id]),

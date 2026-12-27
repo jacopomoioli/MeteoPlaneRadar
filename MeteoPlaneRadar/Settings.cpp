@@ -3,6 +3,7 @@
 #include "SettingsDefinitions.h"
 #include "ScreenRegistry.h"
 #include "ScreenSchedule.h"
+#include "WorldClock.h"
 #include <Preferences.h>
 #include <ctype.h>
 #include <string.h>
@@ -40,6 +41,7 @@ char watchedCallsign[Definition(Text::Watch).max + 1] = "";
 char tar1090Url[Definition(Text::Tar1090).max + 1] = "";
 char quotaUrl[Definition(Text::QuotaUrl).max + 1] = "";
 char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl};
+const WorldClockZone* clockZones[CLOCK_ZONE_SLOTS] = {};
 uint16_t altitudeBands[] = {BandItems[0].initial, BandItems[1].initial, BandItems[2].initial};
 uint16_t altitudeColors[] = {ColorItems[0].initial, ColorItems[1].initial, ColorItems[2].initial, ColorItems[3].initial};
 uint8_t mapFlags = MapDefault;
@@ -207,6 +209,18 @@ bool WriteText(Text id, const char* value) {
   return true;
 }
 
+bool WriteClockZone(uint8_t slot, const char* value) {
+  if (!value) return false;
+  const auto* zone = WorldClock_Find(value);
+  if ((*value && !zone) || zone == clockZones[slot]) return false;
+  if (!prefs.begin(Namespace, false)) return false;
+  const char* key = ClockZones[slot].storage;
+  const bool saved = zone ? prefs.putString(key, zone->id) != 0 : prefs.remove(key);
+  prefs.end();
+  if (saved) clockZones[slot] = zone;
+  return saved;
+}
+
 bool ValidBands(uint16_t first, uint16_t middle, uint16_t last) {
   return first >= AltBands.min && first < middle && middle < last && last <= AltBands.max;
 }
@@ -246,6 +260,11 @@ void Settings_Begin() {
   for (uint8_t i = 0; i < TextCount; ++i) {
     const auto& def = Texts[i];
     if (prefs.isKey(def.storage)) prefs.getString(def.storage, textBuffers[i], def.max + 1);
+  }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    char id[64] = "";
+    if (prefs.isKey(ClockZones[i].storage)) prefs.getString(ClockZones[i].storage, id, sizeof(id));
+    clockZones[i] = WorldClock_Find(id);
   }
 
   if (prefs.isKey(ScreenMaskStorage)) {
@@ -422,6 +441,7 @@ bool Settings_DarkAlerts() { return ReadNumber(Number::DarkAlerts); }
 void Settings_SetDarkAlerts(bool on) { WriteNumber(Number::DarkAlerts, on); }
 uint8_t Settings_ClockLayout() { return ReadNumber(Number::ClockLayout); }
 void Settings_SetClockLayout(uint8_t layout) { WriteNumber(Number::ClockLayout, layout); }
+const WorldClockZone* Settings_ClockZone(uint8_t slot) { return clockZones[slot]; }
 uint8_t Settings_SecondsStyle() { return ReadNumber(Number::SecondsStyle); }
 void Settings_SetSecondsStyle(uint8_t style) {
   // The physical control historically interprets an invalid style as "off".
@@ -651,6 +671,7 @@ void Settings_ClearAll() {
   ScreenSchedule_Reset();
   for (uint8_t i = 0; i < NumberCount; ++i) numbers[i] = Numbers[i].initial;
   for (char* text : textBuffers) text[0] = '\0';
+  for (auto& zone : clockZones) zone = nullptr;
   for (size_t i = 0; i < BandCount; ++i) altitudeBands[i] = BandItems[i].initial;
   for (size_t i = 0; i < ColorCount; ++i) altitudeColors[i] = ColorItems[i].initial;
   latitude = Latitude.initial;

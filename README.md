@@ -94,7 +94,7 @@ Enable the providers you want to show. The outer ring shows weekly quota remaini
 
 ### Clock
 
-The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather.
+The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather. Up to three alternate time zones can be added under the clock.
 
 <p align="center">
   <img src="media/clock.png" width="220" alt="Clock Screen">

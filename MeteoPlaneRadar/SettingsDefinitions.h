@@ -120,6 +120,16 @@ inline constexpr TextDef Texts[] = {
 inline constexpr const TextDef& Definition(Text id) { return Texts[static_cast<uint8_t>(id)]; }
 inline constexpr uint8_t TextCount = static_cast<uint8_t>(Text::Count);
 
+struct ClockZoneDef {
+  Field field;
+  const char* storage;
+};
+inline constexpr ClockZoneDef ClockZones[CLOCK_ZONE_SLOTS] = {
+  {{"clockZone1", "Time zone 1"}, "clkTz1"},
+  {{"clockZone2", "Time zone 2"}, "clkTz2"},
+  {{"clockZone3", "Time zone 3"}, "clkTz3"},
+};
+
 struct ArrayDef {
   Field field;
   uint16_t min, max;
@@ -177,6 +187,7 @@ bool WriteNumber(Number id, int32_t value);
 const char* ReadText(Text id);
 bool WriteText(Text id, const char* value);
 bool ValidText(Text id, const char* value);
+bool WriteClockZone(uint8_t slot, const char* value);
 bool ValidBands(uint16_t first, uint16_t middle, uint16_t last);
 void WriteMapFlags(uint8_t flags);
 uint32_t EnabledScreens();

@@ -83,6 +83,10 @@ void     Settings_SetDarkAlerts(bool on);
 uint8_t  Settings_ClockLayout();
 void     Settings_SetClockLayout(uint8_t l);
 
+constexpr uint8_t CLOCK_ZONE_SLOTS = 3;
+struct WorldClockZone;
+const WorldClockZone* Settings_ClockZone(uint8_t slot);
+
 // --- Units ------------------------------------------------------------------
 bool    Settings_MetricUnits();
 void    Settings_SetMetricUnits(bool metric);
