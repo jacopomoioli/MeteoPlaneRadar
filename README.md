@@ -30,6 +30,7 @@ Use **System → Export settings** to back up your configuration. Exports omit W
 - **Tap the top of the display** to open the circular selector, even when the dots are hidden. Tap a wedge to switch screens or the center clock to close.
 - **Hold near the left or right edge** to go to the previous or next screen.
 - **Hold the center on an empty area** to open brightness and day/night controls.
+- **Switch the display off** with **Screen off** in those controls, or by pressing **BOOT** briefly. Touch the display or press **BOOT** again to switch it back on. Alerts do not light it, and downloads continue in the background. Do not hold **BOOT** while powering on: after about 3 seconds that erases all settings.
 
 <p align="center">
   <img src="media/navigation_wheel.png" width="260" alt="Circular screen selector with the Aircraft screen highlighted and the clock in the center">
@@ -118,7 +119,7 @@ The clock shows local time, date and current weather, with a configurable second
 
 Configure Wi-Fi, display brightness, data sources and screen order from the browser. Under **Screens**, a per-screen duration of `0` uses the default interval; a default interval of `0` disables automatic rotation. **Settings** stays last and is skipped during automatic rotation.
 
-Open **Preview → Start preview** to mirror and control the display with the same tap, hold and swipe gestures. Choose a refresh interval and a resolution of 120 × 120, 240 × 240 or 480 × 480. **Save PNG** captures a fresh frame at that resolution. The separate **Remote control** buttons can switch screens and change radar range with the preview stopped.
+Open **Preview → Start preview** to mirror and control the display with the same tap, hold and swipe gestures. Choose a refresh interval and a resolution of 120 × 120, 240 × 240 or 480 × 480. **Save PNG** captures a fresh frame at that resolution. The separate **Remote control** buttons can switch screens, change radar range and switch the display off or on with the preview stopped.
 
 <p align="center">
   <a href="media/preview.png"><img src="media/preview.png" width="760" alt="Web interface showing the live aircraft radar, preview settings and remote controls"></a>

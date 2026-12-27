@@ -243,10 +243,7 @@ static void dispatchTouch() {
   const int x = gesture.x, y = gesture.y;
   const bool tap = kind == GestureKind::Tap;
   const bool overlay = ScreenLauncher_Open();
-  if (kind == GestureKind::Vertical && s_screen != SCREEN_PLANES_I &&
-      s_screen != SCREEN_CHATGPT_I && !overlay) return;
-
-  // 0.9.2: the display is switched off for the night. The touch only lights it
+  // 0.9.2: the display is switched off, for the night or by hand. The touch only lights it
   // - it must not also switch a screen or select an aircraft in the dark - and
   // every touch after that keeps it lit for a while.
   if (NightMode_ScreenOff()) {
@@ -254,6 +251,8 @@ static void dispatchTouch() {
     NightMode_Wake(DARK_WAKE_MS);
     return;
   }
+  if (kind == GestureKind::Vertical && s_screen != SCREEN_PLANES_I &&
+      s_screen != SCREEN_CHATGPT_I && !overlay) return;
   if (NightMode_InDarkWindow()) NightMode_Wake(DARK_WAKE_MS);
 
   dotsShow(true);
@@ -421,6 +420,7 @@ static void planeAlertTick() {
   }
   // 0.9.2: display switched off for the night and alerts not allowed to light
   // it - an aircraft nobody can see is not worth taking the screen for.
+  if (NightMode_ManualOff()) return;
   if (NightMode_InDarkWindow() && !Settings_DarkAlerts()) return;
   // Never interrupt the settings screen, the aircraft screen itself, an open
   // detail, or someone who has just been swiping around.

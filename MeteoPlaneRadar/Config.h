@@ -22,7 +22,8 @@
 // ---------------------------------------------------------------------------
 #define I2C_SDA   15
 #define I2C_SCL   7
-#define BOOT_PIN  0        // hold at power-up (~3 s) = factory reset
+#define BOOT_PIN  0        // hold at power-up (~3 s) = factory reset;
+                           // press while running = display off / on
 
 // ---------------------------------------------------------------------------
 //  Which board?

@@ -35,14 +35,20 @@ void NightMode_Apply();
 // Dark means the backlight at 0 - the firmware keeps running, downloads and
 // draws as before, so the right picture is there the moment it lights up.
 //
-// True while the display is switched off right now (dark window, not woken).
+// True while the display is switched off right now (by hand, or dark window and
+// not woken).
 // A touch in that state only wakes it and must not do anything else.
 bool NightMode_ScreenOff();
 // Inside the dark window, woken or not.
 bool NightMode_InDarkWindow();
-// Light the display for ms (a touch: DARK_WAKE_MS). Outside the dark window it
-// does nothing.
+// Light the display: for ms in the dark window (a touch: DARK_WAKE_MS), for good
+// outside it. Also ends a manual switch-off.
 void NightMode_Wake(uint32_t ms);
 // An alert has the screen. With Settings_DarkAlerts() it lights the display for
 // as long as the alert lasts; without, the display stays dark.
 void NightMode_SetAlert(bool on);
+
+// Switch the display off by hand until the next touch or BOOT press. Alerts do
+// not light it. Not stored: the display is on again after a restart.
+void NightMode_SwitchOff();
+bool NightMode_ManualOff();

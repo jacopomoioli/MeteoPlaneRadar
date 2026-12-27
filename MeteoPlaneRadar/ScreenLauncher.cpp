@@ -139,6 +139,7 @@ struct QuickButton {
 static constexpr QuickButton DAY_NIGHT_BUTTON{CENTER_X - 115, CENTER_Y + 18, 230, 46};
 static constexpr QuickButton SCREENS_BUTTON{CENTER_X - 116, CENTER_Y + 76, 110, 46};
 static constexpr QuickButton CLOSE_BUTTON{CENTER_X + 6, CENTER_Y + 76, 110, 46};
+static constexpr QuickButton OFF_BUTTON{CENTER_X - 75, CENTER_Y + 134, 150, 46};
 
 static void drawButton(const QuickButton& button, const char* text, bool enabled = true) {
   gfx->fillRoundRect(button.x, button.y, button.width, button.height, 9, C_DKGRAY);
@@ -159,6 +160,7 @@ static void drawQuick() {
              (Settings_IsNight() ? "Switch to day" : "Switch to night"), !automatic);
   drawButton(SCREENS_BUTTON, "Screens");
   drawButton(CLOSE_BUTTON, "Close");
+  drawButton(OFF_BUTTON, "Screen off");
 }
 
 void ScreenLauncher_Draw(const int* visible, int count, int active) {
@@ -199,6 +201,9 @@ int ScreenLauncher_Tap(int x, int y) {
       ScreenLauncher_Show(LauncherPanel::Screens);
     } else if (hit(CLOSE_BUTTON, x, y)) {
       ScreenLauncher_Show(LauncherPanel::None);
+    } else if (hit(OFF_BUTTON, x, y)) {
+      ScreenLauncher_Show(LauncherPanel::None);
+      NightMode_SwitchOff();
     }
   }
   return -1;

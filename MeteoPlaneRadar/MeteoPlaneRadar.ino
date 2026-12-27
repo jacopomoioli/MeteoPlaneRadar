@@ -129,6 +129,35 @@ static void checkBootReset() {
   }
 }
 
+// BOOT while running switches the display off and on. An interrupt catches short
+// presses during a long redraw. The contact also bounces on release, so another
+// press counts only after the button has been up and quiet for a moment, however
+// long it was held.
+static constexpr int32_t BOOT_SETTLE_MS = 50;
+static volatile bool s_bootArmed = true;
+static volatile bool s_bootPressed = false;
+static volatile uint32_t s_bootEdge = 0;
+
+static void IRAM_ATTR onBootEdge() {
+  s_bootEdge = millis();
+  if (s_bootArmed && gpio_get_level((gpio_num_t)BOOT_PIN) == 0) {
+    s_bootArmed = false;
+    s_bootPressed = true;
+  }
+}
+
+static void bootButtonTick() {
+  if (!s_bootArmed && digitalRead(BOOT_PIN) == HIGH) {
+    // Signed: an edge arriving after "now" was read must not look like an old one.
+    const uint32_t now = millis();
+    if ((int32_t)(now - s_bootEdge) > BOOT_SETTLE_MS) s_bootArmed = true;
+  }
+  if (!s_bootPressed) return;
+  s_bootPressed = false;
+  if (NightMode_ScreenOff()) NightMode_Wake(DARK_WAKE_MS);
+  else NightMode_SwitchOff();
+}
+
 static const char* resetReasonText() {
   if (const char* reason = Reboot_LastRequestedReason()) return reason;
   switch (esp_reset_reason()) {
@@ -202,6 +231,7 @@ void setup() {
   }
 
   checkBootReset();
+  attachInterrupt(digitalPinToInterrupt(BOOT_PIN), onBootEdge, CHANGE);
 
   // 0.9.2: armed before the network is brought up, not at the end of setup().
   // Connecting, the location lookup and the first downloads all feed it, and
@@ -275,6 +305,7 @@ void loop() {
   }
 
   LCD_Tick();
+  bootButtonTick();
 
   // Touch and feed completions are processed by the drawing task.
   Gestures_Pump();

@@ -337,6 +337,18 @@ static void handleBuzzer() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
+// Switch the display off or on, as Screen off and a touch do on the device.
+static void handleDisplay() {
+  JsonDocument doc;
+  if (!readBody(doc) || !doc["on"].is<bool>()) {
+    s_srv.send(400, "application/json", "{\"error\":\"json\"}");
+    return;
+  }
+  if (doc["on"].as<bool>()) NightMode_Wake(DARK_WAKE_MS);
+  else NightMode_SwitchOff();
+  s_srv.send(200, "application/json", "{\"ok\":true}");
+}
+
 static void handleStatus() {
   JsonDocument doc;
   doc["version"] = FW_VERSION;
@@ -395,6 +407,7 @@ static void handleStatus() {
   // the active screen and print the range instead of guessing.
   const uint8_t scr = (uint8_t)MPR_CurrentScreen();
   doc["screen"] = scr;
+  doc["displayOn"] = !NightMode_ScreenOff();
   char rb[24] = "";
   const auto* screen = ScreenById(scr);
   if (screen && screen->rangeText) screen->rangeText(rb, sizeof(rb));
@@ -629,6 +642,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/status", HTTP_GET, handleStatus);
   s_srv.on("/api/screen", HTTP_POST, handleScreen);
   s_srv.on("/api/range", HTTP_POST, handleRange);
+  s_srv.on("/api/display", HTTP_POST, handleDisplay);
   s_srv.on("/api/touch", HTTP_POST, handleTouch);
   s_srv.on("/api/buzzer", HTTP_POST, handleBuzzer);
   s_srv.on("/api/scan", HTTP_GET, handleScan);

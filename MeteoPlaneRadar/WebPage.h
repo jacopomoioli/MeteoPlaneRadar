@@ -379,6 +379,7 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <b id="rangeNow">&ndash;</b>
       <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
     </div>
+    <div class="row"><button class="sec" id="displayBtn" onclick="toggleDisplay()">Switch display off</button></div>
   </div>
 </section>
 
@@ -1430,6 +1431,18 @@ async function post(u,b){try{const r=await api(u,b);
  await status();}catch(e){msg(COPY.failed,"err")}}
 function goScreen(i){post("/api/screen",{index:i});}
 function stepScreen(d){post("/api/screen",{step:d});}
+let displayOn=true;
+function showDisplay(on){displayOn=on;$("displayBtn").textContent=on?"Switch display off":"Switch display on";}
+// Uses the command's own answer, so a dropped status request cannot leave the
+// button offering what has just been done.
+async function toggleDisplay(){
+ const on=!displayOn,button=$("displayBtn");
+ button.disabled=true;
+ try{const r=await api("/api/display",{on});
+  if(r.ok)showDisplay(on);else msg(await errorText(r),"err");
+ }catch(e){msg(COPY.failed,"err");}
+ button.disabled=false;
+}
 function stepRange(d){post("/api/range",{step:d});}
 // The buzzer test is a one-shot action, not a setting: it just asks loop() to
 // sound the buzzer for a second. The POST only queues the request, so there is
@@ -1953,6 +1966,7 @@ async function status(){
   if(!response.ok)return;
   const s=await response.json();
   drawScrBtns(s.screen,s.enabled);
+  if(!$("displayBtn").disabled)showDisplay(s.displayOn!==false);
   rsBar(s);
   if(!CFG.apMode&&$("wifiNow")) $("wifiNow").textContent=COPY.wifiNow+" "+s.ssid+".";
   const hasR=(s.range&&s.range.length>0);
