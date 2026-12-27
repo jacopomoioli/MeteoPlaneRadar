@@ -12,8 +12,8 @@ const ScreenDescriptor& ScreenDefaultAt(uint8_t order) {
   static const auto screens = [] {
     std::array<ScreenDescriptor, SCREEN_N> result{};
     const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
-      SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_SETTINGS_I};
-    const char* keys[] = {"clock", "planes", "iss", "meteo", "forecast", "chatgpt", "settings"};
+      SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_PRINTER_I, SCREEN_SETTINGS_I};
+    const char* keys[] = {"clock", "planes", "iss", "meteo", "forecast", "chatgpt", "printer", "settings"};
     for (size_t i = 0; i < result.size(); ++i) {
       result[i].id = ids[i];
       result[i].key = keys[i];
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   check(R"({"tar1090Url":"invalid"})", false);
   check(R"({"altBands":[2000,1000,3000]})", false);
   check(R"({"screens":{"unknown":true}})", false);
-  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false}})", false);
+  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false,"printer":false}})", false);
   Settings_SetScreenEnabled(SCREEN_PLANES_I, false);
   assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
   check(R"({"screenOrder":["iss","planes","clock","meteo","forecast","chatgpt"],"screenSeconds":{"iss":45}})", true, true);
@@ -110,6 +110,9 @@ int main(int argc, char** argv) {
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 10) == 45);
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 0) == 0);
   assert(ScreenSchedule_Seconds(SCREEN_PLANES_I, 10) == 10);
+  // An order from firmware without the printer screen puts it last.
+  assert(ScreenAt(SCREEN_N - 2).id == SCREEN_PRINTER_I);
+  check(R"({"screenOrder":[]})", false);
   check(R"({"screenOrder":["iss","planes","iss","meteo","forecast","chatgpt"]})", false);
   check(R"({"screenSeconds":{"iss":3601}})", false);
   check(R"({"screenSeconds":{"settings":10}})", false);
@@ -187,6 +190,34 @@ int main(int argc, char** argv) {
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
   assert(!Settings_HasOpenCodeUsageKey());
+
+  // Printer address and write-only access code.
+  check(R"({"printerHost":"http://192.168.1.30"})", false);
+  check(R"({"printerHost":"192.168.1.30:8883"})", false);
+  check(R"({"printerHost":"Printer-1.local"})", true, true);
+  assert(strcmp(Settings_PrinterHost(), "Printer-1.local") == 0);
+  assert(!Settings_HasPrinterCode() && !Settings_SetPrinterCode("") && !Settings_SetPrinterCode(nullptr));
+  assert(!Settings_SetPrinterCode("12 45678") && Settings_SetPrinterCode("testcode"));
+  Settings_SetScreenEnabled(SCREEN_PRINTER_I, true);
+  Settings_SetScreen(SCREEN_PRINTER_I);
+  Settings_Flush();
+  Settings_Begin();
+  assert(Settings_Screen() == SCREEN_PRINTER_I);
+  assert(strcmp(Settings_PrinterCode(), "testcode") == 0);
+  {
+    JsonDocument exposed;
+    Settings_Export(exposed.to<JsonObject>());
+    String json;
+    serializeJson(exposed, json);
+    assert(exposed["hasPrinterCode"] == true && json.find("testcode") == String::npos);
+  }
+  check(R"({"printerCode":"testcode"})", false);
+  Settings_ClearPrinterCode();
+  Settings_Begin();
+  assert(!Settings_HasPrinterCode());
+  assert(Settings_SetPrinterCode("testcode"));
+  Settings_ClearAll();
+  assert(!Settings_HasPrinterCode() && !*Settings_PrinterHost());
 
   // An order stored by firmware without Claude keeps its two positions.
   {

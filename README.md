@@ -5,6 +5,7 @@ A little round touchscreen for keeping track of various useful things:
 - tracking the International Space Station
 - checking the weather
 - monitor AI usage (ChatGPT, Claude, OpenCode Go)
+- following a Bambu Lab 3D print
 - simple clock
 
 <p align="center">
@@ -93,6 +94,18 @@ Enable the providers you want to show. The outer ring shows weekly quota remaini
   <img src="media/opencode.png" width="180" alt="OpenCode Go quota and reset countdowns">
 </p>
 
+### Bambu Lab Printer
+
+Enable **Printer** under **Screens**, then enter the printer's IP address and access code in the **Printer** tab. The access code is on the printer's screen: **Settings → LAN Only Mode** on A1 and A1 mini, the network settings on other models. LAN Only Mode does not need to stay on.
+
+The ring shows print progress: green while printing, amber when paused, red when stopped. Inside it are the time left, the estimated end time, the current layer, nozzle and bed temperatures, the loaded filament with its colour, the AMS slots, the part cooling fan and the speed mode. Printers with a chamber sensor also show its temperature.
+
+The board connects directly to the printer over your local network (MQTT over TLS, port 8883) and only reads its status. It uses one printer at a time. The access code is stored on the device and left out of exports. The printer's certificate is not verified, so use this on a network you trust. Developed for the A1; the report format is shared by the other Bambu Lab models, but those have not been tested.
+
+<p align="center">
+  <img src="media/printer.png" width="220" alt="Printer screen showing progress, time left, layer, temperatures and filament">
+</p>
+
 ### Clock
 
 The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather.
@@ -116,10 +129,10 @@ Open **Preview → Start preview** to mirror and control the display with the sa
 This fork builds on Petr / chiptron.cz’s original clock, aircraft radar and weather display. It adds more ways to track what’s overhead and makes the display easier to control from a browser.
 
 - **Aircraft radar:** Added local tar1090 feeds alongside adsb.fi, plus position trails, adjustable map detail, airline badges, lake outlines and airport labels with runway indicators. Flight details can show the full aircraft model, airline name and photo.
-- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT, Claude and OpenCode Go quotas.
+- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT, Claude and OpenCode Go quotas, and a Bambu Lab printer monitor.
 - **Weather radar:** Made RainViewer the source for animated precipitation maps. CHMI still powers the optional rain-based screen rotation.
 - **Controls and tools:** Added the circular screen selector, an interactive browser preview with PNG capture, and a [Docker build and flashing workflow](BUILD_AND_FLASH.md).
-- **Removed features:** The interface is English-only. The electricity price and generation screens, exchange rates, cryptocurrency, 3D-print monitoring and the Home Assistant data endpoint were removed.
+- **Removed features:** The interface is English-only. The electricity price and generation screens, exchange rates, cryptocurrency, the original 3D-print monitoring and the Home Assistant data endpoint were removed.
 
 ## Credits and licence
 

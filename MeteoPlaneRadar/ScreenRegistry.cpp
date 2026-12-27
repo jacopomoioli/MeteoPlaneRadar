@@ -5,6 +5,7 @@
 #include "ScreenForecast.h"
 #include "ScreenISS.h"
 #include "ScreenPlanes.h"
+#include "ScreenPrinter.h"
 #include "ScreenSettings.h"
 #include "ScreenWeather.h"
 
@@ -21,6 +22,8 @@ static constexpr ScreenDescriptor s_screens[] = {
    ScreenForecast_Draw, ScreenForecast_HandleTap, nullptr, nullptr},
   {SCREEN_CHATGPT_I, "chatgpt", "AI Usage", nullptr, ScreenChatGPT_Tick,
    ScreenChatGPT_Draw, nullptr, nullptr, nullptr},
+  {SCREEN_PRINTER_I, "printer", "Printer", nullptr, ScreenPrinter_Tick,
+   ScreenPrinter_Draw, nullptr, nullptr, nullptr},
   {SCREEN_SETTINGS_I, "settings", "Settings", ScreenSettings_Enter, ScreenSettings_Tick,
    ScreenSettings_Draw, ScreenSettings_HandleTap, nullptr, nullptr},
 };

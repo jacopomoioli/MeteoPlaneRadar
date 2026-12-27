@@ -84,6 +84,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define USAGE_PROVIDER_OPENCODE_GO 1
 #define USAGE_PROVIDER_CLAUDE 2
 #define USAGE_PROVIDER_COUNT 3
+#define PRINTER_HOST_MAX 63
+#define PRINTER_CODE_MAX 32
 #define TAR1090_POSITION_MAX_AGE_S 30.0f
 #define PLANE_TRAIL_MAX_MIN 15
 
@@ -332,7 +334,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define SCREEN_SETTINGS_I 4
 #define SCREEN_ISS_I      5
 #define SCREEN_CHATGPT_I  6
-#define SCREEN_N          7
+#define SCREEN_PRINTER_I  7
+#define SCREEN_N          8
 
 // Automatic screen cycling: 0 = off, otherwise SECONDS between switches (it was
 // minutes up to 0.6.0 - see Settings.h).

@@ -17,6 +17,7 @@ constexpr const char* SsidKeys[WIFI_SLOTS] = {"ssid", "ssid1", "ssid2"};
 constexpr const char* PassKeys[WIFI_SLOTS] = {"wpass", "wpass1", "wpass2"};
 constexpr char PasswordStorage[] = "pw";
 constexpr char OpenCodeKeyStorage[] = "ocKey";
+constexpr char PrinterCodeStorage[] = "prnCode";
 constexpr char UsageOrderStorage[] = "usageOrder";
 constexpr uint8_t DefaultUsageOrder[USAGE_PROVIDER_COUNT] = {
   USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
@@ -25,6 +26,7 @@ char ssids[WIFI_SLOTS][33] = {};
 char wifiPasswords[WIFI_SLOTS][65] = {};
 char adminPassword[33] = "";
 char openCodeUsageKey[OPENCODE_API_KEY_MAX + 1] = "";
+char printerCode[PRINTER_CODE_MAX + 1] = "";
 uint8_t usageOrder[USAGE_PROVIDER_COUNT] = {
   USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
 };
@@ -42,7 +44,8 @@ char watchedCallsign[Definition(Text::Watch).max + 1] = "";
 char tar1090Url[Definition(Text::Tar1090).max + 1] = "";
 char quotaUrl[Definition(Text::QuotaUrl).max + 1] = "";
 char claudeUrl[Definition(Text::ClaudeUrl).max + 1] = "";
-char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl, claudeUrl};
+char printerHost[Definition(Text::PrinterHost).max + 1] = "";
+char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl, claudeUrl, printerHost};
 uint16_t altitudeBands[] = {BandItems[0].initial, BandItems[1].initial, BandItems[2].initial};
 uint16_t altitudeColors[] = {ColorItems[0].initial, ColorItems[1].initial, ColorItems[2].initial, ColorItems[3].initial};
 uint8_t mapFlags = MapDefault;
@@ -178,7 +181,13 @@ const char* ReadText(Text id) { return textBuffers[static_cast<uint8_t>(id)]; }
 bool ValidText(Text id, const char* value) {
   const auto& def = Definition(id);
   if (!value || strnlen(value, def.max + 1) > def.max) return false;
-  if (!def.url || !*value) return true;
+  if (def.kind == TextKind::Callsign || !*value) return true;
+  if (def.kind == TextKind::Host) {
+    for (const char* p = value; *p; ++p) {
+      if (!isalnum(static_cast<unsigned char>(*p)) && *p != '.' && *p != '-') return false;
+    }
+    return true;
+  }
 
   const char* host = nullptr;
   if (strncmp(value, "http://", 7) == 0) host = value + 7;
@@ -194,9 +203,9 @@ bool ValidText(Text id, const char* value) {
 
 bool WriteText(Text id, const char* value) {
   const auto& def = Definition(id);
-  if (!value || (def.url && !ValidText(id, value))) return false;
+  if (!value || (def.kind != TextKind::Callsign && !ValidText(id, value))) return false;
   char* dst = textBuffers[static_cast<uint8_t>(id)];
-  if (!def.url) {
+  if (def.kind == TextKind::Callsign) {
     char uppercase[Definition(Text::Watch).max + 1];
     copyString(uppercase, sizeof(uppercase), value);
     for (char* p = uppercase; *p; ++p) *p = toupper(static_cast<unsigned char>(*p));
@@ -291,6 +300,12 @@ void Settings_Begin() {
       prefs.getString(OpenCodeKeyStorage, openCodeUsageKey, sizeof(openCodeUsageKey)) &&
       !Settings_ValidOpenCodeUsageKey(openCodeUsageKey)) {
     memset(openCodeUsageKey, 0, sizeof(openCodeUsageKey));
+  }
+  memset(printerCode, 0, sizeof(printerCode));
+  if (prefs.isKey(PrinterCodeStorage) &&
+      prefs.getString(PrinterCodeStorage, printerCode, sizeof(printerCode)) &&
+      !Settings_ValidPrinterCode(printerCode)) {
+    memset(printerCode, 0, sizeof(printerCode));
   }
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   if (prefs.isKey(UsageOrderStorage)) {
@@ -495,16 +510,17 @@ bool Settings_SetUsageOrder(const uint8_t* order, uint8_t count) {
   return true;
 }
 bool Settings_HasOpenCodeUsageKey() { return openCodeUsageKey[0] != '\0'; }
-bool Settings_ValidOpenCodeUsageKey(const char* key) {
+static bool validSecret(const char* key, size_t max) {
   if (!key) return false;
-  const size_t length = strnlen(key, OPENCODE_API_KEY_MAX + 1);
-  if (length == 0 || length > OPENCODE_API_KEY_MAX) return false;
+  const size_t length = strnlen(key, max + 1);
+  if (length == 0 || length > max) return false;
   for (size_t i = 0; i < length; ++i) {
     const unsigned char c = static_cast<unsigned char>(key[i]);
     if (c <= 32 || c >= 127) return false;
   }
   return true;
 }
+bool Settings_ValidOpenCodeUsageKey(const char* key) { return validSecret(key, OPENCODE_API_KEY_MAX); }
 bool Settings_SetOpenCodeUsageKey(const char* key) {
   if (!Settings_ValidOpenCodeUsageKey(key)) return false;
   copyString(openCodeUsageKey, sizeof(openCodeUsageKey), key);
@@ -520,6 +536,24 @@ void Settings_ClearOpenCodeUsageKey() {
   prefs.end();
 }
 const char* Settings_OpenCodeUsageKey() { return openCodeUsageKey; }
+const char* Settings_PrinterHost() { return ReadText(Text::PrinterHost); }
+bool Settings_HasPrinterCode() { return printerCode[0] != '\0'; }
+bool Settings_ValidPrinterCode(const char* code) { return validSecret(code, PRINTER_CODE_MAX); }
+bool Settings_SetPrinterCode(const char* code) {
+  if (!Settings_ValidPrinterCode(code)) return false;
+  copyString(printerCode, sizeof(printerCode), code);
+  const size_t length = strlen(printerCode);
+  memset(printerCode + length, 0, sizeof(printerCode) - length);
+  putString(PrinterCodeStorage, printerCode);
+  return true;
+}
+void Settings_ClearPrinterCode() {
+  memset(printerCode, 0, sizeof(printerCode));
+  if (!prefs.begin(Namespace, false)) return;
+  prefs.remove(PrinterCodeStorage);
+  prefs.end();
+}
+const char* Settings_PrinterCode() { return printerCode; }
 uint8_t Settings_PlaneTrailMin() { return ReadNumber(Number::PlaneTrailMin); }
 uint8_t Settings_PlanePollSec() { return ReadNumber(Number::PlanePollSec); }
 bool Settings_PlaneAlert() { return ReadNumber(Number::PlaneAlert); }
@@ -671,6 +705,7 @@ void Settings_ClearAll() {
   activeScreen = ActiveScreenDefault;
   memset(adminPassword, 0, sizeof(adminPassword));
   memset(openCodeUsageKey, 0, sizeof(openCodeUsageKey));
+  memset(printerCode, 0, sizeof(printerCode));
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   memset(ssids, 0, sizeof(ssids));
   memset(wifiPasswords, 0, sizeof(wifiPasswords));

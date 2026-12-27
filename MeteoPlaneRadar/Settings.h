@@ -142,6 +142,14 @@ bool Settings_ValidOpenCodeUsageKey(const char* key);
 bool Settings_SetOpenCodeUsageKey(const char* key);
 void Settings_ClearOpenCodeUsageKey();
 const char* Settings_OpenCodeUsageKey();
+// Bambu Lab printer: LAN address and the access code from the printer's screen.
+// The code is write-only, like the OpenCode Go key.
+const char* Settings_PrinterHost();
+bool Settings_HasPrinterCode();
+bool Settings_ValidPrinterCode(const char* code);
+bool Settings_SetPrinterCode(const char* code);
+void Settings_ClearPrinterCode();
+const char* Settings_PrinterCode();
 uint8_t Settings_PlaneTrailMin();              // 0 disables trails
 uint8_t Settings_PlanePollSec();               // 0 uses the radar range
 

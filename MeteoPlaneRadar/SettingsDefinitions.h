@@ -106,18 +106,20 @@ inline constexpr CoordinateDef Latitude = {{"lat", "Latitude", nullptr, true}, "
 inline constexpr CoordinateDef Longitude = {{"lon", "Longitude", nullptr, true}, "lon", DEFAULT_LON, -180, 180};
 inline constexpr char HasLocation[] = "hasLoc";
 
-enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, ClaudeUrl, Count };
+enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, ClaudeUrl, PrinterHost, Count };
+enum class TextKind : uint8_t { Callsign, Url, Host };
 struct TextDef {
   Field field;
   const char* storage;
   size_t max;
-  bool url;
+  TextKind kind;
 };
 inline constexpr TextDef Texts[] = {
-  {{"watch", "Watched callsign or ICAO"}, "watch", 9, false},
-  {{"tar1090Url", "tar1090 feed URL"}, "tar1090Url", TAR1090_URL_MAX, true},
-  {{"chatGPTQuotaUrl", "AI Usage feed URL (ChatGPT bridge)"}, "quotaUrl", CHATGPT_QUOTA_URL_MAX, true},
-  {{"claudeQuotaUrl", "AI Usage feed URL (Claude bridge)"}, "claudeUrl", CLAUDE_QUOTA_URL_MAX, true},
+  {{"watch", "Watched callsign or ICAO"}, "watch", 9, TextKind::Callsign},
+  {{"tar1090Url", "tar1090 feed URL"}, "tar1090Url", TAR1090_URL_MAX, TextKind::Url},
+  {{"chatGPTQuotaUrl", "AI Usage feed URL (ChatGPT bridge)"}, "quotaUrl", CHATGPT_QUOTA_URL_MAX, TextKind::Url},
+  {{"claudeQuotaUrl", "AI Usage feed URL (Claude bridge)"}, "claudeUrl", CLAUDE_QUOTA_URL_MAX, TextKind::Url},
+  {{"printerHost", "Bambu Lab printer address"}, "prnHost", PRINTER_HOST_MAX, TextKind::Host},
 };
 inline constexpr const TextDef& Definition(Text id) { return Texts[static_cast<uint8_t>(id)]; }
 inline constexpr uint8_t TextCount = static_cast<uint8_t>(Text::Count);

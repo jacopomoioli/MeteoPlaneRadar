@@ -17,6 +17,7 @@
 #include "SettingsSchema.h"
 #include "ISSData.h"
 #include "Settings.h"
+#include "BambuPrinter.h"
 #include "Status.h"
 #include "Version.h"
 #include "Config.h"
@@ -409,6 +410,7 @@ static void handleStatus() {
   Status_Text(ST_STORM, b, sizeof(b));    doc["storm"] = b;
   Status_Text(ST_PLANEWATCH, b, sizeof(b)); doc["planeWatch"] = b;
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
+  BambuPrinter_StatusText(b, sizeof(b));  doc["printer"] = b;
   doc["issPosition"] = ISSData_PositionStatus();
   const ISSDock* docks = ISSData_Docks();
   const char* dockingStatus = ISSData_DockingStatus();
@@ -527,6 +529,23 @@ static void handleUsageKey() {
   sendJson(200, res);
 }
 
+// Write-only printer access code, with the same contract as the key above.
+static void handlePrinterCode() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  const char* code = doc["code"].as<const char*>();
+  if (doc["clear"] | false) {
+    Settings_ClearPrinterCode();
+  } else if (!Settings_SetPrinterCode(code)) {
+    s_srv.send(400, "application/json", "{\"error\":\"printerCode\"}");
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["hasPrinterCode"] = Settings_HasPrinterCode();
+  sendJson(200, res);
+}
+
 // 0.8.6: the admin password has an endpoint of its own. Before, the same field
 // unlocked update/import/reset AND went out with every Save as the new
 // password - a typo made while unlocking a reset was quietly saved as the new
@@ -621,6 +640,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
   s_srv.on("/api/usage-key", HTTP_POST, handleUsageKey);
+  s_srv.on("/api/printer-code", HTTP_POST, handlePrinterCode);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
   s_srv.on("/api/reset", HTTP_POST, handleReset);
   WebUpdate_Register(s_srv);

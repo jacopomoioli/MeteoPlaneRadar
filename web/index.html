@@ -420,6 +420,24 @@
   </div>
 </section>
 
+<!-- ================= PRINTER ================= -->
+<section id="tPrinter" class="tab hide">
+  <div class="card">
+    <h2>Bambu Lab printer</h2>
+    <div class="row"><label for="printerHost">Printer IP address</label>
+      <input type="text" id="printerHost" maxlength="63" spellcheck="false" autocomplete="off" placeholder="192.168.1.30"></div>
+    <div class="row"><label for="printerCode">Access code</label>
+      <input type="password" id="printerCode" maxlength="32" spellcheck="false" autocomplete="off" placeholder="8 characters"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="savePrinterCode">Save code</button>
+      <button type="button" class="sec" id="clearPrinterCode">Clear code</button>
+    </div>
+    <p class="hint" id="printerCodeState"></p>
+    <p class="hint">The access code is on the printer’s screen: Settings → LAN Only Mode on A1 and A1 mini, the network settings on other models. You don’t need to leave LAN Only Mode on. The board connects to the printer over your local network and only reads its status.</p>
+    <p class="hint">The code is stored on the device and excluded from exports and backups. Reserve the printer’s address in your router so that it doesn’t change.</p>
+  </div>
+</section>
+
 <!-- ================= SYSTEM ================= -->
 <section id="tSys" class="tab hide">
   <div class="card">

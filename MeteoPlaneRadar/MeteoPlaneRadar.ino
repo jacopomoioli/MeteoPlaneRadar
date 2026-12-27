@@ -85,6 +85,7 @@
 #include "Layout.h"
 #include "Status.h"
 #include "UI.h"
+#include "BambuPrinter.h"
 #include "FeedJobs.h"
 #include "WiFiPortal.h"
 #include "WebConfig.h"
@@ -353,6 +354,7 @@ void loop() {
     Forecast_Tick();    // forecast, sun times and air quality
     Outside_Tick();     // outside temperature and the clock safety net
     StormWatch_Tick();  // newest radar frame near us (only when something wants it)
+    BambuPrinter_Tick(); // hands printer settings to its own task
     PlaneWatch_Tick(MPR_CurrentScreen() == SCREEN_PLANES_I);
   }
   NightMode_SetAlert(ScreenManager_AlertActive());   // 0.9.2: may light a dark display

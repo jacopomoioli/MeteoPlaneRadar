@@ -121,6 +121,17 @@ void drawQuota(const Icon& icon) {
   icon.path(shortWindow);
 }
 
+void drawPrinter(const Icon& icon) {
+  // Gantry frame, toolhead with its nozzle, and a part on the bed.
+  static constexpr Point frame[] = {{-14, 14}, {-14, -15}, {14, -15}, {14, 14}};
+  icon.path(frame);
+  icon.line({-17, 14}, {17, 14});
+  icon.line({-14, -7}, {14, -7});
+  gfx->fillRoundRect(icon.cx - 5, icon.cy - 11, 11, 9, 2, icon.color);
+  icon.triangle({-3, -2}, {3, -2}, {0, 2});
+  gfx->fillRect(icon.cx - 7, icon.cy + 5, 15, 7, icon.color);
+}
+
 void drawGear(const Icon& icon) {
   static constexpr Point teeth[] = {
     {-3, -12}, {-3, -16}, {3, -16}, {3, -12}, {6, -11}, {9, -14},
@@ -145,6 +156,7 @@ void LauncherIcon_Draw(uint8_t screenId, int cx, int cy, uint16_t color) {
     case SCREEN_METEO_I:    drawRadar(icon);    break;
     case SCREEN_FORECAST_I: drawForecast(icon); break;
     case SCREEN_CHATGPT_I:  drawQuota(icon);    break;
+    case SCREEN_PRINTER_I:  drawPrinter(icon);  break;
     case SCREEN_SETTINGS_I: drawGear(icon);     break;
   }
 }

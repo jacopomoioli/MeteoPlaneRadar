@@ -36,6 +36,10 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   openCodeKeySaved:"API key saved",openCodeKeyCleared:"API key removed",
   openCodeKeyRequired:"Enter an API key first.",
   openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
+  printerCodeSet:"Access code configured",printerCodeNone:"No access code configured",
+  printerCodeSaved:"Access code saved",printerCodeCleared:"Access code removed",
+  printerCodeRequired:"Enter the access code first.",
+  printerCodeClearConfirm:"Remove the stored printer access code?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
   planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
@@ -122,7 +126,8 @@ const NAV_ICONS={
  tClock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2",
  tPlanes:"M12 3c1 0 1.5 1 1.5 2.5V9l7.5 5v2l-7.5-2v4l2.5 1.5V21l-4-1-4 1v-1.5l2.5-1.5v-4L3 16v-2l7.5-5V5.5C10.5 4 11 3 12 3z",
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
- tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1"
+ tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1",
+ tPrinter:"M5 20V3h14v17 M3 20h18 M5 8h14 M9 5h6v5l-3 3-3-3z M8 17h8"
 };
 function prependIcon(element,pathData,className){
  const ns="http://www.w3.org/2000/svg";
@@ -449,6 +454,7 @@ window.addEventListener("pagehide",stopPreview);
 // storm-only mode is on. The active tab stays visible until you leave it.
 const SCREEN_TABS=new Map([
  ["clock","tClock"],["planes","tPlanes"],["meteo","tMeteo"],["chatgpt","tChatGPT"],
+ ["printer","tPrinter"],
 ]);
 const screenInput=key=>$("screen-"+key);
 const screenDuration=key=>$("screen-duration-"+key);
@@ -606,6 +612,8 @@ async function errorText(response,body){
   chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   claudeQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
+  printerHost:"Enter the printer’s IP address or host name, without http://.",
+  printerCode:"Enter the access code as shown on the printer, without spaces.",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
  };
@@ -760,6 +768,7 @@ const AUTO = [
  ["planeTrailMin","change","planeTrailMin",e=>e.valueAsNumber],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["printerHost","change","printerHost",e=>e.value.trim()],
   ["usageChatGPT","change","usageChatGPT",e=>e.checked],
   ["usageOpenCode","change","usageOpenCode",e=>e.checked],
   ["claudeQuotaUrl","change","claudeQuotaUrl",e=>e.value.trim()],
@@ -977,7 +986,7 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- usageChatGPT:true,usageOpenCode:false,usageClaude:false,tar1090Url:"",chatGPTQuotaUrl:"",claudeQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,usageClaude:false,tar1090Url:"",chatGPTQuotaUrl:"",claudeQuotaUrl:"",printerHost:"",watch:"",
 };
 function usageKeyState(){
  if(!$("openCodeKeyState"))return;
@@ -1007,6 +1016,27 @@ async function clearUsageKey(){
   usageKeyState();msg(COPY.openCodeKeyCleared,"ok");
  }catch(error){msg(error.message,"err");}
 }
+function printerCodeState(){
+ const on=!!CFG.hasPrinterCode;
+ $("printerCodeState").textContent=on?COPY.printerCodeSet:COPY.printerCodeNone;
+ $("printerCodeState").className="hint "+(on?"ok":"warn");
+}
+async function sendPrinterCode(body,done){
+ try{
+  const r=await api("/api/printer-code",body);
+  if(!r.ok)throw new Error(await errorText(r));
+  CFG.hasPrinterCode=!!(await r.json()).hasPrinterCode;
+  $("printerCode").value="";printerCodeState();msg(done,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+$("savePrinterCode").addEventListener("click",()=>{
+ const code=$("printerCode").value.trim();
+ if(code)sendPrinterCode({code},COPY.printerCodeSaved);
+ else msg(COPY.printerCodeRequired,"warn");
+});
+$("clearPrinterCode").addEventListener("click",()=>{
+ if(CFG.hasPrinterCode&&confirm(COPY.printerCodeClearConfirm))sendPrinterCode({clear:true},COPY.printerCodeCleared);
+});
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
 
@@ -1083,7 +1113,7 @@ function fillSettings(keys){
  if(changed("altMin"))FILT_FT[0]=CFG.altMin??0;
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
- deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();tabVis();
+ deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();printerCodeState();tabVis();
 }
 
 async function load(){
@@ -1138,7 +1168,7 @@ async function status(){
    ["Free internal memory",s.heap+" B"],["Free external memory",s.psram+" B"],["Last restart reason",s.resetReason],
    ["Aircraft feed",s.adsb],["Weather radar",s.radar],[COPY.scrForecast,s.forecast],
   [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
-  ["ISS position",s.issPosition],["ISS docking",s.issDocking],
+  ["ISS position",s.issPosition],["ISS docking",s.issDocking],["Printer",s.printer],
   [COPY.timezone,s.timezone],
   ["Firmware","v"+s.version],[COPY.board,s.board]];
   const table=document.createElement("tbody");
