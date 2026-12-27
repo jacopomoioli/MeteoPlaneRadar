@@ -81,6 +81,90 @@ static void checkWorldClocks() {
   assert(Settings_ClockZone(0) == london && Settings_ClockZone(2) == kathmandu);
 }
 
+static void checkCartoKey() {
+  const char* replacement = "carto_Test-9.a~z";
+  assert(!Settings_HasCartoApiKey() && !*Settings_CartoApiKey());
+  assert(Settings_ClearCartoApiKey());
+  assert(!Settings_SetCartoApiKey(nullptr));
+  assert(!Settings_SetCartoApiKey(""));
+  const String longest(CARTO_API_KEY_MAX, 'x');
+  assert(Settings_SetCartoApiKey(longest.c_str()));
+  Settings_Begin();
+  assert(strcmp(Settings_CartoApiKey(), longest.c_str()) == 0);
+  assert(!Settings_SetCartoApiKey((longest + "x").c_str()));
+  for (const char* invalid : {"two words", "line\nbreak", "key&other=1", "key%20", "caf\xc3\xa9"})
+    assert(!Settings_SetCartoApiKey(invalid));
+  assert(strcmp(Settings_CartoApiKey(), longest.c_str()) == 0);
+  assert(Settings_SetCartoApiKey(replacement));
+  Settings_Begin();
+  assert(Settings_HasCartoApiKey());
+  assert(strcmp(Settings_CartoApiKey(), replacement) == 0);
+
+  JsonDocument config, backup;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Export(backup.to<JsonObject>());
+  assert(config["hasCartoApiKey"] == true);
+  assert(!config.containsKey("cartoApiKey"));
+  assert(!backup.containsKey("cartoApiKey") && !backup.containsKey("hasCartoApiKey"));
+  String configJson, backupJson;
+  serializeJson(config, configJson);
+  serializeJson(backup, backupJson);
+  assert(configJson.find(replacement) == String::npos);
+  assert(backupJson.find(replacement) == String::npos);
+  check(R"({"cartoApiKey":"cannot_set_with_config"})", false);
+  check(R"({"hasCartoApiKey":false})", true, true);
+  check(backupJson.c_str(), true, true);
+  assert(strcmp(Settings_CartoApiKey(), replacement) == 0);
+
+  assert(Settings_ClearCartoApiKey());
+  Settings_Begin();
+  assert(!Settings_HasCartoApiKey() && !*Settings_CartoApiKey());
+}
+
+static void checkMapStyle() {
+  assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);  // Existing NVS without the setting.
+  check(R"({"mapStyle":-1})", false);
+  check(R"({"mapStyle":4})", false);
+  check(R"({"mapStyle":"1"})", false);
+  check(R"({"mapStyle":1.5})", false);
+  check(R"({"mapStyle":true})", false);
+  check(R"({"mapStyle":null})", false);
+
+  check(R"({"onlineMap":false,"mapStyle":1})", true, true);
+  Settings_Begin();
+  assert(Settings_MapStyle() == MAP_STYLE_POSITRON && !Settings_OnlineMap());
+  check(R"({"mapStyle":2})", true, true);
+  Settings_Begin();
+  assert(Settings_MapStyle() == MAP_STYLE_VOYAGER);
+  check(R"({"mapStyle":3})", true, true);
+  Settings_Begin();
+  assert(Settings_MapStyle() == MAP_STYLE_AUTOMATIC);
+
+  JsonDocument config, backup;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Export(backup.to<JsonObject>());
+  assert(config["mapStyle"] == 3 && backup["mapStyle"] == 3);
+  check(R"({"mapStyle":0})", true, true);
+  assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
+  String error;
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(backup.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(Settings_MapStyle() == MAP_STYLE_AUTOMATIC);
+
+  backup.remove("mapStyle");
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  Settings_FromJson(backup.as<JsonObjectConst>());
+  assert(Settings_MapStyle() == MAP_STYLE_AUTOMATIC);
+
+  Preferences db;
+  db.begin("planeradar");
+  db.putUChar("mapStyle", 255);
+  db.end();
+  Settings_Begin();
+  assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
+}
+
 int main(int argc, char** argv) {
   Settings_Begin();
   JsonDocument config, schema;
@@ -90,6 +174,16 @@ int main(int argc, char** argv) {
   assert(schema["radarDensity"]["min"].as<int>() == 0);
   assert(schema["radarDensity"]["max"].as<int>() == 4);
   assert(schema["clockZone1"]["cities"]["Asia/Singapore"] == "Singapore");
+  assert(!Settings_OnlineMap());
+  assert(config["onlineMap"] == false);
+  assert(config["hasCartoApiKey"] == false);
+  assert(!schema.containsKey("cartoApiKey"));
+  assert(schema["onlineMap"]["default"] == false);
+  assert(schema["onlineMap"]["restart"] == false);
+  assert(config["mapStyle"] == 0);
+  assert(schema["mapStyle"]["default"] == 0);
+  assert(schema["mapStyle"]["min"] == 0 && schema["mapStyle"]["max"] == 3);
+  assert(schema["mapStyle"]["restart"] == false);
   String snapshot;
   serializeJson(config, snapshot);
   check(snapshot.c_str(), true);
@@ -104,6 +198,8 @@ int main(int argc, char** argv) {
   assert(Settings_RequiresRestart("screens") && Settings_RequiresRestart("lat"));
   assert(!Settings_RequiresRestart("radarDensity"));
   assert(!Settings_RequiresRestart("clockZone1"));
+  assert(!Settings_RequiresRestart("onlineMap"));
+  assert(!Settings_RequiresRestart("mapStyle"));
   JsonDocument pending;
   {
     JsonDocument patch;
@@ -137,6 +233,25 @@ int main(int argc, char** argv) {
   assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
   assert(!Settings_ScreenEnabled(SCREEN_ISS_I));
   assert(!Settings_ScreenEnabled(SCREEN_CHATGPT_I));
+  assert(!Settings_OnlineMap());  // Existing NVS without the setting.
+  check(R"({"onlineMap":1})", false);
+  check(R"({"onlineMap":"true"})", false);
+  check(R"({"onlineMap":true})", true, true);
+  Settings_Begin();
+  assert(Settings_OnlineMap());
+  {
+    JsonDocument onlineBackup;
+    Settings_Export(onlineBackup.to<JsonObject>());
+    assert(onlineBackup["onlineMap"] == true);
+    check(R"({"onlineMap":false})", true, true);
+    Settings_Begin();
+    assert(!Settings_OnlineMap());
+    String error;
+    assert(Settings_Validate(onlineBackup.as<JsonObjectConst>(), error));
+    assert(Settings_FromJson(onlineBackup.as<JsonObjectConst>()));
+    assert(Settings_OnlineMap());
+  }
+  checkMapStyle();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);
   check(R"({"notASetting":1})", false);
@@ -159,6 +274,7 @@ int main(int argc, char** argv) {
   check(R"({"screenSeconds":{"settings":10}})", false);
 
   checkWorldClocks();
+  checkCartoKey();
 
   // AI Usage providers and write-only OpenCode Go key.
   assert(Settings_UsageChatGPT());
@@ -211,11 +327,19 @@ int main(int argc, char** argv) {
   Settings_ClearOpenCodeUsageKey();
   Settings_Begin();
   assert(!Settings_HasOpenCodeUsageKey());
+  assert(Settings_SetCartoApiKey("carto_ResetTest"));
+  check(R"({"mapStyle":2})", true, true);
   Settings_ClearAll();
   assert(!Settings_ClockZone(0) && !Settings_ClockZone(2));
+  assert(!Settings_OnlineMap());
+  assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
   assert(Settings_UsageChatGPT());
   assert(!Settings_UsageOpenCode());
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
   assert(!Settings_HasOpenCodeUsageKey());
+  assert(!Settings_HasCartoApiKey());
+  Settings_Begin();
+  assert(!Settings_HasCartoApiKey());
+  assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
 }

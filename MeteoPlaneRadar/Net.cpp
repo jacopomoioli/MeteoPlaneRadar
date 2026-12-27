@@ -159,7 +159,8 @@ bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS
 }
 
 bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
-                   const char* tag, bool verifyTLS, uint32_t bodyBudgetMs) {
+                   const char* tag, bool verifyTLS, uint32_t bodyBudgetMs,
+                   const char* userAgent, String* etag) {
   if (outLen) *outLen = 0;
   if (!buf || cap == 0) return false;
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -178,8 +179,10 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   http.setConnectTimeout(6000);
   http.setTimeout(10000);
   http.setReuse(sess);            // keep the socket open for the next tile
+  if (userAgent) http.setUserAgent(userAgent);
   if (!http.begin(client, url)) return false;
-  http.collectHeaders(DATE_HDR, 1);
+  const char* headers[] = {"Date", "ETag"};
+  http.collectHeaders(headers, etag ? 2 : 1);
 
   int code = http.GET();
   if (code != HTTP_CODE_OK) {
@@ -190,6 +193,7 @@ bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
   }
   if (http.hasHeader("Date")) Outside_NoteHttpDate(http.header("Date").c_str());
 
+  if (etag) *etag = http.header("ETag");
   int declared = http.getSize();
   if (declared > 0 && (size_t)declared > cap) {
     Serial.printf("%s: response is %d B, capacity is %u B\n", tag, declared, (unsigned)cap);

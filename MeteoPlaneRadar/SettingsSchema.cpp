@@ -96,7 +96,7 @@ bool validConfigField(const char* key, JsonVariantConst value) {
   }
   // Read-only metadata emitted by backups/config responses.
   if (strcmp(key, HasLocation) == 0 || strcmp(key, HasPassword) == 0 ||
-      strcmp(key, "hasOpenCodeUsageKey") == 0 ||
+      strcmp(key, "hasOpenCodeUsageKey") == 0 || strcmp(key, "hasCartoApiKey") == 0 ||
       strcmp(key, "apMode") == 0 || strcmp(key, "restartPending") == 0) return value.is<bool>();
   if (strcmp(key, FirmwareVersion) == 0 || strcmp(key, "ip") == 0) return value.is<const char*>();
   if (strcmp(key, "restartIn") == 0) return value.is<uint32_t>();
@@ -238,6 +238,8 @@ void Settings_Describe(JsonObject out) {
     }
   }
   out[numberKey(Number::RadarDensity)]["description"] = "0 auto, 1 minimal, 2 clean, 3 normal, 4 detailed.";
+  out[numberKey(Number::MapStyle)]["description"] =
+    "0 Dark Matter, 1 Positron, 2 Voyager, 3 Automatic (Positron by day, Dark Matter at night).";
   for (const CoordinateDef* def : {&Latitude, &Longitude}) {
     JsonObject setting = describe(out, def->field);
     setting["default"] = def->initial;
@@ -295,6 +297,7 @@ void Settings_ToJson(JsonObject out) {
   out[HasLocation] = Settings_HasLocation();
   out[HasPassword] = Settings_HasAdminPassword();
   out["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
+  out["hasCartoApiKey"] = Settings_HasCartoApiKey();
   for (uint8_t i = 0; i < NumberCount; ++i) {
     const auto& def = Numbers[i];
     if (!def.field.key) continue;
@@ -333,6 +336,7 @@ void Settings_ToJson(JsonObject out) {
 
 void Settings_Export(JsonObject out) {
   Settings_ToJson(out);
+  out.remove("hasCartoApiKey");
   out[SchemaVersion] = SETTINGS_SCHEMA_VERSION;
   out[FirmwareVersion] = FW_VERSION;
 }

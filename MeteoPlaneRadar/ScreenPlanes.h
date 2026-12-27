@@ -13,6 +13,7 @@
 void ScreenPlanes_Enter();
 void ScreenPlanes_Draw();
 bool ScreenPlanes_Tick();                    // true = needs a redraw
+bool ScreenPlanes_LightMap();
 
 // Short tap - select an aircraft or interact with the detail panel.
 bool ScreenPlanes_HandleTap(int x, int y);

@@ -468,7 +468,7 @@ static void handleExport() {
   JsonDocument doc;
   JsonObject o = doc.to<JsonObject>();
   Settings_Export(o);
-  // Never in it: the WiFi passwords, the admin password and AI provider API keys.
+  // Never in it: the WiFi passwords, the admin password and API keys.
   // A backup file ends up in a download folder, in an email, in a support ticket.
   String out;
   serializeJsonPretty(doc, out);
@@ -524,6 +524,28 @@ static void handleUsageKey() {
   JsonDocument res;
   res["ok"] = true;
   res["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
+  sendJson(200, res);
+}
+
+// Keep the CARTO key out of the config, import and export payloads.
+static void handleCartoKey() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  const JsonVariantConst clear = doc["clear"];
+  const JsonString key = doc["key"].as<JsonString>();
+  const bool clearing = clear.is<bool>() && clear.as<bool>() && !doc.containsKey("key");
+  if (!clearing && (doc.containsKey("clear") || key.isNull() ||
+                    key.size() != strlen(key.c_str()) || !Settings_ValidCartoApiKey(key.c_str()))) {
+    s_srv.send(400, "application/json", "{\"error\":\"cartoApiKey\"}");
+    return;
+  }
+  if (!(clearing ? Settings_ClearCartoApiKey() : Settings_SetCartoApiKey(key.c_str()))) {
+    s_srv.send(503, "application/json", "{\"error\":\"Could not update the stored CARTO API key.\"}");
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["hasCartoApiKey"] = Settings_HasCartoApiKey();
   sendJson(200, res);
 }
 
@@ -621,6 +643,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
   s_srv.on("/api/usage-key", HTTP_POST, handleUsageKey);
+  s_srv.on("/api/carto-key", HTTP_POST, handleCartoKey);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
   s_srv.on("/api/reset", HTTP_POST, handleReset);
   WebUpdate_Register(s_srv);

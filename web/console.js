@@ -38,7 +38,7 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
-  planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
+  planeMapLayers:"Map layers",onlineMap:"Online map",mapStyle:"Map style",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
   planeAirlineLogos:"Airline logos",planeAirlineName:"Airline name in aircraft details",
   airportCodeFormat:"Airport codes",showRoute:"Flight route in aircraft details",planeLegend:"Altitude legend",
   pwNone:"No admin password: anyone on the network can update, import or reset the device.",pwSet:"Admin password set",
@@ -605,6 +605,7 @@ async function errorText(response,body){
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
   chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
+  cartoApiKey:"Enter the CARTO Basemaps API key using only letters, numbers, hyphens, underscores, periods or tildes.",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
  };
@@ -740,6 +741,8 @@ const AUTO = [
  ["meteoLegend","change","meteoLegend",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
+ ["onlineMap","change","onlineMap",e=>e.checked],
+ ["mapStyle","change","mapStyle",e=>+e.value],
  ["planeLakes","change","planeLakes",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
@@ -981,7 +984,7 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,planeLakes:true,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeAirports:true,planeCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeAirlineLogoScale:100,airportCodeFormat:"icao",nightFrom:1320,nightTo:360,darkFrom:1380,
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
@@ -1019,6 +1022,42 @@ async function clearUsageKey(){
 }
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
+
+let cartoKeyBusy=false;
+function cartoKeyState(){
+ const configured=!!CFG.hasCartoApiKey;
+ $("cartoKeyState").textContent=configured?"CARTO key configured":"No CARTO key configured";
+ $("cartoKeyState").className="hint "+(configured?"ok":"warn");
+ $("cartoApiKey").disabled=cartoKeyBusy;
+ $("saveCartoKey").disabled=cartoKeyBusy;
+ $("clearCartoKey").disabled=cartoKeyBusy||!configured;
+}
+async function updateCartoKey(clear){
+ if(cartoKeyBusy)return;
+ const input=$("cartoApiKey"), key=input.value.trim();
+ if(clear){
+  if(!CFG.hasCartoApiKey||!confirm("Remove the stored CARTO Basemaps API key?"))return;
+ }else if(!key){
+  msg("Enter a CARTO Basemaps API key first.","warn");
+  return;
+ }
+ cartoKeyBusy=true;
+ cartoKeyState();
+ try{
+  const response=await api("/api/carto-key",clear?{clear:true}:{key});
+  if(!response.ok)throw new Error(await errorText(response));
+  const result=await response.json();
+  CFG.hasCartoApiKey=!!result.hasCartoApiKey;
+  input.value="";
+  msg(clear?"CARTO key removed":"CARTO key saved","ok");
+ }catch(error){msg(error.message,"err");}
+ finally{
+  cartoKeyBusy=false;
+  cartoKeyState();
+ }
+}
+$("saveCartoKey").addEventListener("click",()=>updateCartoKey(false));
+$("clearCartoKey").addEventListener("click",()=>updateCartoKey(true));
 
 const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
 function currentUsageOrder(){
@@ -1093,6 +1132,7 @@ function fillSettings(keys){
  if(changed("altMin"))FILT_FT[0]=CFG.altMin??0;
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
+ if(changed("hasCartoApiKey"))cartoKeyState();
  deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();tabVis();
 }
 

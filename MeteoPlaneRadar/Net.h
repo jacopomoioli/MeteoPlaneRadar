@@ -29,7 +29,8 @@ bool Net_GetString(const char* url, String& out, const char* tag, bool verifyTLS
 // On success *outLen holds the number of bytes written. Set verifyTLS to use
 // the ESP32 CA bundle and a dedicated connection. A zero budget uses the default.
 bool Net_GetBinary(const char* url, uint8_t* buf, size_t cap, size_t* outLen,
-                   const char* tag, bool verifyTLS = false, uint32_t bodyBudgetMs = 0);
+                   const char* tag, bool verifyTLS = false, uint32_t bodyBudgetMs = 0,
+                   const char* userAgent = nullptr, String* etag = nullptr);
 
 // HEAD only, purely to read the "Date" header and keep the clock seeded. Used
 // when the clock screen is the only one enabled and nothing else fetches.

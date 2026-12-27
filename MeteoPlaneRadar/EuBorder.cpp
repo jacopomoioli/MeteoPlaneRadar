@@ -240,8 +240,9 @@ void EuBorder_DrawCities(ProjectFn project, int cx, int cy, int radius,
 }
 
 void EuBorder_DrawAirports(ProjectFn project, int cx, int cy, int radius, uint8_t maxTier,
-                           bool useIata, bool drawRunways, float lat0, float lat1, float lon0, float lon1) {
-  constexpr uint16_t airportColor = 0x7E9F;  // light blue
+                           bool useIata, bool drawRunways, float lat0, float lat1, float lon0, float lon1,
+                           bool lightMap) {
+  const uint16_t airportColor = lightMap ? 0x0250 : 0x7E9F;
   const long r2 = (long)radius * radius;
   for (const auto& airport : EU_AIRPORTS) {
     if (airport.tier > maxTier) break;

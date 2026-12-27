@@ -18,6 +18,7 @@ constexpr const char* SsidKeys[WIFI_SLOTS] = {"ssid", "ssid1", "ssid2"};
 constexpr const char* PassKeys[WIFI_SLOTS] = {"wpass", "wpass1", "wpass2"};
 constexpr char PasswordStorage[] = "pw";
 constexpr char OpenCodeKeyStorage[] = "ocKey";
+constexpr char CartoKeyStorage[] = "cartoKey";
 constexpr char UsageOrderStorage[] = "usageOrder";
 constexpr uint8_t DefaultUsageOrder[USAGE_PROVIDER_COUNT] = {
   USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO
@@ -26,6 +27,7 @@ char ssids[WIFI_SLOTS][33] = {};
 char wifiPasswords[WIFI_SLOTS][65] = {};
 char adminPassword[33] = "";
 char openCodeUsageKey[OPENCODE_API_KEY_MAX + 1] = "";
+char cartoApiKey[CARTO_API_KEY_MAX + 1] = "";
 uint8_t usageOrder[USAGE_PROVIDER_COUNT] = {USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO};
 
 int32_t numbers[] = {
@@ -308,6 +310,12 @@ void Settings_Begin() {
       !Settings_ValidOpenCodeUsageKey(openCodeUsageKey)) {
     memset(openCodeUsageKey, 0, sizeof(openCodeUsageKey));
   }
+  memset(cartoApiKey, 0, sizeof(cartoApiKey));
+  if (prefs.isKey(CartoKeyStorage) &&
+      (!prefs.getString(CartoKeyStorage, cartoApiKey, sizeof(cartoApiKey)) ||
+       !Settings_ValidCartoApiKey(cartoApiKey))) {
+    memset(cartoApiKey, 0, sizeof(cartoApiKey));
+  }
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   if (prefs.isKey(UsageOrderStorage)) {
     uint8_t stored[USAGE_PROVIDER_COUNT] = {};
@@ -553,6 +561,44 @@ void Settings_SetShowRoute(bool on) { WriteNumber(Number::ShowRoute, on); }
 uint8_t Settings_RouteSrc() { return ReadNumber(Number::RouteSource); }
 void Settings_SetRouteSrc(uint8_t source) { WriteNumber(Number::RouteSource, source); }
 uint8_t Settings_PlaneMapFlags() { return mapFlags; }
+bool Settings_OnlineMap() { return ReadNumber(Number::OnlineMap); }
+uint8_t Settings_MapStyle() { return ReadNumber(Number::MapStyle); }
+const char* Settings_CartoApiKey() { return cartoApiKey; }
+bool Settings_HasCartoApiKey() { return cartoApiKey[0] != '\0'; }
+bool Settings_ValidCartoApiKey(const char* key) {
+  // CARTO treats the basemap key as an opaque, case-sensitive ?key= value
+  // (https://carto.com/basemaps/apikey/). Accept URL-unreserved ASCII and
+  // bound storage locally; CARTO does not publish a fixed format or length.
+  if (!key || !*key) return false;
+  const size_t length = strnlen(key, CARTO_API_KEY_MAX + 1);
+  if (length > CARTO_API_KEY_MAX) return false;
+  for (size_t i = 0; i < length; ++i) {
+    const char c = key[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~') continue;
+    return false;
+  }
+  return true;
+}
+bool Settings_SetCartoApiKey(const char* key) {
+  if (!Settings_ValidCartoApiKey(key)) return false;
+  if (strcmp(cartoApiKey, key) == 0) return true;
+  if (!prefs.begin(Namespace, false)) return false;
+  const size_t length = strlen(key);
+  const bool saved = prefs.putString(CartoKeyStorage, key) == length;
+  prefs.end();
+  if (!saved) return false;
+  copyString(cartoApiKey, sizeof(cartoApiKey), key);
+  memset(cartoApiKey + length, 0, sizeof(cartoApiKey) - length);
+  return true;
+}
+bool Settings_ClearCartoApiKey() {
+  if (!prefs.begin(Namespace, false)) return false;
+  const bool cleared = !prefs.isKey(CartoKeyStorage) || prefs.remove(CartoKeyStorage);
+  prefs.end();
+  if (cleared) memset(cartoApiKey, 0, sizeof(cartoApiKey));
+  return cleared;
+}
 uint16_t Settings_PlaneIconScalePct() { return ReadNumber(Number::PlaneIconScale); }
 void Settings_SetPlaneIconScalePct(uint16_t pct) { WriteNumber(Number::PlaneIconScale, pct); }
 bool Settings_PlaneMilitary() { return ReadNumber(Number::PlaneMilitary); }
@@ -683,6 +729,7 @@ void Settings_ClearAll() {
   activeScreen = ActiveScreenDefault;
   memset(adminPassword, 0, sizeof(adminPassword));
   memset(openCodeUsageKey, 0, sizeof(openCodeUsageKey));
+  memset(cartoApiKey, 0, sizeof(cartoApiKey));
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   memset(ssids, 0, sizeof(ssids));
   memset(wifiPasswords, 0, sizeof(wifiPasswords));

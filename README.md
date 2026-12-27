@@ -52,6 +52,9 @@ Tap an aircraft to see its altitude, speed, registration, model, route and photo
 - **Aircraft source → Radar refresh:** Set a fixed interval of 1–30 seconds, or use `0` to let the radar adjust by range.
 - **Radar view:** Use **Radar detail** to control label density and **Aircraft trail** to show up to 15 minutes of recent positions.
 - **Map layers and alerts:** Show airports, lake outlines, cities and airline badges. Watch a callsign or ICAO address, or enable nearby aircraft and emergency squawk alerts.
+- **Online map** (off by default): Get a [CARTO Basemaps API key](https://carto.com/basemaps/apikey/), enter it under **Aircraft → Map layers** on a trusted network and enable the online map. Use a key that allows direct device requests. [CARTO](https://carto.com/attributions) provides a label-free background with [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Requests reveal the approximate radar area to CARTO. The built-in map stays visible while loading or if no key is set.
+- **Map style:** Choose Dark Matter (default), Positron (light gray), or Voyager (color). Automatic follows the device’s day/night setting, using Positron by day and Dark Matter at night. This also follows manual day/night changes.
+- The device caches a dark and a light snapshot per range in the `spiffs` partition if it is blank or already used for map snapshots. Positron and Voyager share the light slot. Changing location or bearing requires new snapshots. Matching snapshots work offline. The device checks the 30-day expiry once it has the time and refreshes expired views when online. Disabling the feature stops new requests and leaves snapshots in flash.
 
 ### ISS Tracker
 

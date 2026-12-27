@@ -296,6 +296,24 @@
 
   <div class="card">
     <h2 data-copy="planeMapLayers">Map layers</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="onlineMap"><span data-copy="onlineMap">Online map</span></label></div>
+    <div class="row"><label for="mapStyle" data-copy="mapStyle">Map style</label>
+      <select id="mapStyle" aria-describedby="mapStyleHelp">
+        <option value="0">Dark Matter</option>
+        <option value="1">Positron</option>
+        <option value="2">Voyager</option>
+        <option value="3">Automatic</option>
+      </select>
+    </div>
+    <p class="hint" id="mapStyleHelp">Automatic uses Positron by day and Dark Matter at night.</p>
+    <div class="row"><label for="cartoApiKey">CARTO Basemaps API key</label>
+      <input type="password" id="cartoApiKey" maxlength="255" spellcheck="false" autocomplete="new-password" aria-describedby="cartoKeyState cartoKeyHelp"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="saveCartoKey">Save key</button>
+      <button type="button" class="sec" id="clearCartoKey" disabled>Clear key</button>
+    </div>
+    <p class="hint" id="cartoKeyState" role="status"></p>
+    <p class="hint" id="cartoKeyHelp"><a href="https://carto.com/basemaps/apikey/" target="_blank" rel="noopener noreferrer">Get a CARTO Basemaps API key</a> for online tiles. The key is stored on the device and excluded from backups.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-copy="planeAirports">Airports</span></label></div>
     <div class="dep" data-dep="planeAirports">

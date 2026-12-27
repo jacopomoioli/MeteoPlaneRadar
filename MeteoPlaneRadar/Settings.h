@@ -198,6 +198,21 @@ enum PlaneMapFlag : uint8_t {
   PLANE_MAP_AIRLINE_TRANSPARENT = 1u << 6,
 };
 uint8_t Settings_PlaneMapFlags();
+bool Settings_OnlineMap();
+enum MapStyle : uint8_t {
+  MAP_STYLE_DARK_MATTER = 0,
+  MAP_STYLE_POSITRON = 1,
+  MAP_STYLE_VOYAGER = 2,
+  MAP_STYLE_AUTOMATIC = 3,  // Positron by day, Dark Matter at night.
+};
+uint8_t Settings_MapStyle();
+// The web console can write or clear the basemap key, and only reads its presence.
+constexpr size_t CARTO_API_KEY_MAX = 255;
+const char* Settings_CartoApiKey();           // empty when unset
+bool Settings_HasCartoApiKey();
+bool Settings_ValidCartoApiKey(const char* key);
+bool Settings_SetCartoApiKey(const char* key);
+bool Settings_ClearCartoApiKey();
 uint16_t Settings_AirlineLogoScalePct();
 bool Settings_PlaneMilitary();
 

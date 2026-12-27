@@ -33,6 +33,8 @@ enum class Write : uint8_t { Immediate, Debounced, Grouped };
   X(ClockLayout, "clockLayout", "Clock layout", "clkLay", U8, CLOCK_LAYOUT_BASIC, CLOCK_LAYOUT_BASIC, CLOCK_LAYOUT_HOURS, Default, Immediate) \
   X(MeteoLegend, "meteoLegend", "Weather radar legend", "mtLeg", Bool, true, 0, 1, Clamp, Immediate) \
   X(PlaneLegend, "planeLegend", "Aircraft radar legend", "plLeg", Bool, true, 0, 1, Clamp, Immediate) \
+  X(OnlineMap, "onlineMap", "Online map", "onlineMap", Bool, false, 0, 1, Clamp, Immediate) \
+  X(MapStyle, "mapStyle", "Map style", "mapStyle", U8, MAP_STYLE_DARK_MATTER, MAP_STYLE_DARK_MATTER, MAP_STYLE_AUTOMATIC, Default, Immediate) \
   X(ShowRoute, "showRoute", "Show aircraft route", "route", Bool, true, 0, 1, Clamp, Immediate) \
   X(PlaneIconScale, "planeIconScale", "Aircraft icon size (%)", "icSc", U16, PLANE_ICON_SCALE_DEFAULT, PLANE_ICON_SCALE_MIN, PLANE_ICON_SCALE_MAX, Clamp, Immediate) \
   X(PlaneMilitary, "planeMilitary", "Show only military aircraft", "plMil", Bool, false, 0, 1, Clamp, Immediate) \
