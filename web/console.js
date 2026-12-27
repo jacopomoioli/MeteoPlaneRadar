@@ -604,6 +604,7 @@ async function errorText(response,body){
   planeSource:"Aircraft source must be adsb.fi (0) or tar1090 (1).",
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
   chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
+  claudeQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
@@ -761,6 +762,8 @@ const AUTO = [
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
   ["usageChatGPT","change","usageChatGPT",e=>e.checked],
   ["usageOpenCode","change","usageOpenCode",e=>e.checked],
+  ["claudeQuotaUrl","change","claudeQuotaUrl",e=>e.value.trim()],
+  ["usageClaude","change","usageClaude",e=>e.checked],
   ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
   ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
@@ -974,7 +977,7 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- usageChatGPT:true,usageOpenCode:false,tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,usageClaude:false,tar1090Url:"",chatGPTQuotaUrl:"",claudeQuotaUrl:"",watch:"",
 };
 function usageKeyState(){
  if(!$("openCodeKeyState"))return;
@@ -1007,7 +1010,7 @@ async function clearUsageKey(){
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
 
-const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
+const USAGE_PROVIDER_KEYS=["chatgpt","opencode","claude"];
 function currentUsageOrder(){
  const wrapper=$("usageProviderCards");
  if(!wrapper)return USAGE_PROVIDER_KEYS.slice();

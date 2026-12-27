@@ -121,11 +121,11 @@ void describeArray(JsonObject out, const ArrayDef& def, const ArrayItem* items, 
 const char* numberKey(Number id) { return Definition(id).field.key; }
 
 constexpr char UsageOrderKey[] = "usageOrder";
-constexpr const char* UsageProviderKeys[USAGE_PROVIDER_COUNT] = {"chatgpt", "opencode"};
+constexpr const char* UsageProviderKeys[USAGE_PROVIDER_COUNT] = {"chatgpt", "opencode", "claude"};
 
 bool parseUsageOrder(JsonVariantConst value, uint8_t* out) {
   const JsonArrayConst array = value.as<JsonArrayConst>();
-  if (array.isNull() || array.size() != USAGE_PROVIDER_COUNT) return false;
+  if (array.isNull()) return false;
   uint8_t seen = 0;
   uint8_t index = 0;
   for (JsonVariantConst item : array) {
@@ -140,7 +140,13 @@ bool parseUsageOrder(JsonVariantConst value, uint8_t* out) {
     if (out) out[index] = static_cast<uint8_t>(provider);
     ++index;
   }
-  return true;
+  // Backups made before Claude was added list the first two providers only.
+  constexpr uint8_t claudeBit = 1u << USAGE_PROVIDER_CLAUDE;
+  if (index == USAGE_PROVIDER_CLAUDE && !(seen & claudeBit)) {
+    if (out) out[index] = USAGE_PROVIDER_CLAUDE;
+    ++index;
+  }
+  return index == USAGE_PROVIDER_COUNT;
 }
 }
 
@@ -183,10 +189,12 @@ bool Settings_Validate(JsonObjectConst cfg, String& error) {
 
   const JsonVariantConst gpt = cfg[numberKey(Number::UsageChatGPT)];
   const JsonVariantConst openCode = cfg[numberKey(Number::UsageOpenCode)];
-  if (gpt.is<bool>() || openCode.is<bool>()) {
+  const JsonVariantConst claude = cfg[numberKey(Number::UsageClaude)];
+  if (gpt.is<bool>() || openCode.is<bool>() || claude.is<bool>()) {
     const bool gptOn = gpt.is<bool>() ? gpt.as<bool>() : Settings_UsageChatGPT();
     const bool openCodeOn = openCode.is<bool>() ? openCode.as<bool>() : Settings_UsageOpenCode();
-    if (!gptOn && !openCodeOn) return fail(error, "usageProvider");
+    const bool claudeOn = claude.is<bool>() ? claude.as<bool>() : Settings_UsageClaude();
+    if (!gptOn && !openCodeOn && !claudeOn) return fail(error, "usageProvider");
   }
 
   const JsonVariantConst lo = cfg[numberKey(Number::AltMin)];

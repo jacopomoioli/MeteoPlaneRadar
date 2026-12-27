@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve a read-only Codex quota snapshot over HTTP."""
+"""Serve read-only Codex and Claude quota snapshots over HTTP."""
 
 import argparse
 import json
@@ -10,11 +10,12 @@ import shutil
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class QuotaUnavailable(Exception):
-    """The Codex App Server did not provide a usable quota snapshot."""
+    """The CLI did not provide a usable quota snapshot."""
 
 
 def send_message(process, message):
@@ -123,11 +124,69 @@ def read_quota(codex, timeout):
                 process.kill()
 
 
+CLAUDE_WINDOWS = {"session": 300, "weekly_all": 10080}
+
+
+def claude_windows(report):
+    limits = (report.get("rate_limits") or {}).get("limits")
+    if not limits:
+        raise QuotaUnavailable("Claude returned no plan limits")
+
+    windows = []
+    for limit in limits:
+        # Model-specific weekly limits are left out: the radar has one weekly ring.
+        duration = CLAUDE_WINDOWS.get(limit.get("kind"))
+        if duration is None:
+            continue
+        used = limit.get("percent")
+        if type(used) not in (int, float) or not used >= 0:
+            raise QuotaUnavailable("Claude returned an invalid usage percentage")
+        reset = limit.get("resets_at")
+        if reset is not None:
+            # Python before 3.11 does not accept the Z suffix.
+            moment = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            reset = int(moment.timestamp())
+        windows.append({
+            "windowDurationMins": duration,
+            "usedPercent": min(used, 100),
+            "resetsAt": reset,
+        })
+
+    if not windows:
+        raise QuotaUnavailable("Claude returned no session or weekly limit")
+    return windows
+
+
+def read_claude_quota(claude, timeout):
+    # /usage is answered by the CLI itself: no model call, so it uses no quota.
+    try:
+        output = subprocess.run(
+            [claude, "-p", "/usage", "--output-format", "stream-json", "--verbose",
+             "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        raise QuotaUnavailable("Claude Code timed out") from None
+    for line in output.splitlines():
+        message = json.loads(line)
+        if message.get("type") == "assistant" and message.get("usage_report"):
+            return {
+                "provider": {"name": "Claude"},
+                "windows": claude_windows(message["usage_report"]),
+            }
+    raise QuotaUnavailable("Claude returned no usage report; sign in with `claude auth login`")
+
+
 class QuotaCache:
-    def __init__(self, codex, interval, timeout):
-        self.codex = codex
+    def __init__(self, name, read, interval):
+        self.name = name
+        self.read = read
         self.interval = interval
-        self.timeout = timeout
         self.lock = threading.Lock()
         self.fetched_at = None
         self.quota = {}
@@ -137,11 +196,11 @@ class QuotaCache:
         while not stop.is_set():
             quota = None
             try:
-                quota = read_quota(self.codex, self.timeout)
+                quota = self.read()
             except QuotaUnavailable as error:
-                logging.warning("Quota refresh failed: %s", error)
+                logging.warning("%s quota refresh failed: %s", self.name, error)
             except (OSError, ValueError, AttributeError, TypeError):
-                logging.warning("Quota refresh failed: unable to read the Codex App Server")
+                logging.warning("%s quota refresh failed: unable to read the CLI", self.name)
             with self.lock:
                 self.failed = quota is None
                 if quota is not None:
@@ -160,12 +219,13 @@ class QuotaCache:
             }
 
 
-def quota_handler(cache):
+def quota_handler(caches):
     class QuotaHandler(BaseHTTPRequestHandler):
         timeout = 5
 
         def do_GET(self):
-            if self.path == "/quota":
+            cache = caches.get(self.path)
+            if cache:
                 status, snapshot = cache.snapshot()
             else:
                 status, snapshot = 404, {"error": "not_found"}
@@ -194,31 +254,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1", help="IPv4 address to listen on")
     parser.add_argument("--port", type=positive_int, default=8765)
-    parser.add_argument("--interval", type=positive_int, default=60, help="seconds between refreshes")
+    parser.add_argument("--interval", type=positive_int, default=60, help="seconds between Codex refreshes")
+    parser.add_argument("--claude-interval", type=positive_int, default=180, help="seconds between Claude refreshes")
     parser.add_argument("--timeout", type=positive_int, default=15, help="seconds allowed per refresh")
     parser.add_argument("--codex", default="codex", help="Codex CLI executable")
+    parser.add_argument("--claude", default="claude", help="Claude Code CLI executable")
     args = parser.parse_args()
     if args.port > 65535:
         parser.error("--port must be at most 65535")
     codex = shutil.which(args.codex)
-    if not codex:
-        parser.error(f"Codex executable not found: {args.codex}")
+    claude = shutil.which(args.claude)
+    if not codex and not claude:
+        parser.error(f"Neither Codex nor Claude Code was found: {args.codex}, {args.claude}")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    cache = QuotaCache(codex, args.interval, args.timeout)
+    caches = {}
+    if codex:
+        caches["/quota"] = QuotaCache(
+            "Codex", lambda: read_quota(codex, args.timeout), args.interval)
+    else:
+        logging.warning("Codex executable not found: %s", args.codex)
+    if claude:
+        caches["/claude"] = QuotaCache(
+            "Claude", lambda: read_claude_quota(claude, args.timeout), args.claude_interval)
+    else:
+        logging.warning("Claude Code executable not found: %s", args.claude)
     stop = threading.Event()
-    refresh = threading.Thread(target=cache.refresh, args=(stop,))
+    refreshes = [threading.Thread(target=cache.refresh, args=(stop,)) for cache in caches.values()]
     try:
-        with ThreadingHTTPServer((args.bind, args.port), quota_handler(cache)) as server:
-            logging.info("Serving quota at http://%s:%d/quota", args.bind, args.port)
-            refresh.start()
+        with ThreadingHTTPServer((args.bind, args.port), quota_handler(caches)) as server:
+            for path in caches:
+                logging.info("Serving quota at http://%s:%d%s", args.bind, args.port, path)
+            for refresh in refreshes:
+                refresh.start()
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
             finally:
                 stop.set()
-                refresh.join()
+                for refresh in refreshes:
+                    refresh.join()
     except OSError as error:
         parser.exit(1, f"Could not serve quota: {error}\n")
 

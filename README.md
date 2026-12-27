@@ -4,7 +4,7 @@ A little round touchscreen for keeping track of various useful things:
 - tracking nearby aircraft
 - tracking the International Space Station
 - checking the weather
-- monitor AI usage (ChatGPT, OpenCode Go)
+- monitor AI usage (ChatGPT, Claude, OpenCode Go)
 - simple clock
 
 <p align="center">
@@ -80,12 +80,13 @@ The separate **Forecast** screen shows a seven-day outlook, with air quality and
 
 ### AI Usage
 
-Enable **AI Usage** under **Screens**, then configure either provider in the **AI Usage** tab:
+Enable **AI Usage** under **Screens**, then configure one or more providers in the **AI Usage** tab:
 
 - **ChatGPT:** Run the [Codex quota bridge](helpers/codex-quota/README.md) on your Mac and enter the feed URL the board can reach, such as `http://192.168.1.20:8765/quota`.
+- **Claude:** The same bridge serves your Claude plan limits when the Claude Code CLI is signed in on that Mac. Enter its `/claude` URL, such as `http://192.168.1.20:8765/claude`.
 - **OpenCode Go:** Enter a Go API key and click **Save key**. The device stores the key and sends it only to `opencode.ai` over HTTPS.
 
-Enable the providers you want to show. The outer ring shows weekly quota remaining; the inner ring shows remaining quota in the five-hour window. ChatGPT also shows banked resets; OpenCode Go shows monthly quota. If both are enabled, swipe up or down to switch providers.
+Enable the providers you want to show. The outer ring shows weekly quota remaining; the inner ring shows remaining quota in the five-hour window. ChatGPT also shows banked resets; OpenCode Go shows monthly quota. If more than one is enabled, swipe up or down to switch providers. Claude has an orange title and orange rings that turn red when quota runs low.
 
 <p align="center">
   <img src="media/chatgpt.png" width="180" alt="ChatGPT quota and reset countdowns">
@@ -115,7 +116,7 @@ Open **Preview → Start preview** to mirror and control the display with the sa
 This fork builds on Petr / chiptron.cz’s original clock, aircraft radar and weather display. It adds more ways to track what’s overhead and makes the display easier to control from a browser.
 
 - **Aircraft radar:** Added local tar1090 feeds alongside adsb.fi, plus position trails, adjustable map detail, airline badges, lake outlines and airport labels with runway indicators. Flight details can show the full aircraft model, airline name and photo.
-- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT and OpenCode Go quotas.
+- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT, Claude and OpenCode Go quotas.
 - **Weather radar:** Made RainViewer the source for animated precipitation maps. CHMI still powers the optional rain-based screen rotation.
 - **Controls and tools:** Added the circular screen selector, an interactive browser preview with PNG capture, and a [Docker build and flashing workflow](BUILD_AND_FLASH.md).
 - **Removed features:** The interface is English-only. The electricity price and generation screens, exchange rates, cryptocurrency, 3D-print monitoring and the Home Assistant data endpoint were removed.

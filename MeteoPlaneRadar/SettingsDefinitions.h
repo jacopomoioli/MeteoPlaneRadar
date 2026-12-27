@@ -64,6 +64,7 @@ enum class Write : uint8_t { Immediate, Debounced, Grouped };
   X(SquawkAlert, "squawkAlert", "Emergency squawk alert", "sqAl", Bool, true, 0, 1, Clamp, Immediate) \
   X(UsageChatGPT, "usageChatGPT", "ChatGPT AI Usage provider", "useChatGPT", Bool, true, 0, 1, Clamp, Immediate) \
   X(UsageOpenCode, "usageOpenCode", "OpenCode Go AI Usage provider", "useOpenCode", Bool, false, 0, 1, Clamp, Immediate) \
+  X(UsageClaude, "usageClaude", "Claude AI Usage provider", "useClaude", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerQuotaReset, "buzzerQuotaReset", "Buzzer on quota reset", "buzzQReset", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerQuotaEmpty, "buzzerQuotaEmpty", "Buzzer on empty quota", "buzzQEmpty", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerSquawk, "buzzerSquawk", "Buzzer on emergency squawk", "buzzSquawk", Bool, false, 0, 1, Clamp, Immediate) \
@@ -105,7 +106,7 @@ inline constexpr CoordinateDef Latitude = {{"lat", "Latitude", nullptr, true}, "
 inline constexpr CoordinateDef Longitude = {{"lon", "Longitude", nullptr, true}, "lon", DEFAULT_LON, -180, 180};
 inline constexpr char HasLocation[] = "hasLoc";
 
-enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, Count };
+enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, ClaudeUrl, Count };
 struct TextDef {
   Field field;
   const char* storage;
@@ -116,6 +117,7 @@ inline constexpr TextDef Texts[] = {
   {{"watch", "Watched callsign or ICAO"}, "watch", 9, false},
   {{"tar1090Url", "tar1090 feed URL"}, "tar1090Url", TAR1090_URL_MAX, true},
   {{"chatGPTQuotaUrl", "AI Usage feed URL (ChatGPT bridge)"}, "quotaUrl", CHATGPT_QUOTA_URL_MAX, true},
+  {{"claudeQuotaUrl", "AI Usage feed URL (Claude bridge)"}, "claudeUrl", CLAUDE_QUOTA_URL_MAX, true},
 };
 inline constexpr const TextDef& Definition(Text id) { return Texts[static_cast<uint8_t>(id)]; }
 inline constexpr uint8_t TextCount = static_cast<uint8_t>(Text::Count);

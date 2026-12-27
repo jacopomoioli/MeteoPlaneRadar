@@ -129,6 +129,9 @@ bool Settings_UsageChatGPT();
 void Settings_SetUsageChatGPT(bool on);
 bool Settings_UsageOpenCode();
 void Settings_SetUsageOpenCode(bool on);
+const char* Settings_ClaudeQuotaUrl();
+bool Settings_UsageClaude();
+void Settings_SetUsageClaude(bool on);
 // Display/swipe order: positions 0..USAGE_PROVIDER_COUNT-1 hold provider IDs.
 uint8_t Settings_UsageOrder(uint8_t index);
 bool Settings_SetUsageOrder(const uint8_t* order, uint8_t count);

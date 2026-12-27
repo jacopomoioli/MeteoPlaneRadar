@@ -381,8 +381,20 @@
       <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
         <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
                placeholder="http://192.168.1.20:8765/quota"></div>
-      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
-      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+      <p class="hint">Run the quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When more than one provider is enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-claude">
+      <h2>Claude</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="Claude display order">
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="-1" aria-label="Move Claude up">↑</button>
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="1" aria-label="Move Claude down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageClaude"><span>Enable Claude provider</span></label></div>
+      <div class="row"><label for="claudeQuotaUrl">Claude bridge feed URL</label>
+        <input type="url" id="claudeQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/claude"></div>
+      <p class="hint">Served by the same quota bridge as ChatGPT, at /claude. Claude is shown in orange.</p>
     </div>
     <div class="card" id="usageCard-opencode">
       <h2>OpenCode Go</h2>

@@ -655,8 +655,20 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
         <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
                placeholder="http://192.168.1.20:8765/quota"></div>
-      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
-      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+      <p class="hint">Run the quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When more than one provider is enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-claude">
+      <h2>Claude</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="Claude display order">
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="-1" aria-label="Move Claude up">↑</button>
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="1" aria-label="Move Claude down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageClaude"><span>Enable Claude provider</span></label></div>
+      <div class="row"><label for="claudeQuotaUrl">Claude bridge feed URL</label>
+        <input type="url" id="claudeQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/claude"></div>
+      <p class="hint">Served by the same quota bridge as ChatGPT, at /claude. Claude is shown in orange.</p>
     </div>
     <div class="card" id="usageCard-opencode">
       <h2>OpenCode Go</h2>
@@ -1368,6 +1380,7 @@ async function errorText(response,body){
   planeSource:"Aircraft source must be adsb.fi (0) or tar1090 (1).",
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
   chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
+  claudeQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
@@ -1525,6 +1538,8 @@ const AUTO = [
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
   ["usageChatGPT","change","usageChatGPT",e=>e.checked],
   ["usageOpenCode","change","usageOpenCode",e=>e.checked],
+  ["claudeQuotaUrl","change","claudeQuotaUrl",e=>e.value.trim()],
+  ["usageClaude","change","usageClaude",e=>e.checked],
   ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
   ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
@@ -1738,7 +1753,7 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- usageChatGPT:true,usageOpenCode:false,tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,usageClaude:false,tar1090Url:"",chatGPTQuotaUrl:"",claudeQuotaUrl:"",watch:"",
 };
 function usageKeyState(){
  if(!$("openCodeKeyState"))return;
@@ -1771,7 +1786,7 @@ async function clearUsageKey(){
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
 
-const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
+const USAGE_PROVIDER_KEYS=["chatgpt","opencode","claude"];
 function currentUsageOrder(){
  const wrapper=$("usageProviderCards");
  if(!wrapper)return USAGE_PROVIDER_KEYS.slice();

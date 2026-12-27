@@ -19,13 +19,15 @@ constexpr char PasswordStorage[] = "pw";
 constexpr char OpenCodeKeyStorage[] = "ocKey";
 constexpr char UsageOrderStorage[] = "usageOrder";
 constexpr uint8_t DefaultUsageOrder[USAGE_PROVIDER_COUNT] = {
-  USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO
+  USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
 };
 char ssids[WIFI_SLOTS][33] = {};
 char wifiPasswords[WIFI_SLOTS][65] = {};
 char adminPassword[33] = "";
 char openCodeUsageKey[OPENCODE_API_KEY_MAX + 1] = "";
-uint8_t usageOrder[USAGE_PROVIDER_COUNT] = {USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO};
+uint8_t usageOrder[USAGE_PROVIDER_COUNT] = {
+  USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
+};
 
 int32_t numbers[] = {
 #define SETTING_INITIAL(id, key, label, nvs, type, init, ...) init,
@@ -39,7 +41,8 @@ bool isNight = false;
 char watchedCallsign[Definition(Text::Watch).max + 1] = "";
 char tar1090Url[Definition(Text::Tar1090).max + 1] = "";
 char quotaUrl[Definition(Text::QuotaUrl).max + 1] = "";
-char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl};
+char claudeUrl[Definition(Text::ClaudeUrl).max + 1] = "";
+char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl, claudeUrl};
 uint16_t altitudeBands[] = {BandItems[0].initial, BandItems[1].initial, BandItems[2].initial};
 uint16_t altitudeColors[] = {ColorItems[0].initial, ColorItems[1].initial, ColorItems[2].initial, ColorItems[3].initial};
 uint8_t mapFlags = MapDefault;
@@ -292,7 +295,10 @@ void Settings_Begin() {
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   if (prefs.isKey(UsageOrderStorage)) {
     uint8_t stored[USAGE_PROVIDER_COUNT] = {};
-    if (prefs.getBytes(UsageOrderStorage, stored, sizeof(stored)) == sizeof(stored) &&
+    const size_t length = prefs.getBytes(UsageOrderStorage, stored, sizeof(stored));
+    // Orders saved before Claude was added list the first two providers only.
+    if (length == USAGE_PROVIDER_CLAUDE) stored[length] = USAGE_PROVIDER_CLAUDE;
+    if ((length == sizeof(stored) || length == USAGE_PROVIDER_CLAUDE) &&
         validUsageOrder(stored, USAGE_PROVIDER_COUNT)) {
       memcpy(usageOrder, stored, sizeof(usageOrder));
     }
@@ -472,6 +478,9 @@ bool Settings_UsageChatGPT() { return ReadNumber(Number::UsageChatGPT); }
 void Settings_SetUsageChatGPT(bool on) { WriteNumber(Number::UsageChatGPT, on); }
 bool Settings_UsageOpenCode() { return ReadNumber(Number::UsageOpenCode); }
 void Settings_SetUsageOpenCode(bool on) { WriteNumber(Number::UsageOpenCode, on); }
+const char* Settings_ClaudeQuotaUrl() { return ReadText(Text::ClaudeUrl); }
+bool Settings_UsageClaude() { return ReadNumber(Number::UsageClaude); }
+void Settings_SetUsageClaude(bool on) { WriteNumber(Number::UsageClaude, on); }
 uint8_t Settings_UsageOrder(uint8_t index) {
   return index < USAGE_PROVIDER_COUNT ? usageOrder[index] : 0xFF;
 }

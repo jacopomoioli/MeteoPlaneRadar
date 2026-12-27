@@ -144,12 +144,28 @@ int main(int argc, char** argv) {
   check(R"({"usageChatGPT":false})", true, true);
   assert(!Settings_UsageChatGPT() && Settings_UsageOpenCode());
   check(R"({"usageOpenCode":false})", false);
+  assert(!Settings_UsageClaude());
+  check(R"({"usageClaude":true,"usageOpenCode":false})", true, true);
+  assert(Settings_UsageClaude() && !Settings_UsageOpenCode());
+  check(R"({"usageClaude":false})", false);
+  check(R"({"usageClaude":false,"usageOpenCode":true})", true, true);
+  check(R"({"claudeQuotaUrl":"not a url"})", false);
+  check(R"({"claudeQuotaUrl":"http://192.168.1.20:8765/claude"})", true, true);
+  assert(strcmp(Settings_ClaudeQuotaUrl(), "http://192.168.1.20:8765/claude") == 0);
+  assert(!*Settings_ChatGPTQuotaUrl());
   check(R"({"usageChatGPT":false,"usageOpenCode":false})", false);
   check(R"({"usageChatGPT":true})", true, true);
   assert(Settings_UsageChatGPT() && Settings_UsageOpenCode());
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
+  check(R"({"usageOrder":["claude","opencode","chatgpt"]})", true, true);
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CLAUDE);
+  check(R"({"usageOrder":["claude","chatgpt"]})", false);
+  check(R"({"usageOrder":["claude","opencode","chatgpt","claude"]})", false);
+  // Backups from before Claude list two providers.
   check(R"({"usageOrder":["opencode","chatgpt"]})", true, true);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
   check(R"({"usageOrder":["chatgpt"]})", false);
@@ -171,4 +187,18 @@ int main(int argc, char** argv) {
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
   assert(!Settings_HasOpenCodeUsageKey());
+
+  // An order stored by firmware without Claude keeps its two positions.
+  {
+    Preferences store;
+    const uint8_t legacy[] = {USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CHATGPT};
+    store.begin("", false);
+    store.putBytes("usageOrder", legacy, sizeof(legacy));
+    store.end();
+  }
+  Settings_Begin();
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
+  Settings_ClearAll();
 }

@@ -23,6 +23,9 @@ constexpr int RING_WIDTH = 27;
 constexpr uint16_t TRACK = 0x2105;
 constexpr uint16_t WEEK_GREEN = 0x1E6F;
 constexpr uint16_t FIVE_GREEN = 0x4EEB;
+// Claude keeps its own hue so the active provider is obvious at a glance.
+constexpr uint16_t CLAUDE_WEEK = 0xDBAA;
+constexpr uint16_t CLAUDE_FIVE = 0xFC66;
 constexpr uint16_t AMBER = 0xFE46;
 constexpr uint16_t QUOTA_RED = 0xF9A7;
 constexpr uint16_t SECONDARY = 0xBDF7;
@@ -53,11 +56,13 @@ struct ProviderState {
 };
 
 FeedJob job;
-ProviderState states[2];
+ProviderState states[USAGE_PROVIDER_COUNT];
 uint8_t activeProvider = 0xFF;
 char chatGptConfigUrl[CHATGPT_QUOTA_URL_MAX + 1] = "";
+char claudeConfigUrl[CLAUDE_QUOTA_URL_MAX + 1] = "";
 char openCodeConfigKey[OPENCODE_API_KEY_MAX + 1] = "";
 uint8_t requestProvider = USAGE_PROVIDER_CHATGPT;
+static_assert(CLAUDE_QUOTA_URL_MAX == CHATGPT_QUOTA_URL_MAX, "requestUrl holds either feed URL");
 char requestUrl[CHATGPT_QUOTA_URL_MAX + 1] = "";
 char requestKey[OPENCODE_API_KEY_MAX + 1] = "";
 int fetchStatus = 0;
@@ -111,13 +116,13 @@ bool parseFeedWindow(const JsonObjectConst& row, QuotaWindow& out) {
   return true;
 }
 
-bool parseChatGptFeed(const String& body) {
+bool parseBridgeFeed(const String& body, const char* providerName) {
   JsonDocument doc;
   if (body.length() > 2048 || deserializeJson(doc, body)) return false;
   const JsonArrayConst windows = doc["windows"].as<JsonArrayConst>();
   if (windows.isNull()) return false;
 
-  setProviderName(result.provider, sizeof(result.provider), "ChatGPT");
+  setProviderName(result.provider, sizeof(result.provider), providerName);
   if (const char* name = doc["provider"]["name"].as<const char*>()) {
     setProviderName(result.provider, sizeof(result.provider), name);
   }
@@ -181,13 +186,18 @@ void fetchUsage() {
   } else {
     if (!Net_GetString(requestUrl, body, "AIUSAGE",
                        strncmp(requestUrl, "https://", 8) == 0, nullptr, &fetchStatus)) return;
-    resultReady = parseChatGptFeed(body);
+    resultReady = parseBridgeFeed(body, requestProvider == USAGE_PROVIDER_CLAUDE ? "Claude" : "ChatGPT");
   }
+}
+
+const char* bridgeUrl(uint8_t provider) {
+  return provider == USAGE_PROVIDER_CLAUDE ? Settings_ClaudeQuotaUrl() : Settings_ChatGPTQuotaUrl();
 }
 
 bool providerEnabled(uint8_t provider) {
   if (provider == USAGE_PROVIDER_CHATGPT) return Settings_UsageChatGPT();
   if (provider == USAGE_PROVIDER_OPENCODE_GO) return Settings_UsageOpenCode();
+  if (provider == USAGE_PROVIDER_CLAUDE) return Settings_UsageClaude();
   return false;
 }
 
@@ -200,7 +210,7 @@ uint8_t firstEnabledProvider() {
 }
 
 void resetProvider(uint8_t provider) {
-  if (provider > USAGE_PROVIDER_OPENCODE_GO) return;
+  if (provider >= USAGE_PROVIDER_COUNT) return;
   states[provider] = {};
   redraw = true;
 }
@@ -214,9 +224,7 @@ void activateProvider(uint8_t provider) {
 bool requestStillCurrent() {
   if (requestProvider == USAGE_PROVIDER_OPENCODE_GO)
     return strcmp(requestKey, Settings_OpenCodeUsageKey()) == 0;
-  if (requestProvider == USAGE_PROVIDER_CHATGPT)
-    return strcmp(requestUrl, Settings_ChatGPTQuotaUrl()) == 0;
-  return false;
+  return strcmp(requestUrl, bridgeUrl(requestProvider)) == 0;
 }
 
 void publishUsage() {
@@ -249,11 +257,11 @@ void publishUsage() {
   redraw = true;
 }
 
-uint16_t ringColor(float remaining, uint16_t green) {
-  // Keep the band green with ample quota, then move through amber to red.
-  if (remaining >= 60) return green;
-  if (remaining >= 20) return UI_Blend565(green, AMBER, lroundf((60 - remaining) * 15 / 40));
-  return UI_Blend565(AMBER, QUOTA_RED, lroundf((20 - remaining) * 15 / 20));
+uint16_t ringColor(float remaining, uint16_t ample, uint16_t low) {
+  // Keep the provider colour with ample quota, then move through low to red.
+  if (remaining >= 60) return ample;
+  if (remaining >= 20) return UI_Blend565(ample, low, lroundf((60 - remaining) * 15 / 40));
+  return UI_Blend565(low, QUOTA_RED, lroundf((20 - remaining) * 15 / 20));
 }
 
 struct Point {
@@ -275,11 +283,12 @@ void drawRingLabel(const char* label, int y, bool filled, uint16_t unfilledText 
   UI_TextCentered(label, y, filled ? C_BLACK : unfilledText, 2);
 }
 
-void drawRing(int radius, const QuotaWindow& window, const char* label, uint16_t green) {
+void drawRing(int radius, const QuotaWindow& window, const char* label,
+              uint16_t ample, uint16_t low) {
   const int inner = radius - RING_WIDTH;
   const float remaining = window.remaining;
   const bool full = remaining >= 100;
-  const uint16_t color = ringColor(remaining < 0 ? 0 : remaining, green);
+  const uint16_t color = ringColor(remaining < 0 ? 0 : remaining, ample, low);
   gfx->fillCircle(CX, CY, radius, full ? color : TRACK);
   gfx->fillCircle(CX, CY, inner, C_BLACK);
 
@@ -327,11 +336,14 @@ void formatCountdown(const QuotaWindow& window, time_t now, char* text, size_t c
 
 bool ScreenChatGPT_Tick() {
   const unsigned long now = millis();
-  const char* url = Settings_ChatGPTQuotaUrl();
   const char* key = Settings_OpenCodeUsageKey();
-  if (strcmp(chatGptConfigUrl, url) != 0) {
-    strlcpy(chatGptConfigUrl, url, sizeof(chatGptConfigUrl));
+  if (strcmp(chatGptConfigUrl, Settings_ChatGPTQuotaUrl()) != 0) {
+    strlcpy(chatGptConfigUrl, Settings_ChatGPTQuotaUrl(), sizeof(chatGptConfigUrl));
     resetProvider(USAGE_PROVIDER_CHATGPT);
+  }
+  if (strcmp(claudeConfigUrl, Settings_ClaudeQuotaUrl()) != 0) {
+    strlcpy(claudeConfigUrl, Settings_ClaudeQuotaUrl(), sizeof(claudeConfigUrl));
+    resetProvider(USAGE_PROVIDER_CLAUDE);
   }
   if (strcmp(openCodeConfigKey, key) != 0) {
     strlcpy(openCodeConfigKey, key, sizeof(openCodeConfigKey));
@@ -349,6 +361,7 @@ bool ScreenChatGPT_Tick() {
   }
 
   const uint8_t provider = activeProvider;
+  const char* url = bridgeUrl(provider);
   ProviderState& state = states[provider];
   const bool configured = provider == USAGE_PROVIDER_OPENCODE_GO ? *key != '\0' : *url != '\0';
   const bool slowFailure = provider == USAGE_PROVIDER_OPENCODE_GO &&
@@ -410,28 +423,31 @@ void ScreenChatGPT_Draw() {
 
   uint8_t provider = activeProvider;
   if (!providerEnabled(provider)) provider = firstEnabledProvider();
-  const char* url = Settings_ChatGPTQuotaUrl();
+  const bool claude = provider == USAGE_PROVIDER_CLAUDE;
+  const char* url = bridgeUrl(provider);
   const char* key = Settings_OpenCodeUsageKey();
   const ProviderState* state = provider == 0xFF ? nullptr : &states[provider];
   bool current = state && provider == activeProvider && state->haveSnapshot;
   if (current) {
     if (provider == USAGE_PROVIDER_OPENCODE_GO) current = strcmp(key, openCodeConfigKey) == 0;
-    else current = strcmp(url, chatGptConfigUrl) == 0;
+    else current = strcmp(url, claude ? claudeConfigUrl : chatGptConfigUrl) == 0;
   }
   const UsageSnapshot shown = current ? state->snapshot : UsageSnapshot{};
   const char* providerName = provider == 0xFF
       ? "AI Usage"
       : (shown.provider[0]
           ? shown.provider
-          : (provider == USAGE_PROVIDER_OPENCODE_GO ? "OpenCode Go" : "ChatGPT"));
+          : (provider == USAGE_PROVIDER_OPENCODE_GO ? "OpenCode Go" : claude ? "Claude" : "ChatGPT"));
 
-  drawRing(194, shown.weekly, "Weekly", WEEK_GREEN);
-  drawRing(161, shown.fiveHours, "5 Hours", FIVE_GREEN);
+  // Claude goes straight from orange to red: amber would look like the low
+  // quota warning of the green providers.
+  drawRing(194, shown.weekly, "Weekly", claude ? CLAUDE_WEEK : WEEK_GREEN, claude ? CLAUDE_WEEK : AMBER);
+  drawRing(161, shown.fiveHours, "5 Hours", claude ? CLAUDE_FIVE : FIVE_GREEN, claude ? CLAUDE_FIVE : AMBER);
 
   const time_t now = Outside_TimeValid() ? time(nullptr) : 0;
   char line[48];
   char tail[32];
-  UI_TextCentered(providerName, 144, C_WHITE, 2);
+  UI_TextCentered(providerName, 144, claude ? CLAUDE_FIVE : C_WHITE, 2);
   formatCountdown(shown.fiveHours, now, line, sizeof(line));
   UI_TextCentered(line, 179, C_WHITE, Layout_TextW(line, 5) <= 232 ? 5 : 3);
   UI_TextCentered("Until 5-hour reset", 223, SECONDARY, 2);
@@ -458,7 +474,7 @@ void ScreenChatGPT_Draw() {
     }
     snprintf(line, sizeof(line), "Resets in %s", tail);
     UI_TextCentered(line, 334, SECONDARY, 1);
-  } else {
+  } else if (!claude) {
     if (shown.resets >= 0)
       snprintf(line, sizeof(line), "%d banked reset%s", shown.resets, shown.resets == 1 ? "" : "s");
     else
