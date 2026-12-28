@@ -14,6 +14,12 @@ c++ -std=c++17 -Itests/host -IMeteoPlaneRadar tests/navigation.cpp \
   MeteoPlaneRadar/Gestures.cpp MeteoPlaneRadar/RadarLayout.cpp -o build/host/navigation
 build/host/navigation
 c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src \
+  tests/aircraft_label.cpp -o build/host/aircraft_label
+build/host/aircraft_label
+c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src \
+  tests/route_label.cpp MeteoPlaneRadar/Route.cpp -o build/host/route_label
+build/host/route_label
+c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src \
   tests/settings.cpp MeteoPlaneRadar/Settings*.cpp MeteoPlaneRadar/ScreenSchedule.cpp \
   MeteoPlaneRadar/WorldClock.cpp \
   -o build/host/settings

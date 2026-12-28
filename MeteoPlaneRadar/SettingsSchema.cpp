@@ -83,6 +83,9 @@ bool validConfigField(const char* key, JsonVariantConst value) {
     const char* text = value.as<const char*>();
     return strcmp(text, option.on) == 0 || strcmp(text, option.off) == 0;
   }
+  for (const auto& option : PlaneLabelOptions) {
+    if (strcmp(key, option.field.key) == 0) return value.is<bool>();
+  }
   if (strcmp(key, AltBands.field.key) == 0) {
     const JsonArrayConst array = value.as<JsonArrayConst>();
     return array.size() == BandCount && validArray(array, AltBands, BandCount) &&
@@ -270,6 +273,9 @@ void Settings_Describe(JsonObject out) {
       setting["default"] = enabled;
     }
   }
+  for (const auto& option : PlaneLabelOptions) {
+    describe(out, option.field)["default"] = (PlaneLabelsDefault & option.flag) != 0;
+  }
   describeArray(out, AltBands, BandItems, BandCount);
   describeArray(out, AltColors, ColorItems, ColorCount);
   {
@@ -316,6 +322,10 @@ void Settings_ToJson(JsonObject out) {
     const bool enabled = (Settings_PlaneMapFlags() & option.flag) != 0;
     if (option.on) out[option.field.key] = enabled ? option.on : option.off;
     else out[option.field.key] = enabled;
+  }
+  const uint8_t labels = Settings_GetPlaneLabels();
+  for (const auto& option : PlaneLabelOptions) {
+    out[option.field.key] = (labels & option.flag) != 0;
   }
   JsonArray bands = out[AltBands.field.key].to<JsonArray>();
   for (size_t i = 0; i < BandCount; ++i) bands.add(Settings_AltBandM(i));
@@ -393,6 +403,15 @@ bool Settings_FromJson(JsonObjectConst in) {
     WriteMapFlags(flags);
     changed = true;
   }
+
+  uint8_t labels = Settings_GetPlaneLabels();
+  for (const auto& option : PlaneLabelOptions) {
+    const JsonVariantConst value = in[option.field.key];
+    if (!value.is<bool>()) continue;
+    if (value.as<bool>()) labels |= option.flag;
+    else labels &= ~option.flag;
+  }
+  changed |= WritePlaneLabels(labels);
 
   const JsonArrayConst bands = in[AltBands.field.key];
   if (bands.size() == BandCount) {

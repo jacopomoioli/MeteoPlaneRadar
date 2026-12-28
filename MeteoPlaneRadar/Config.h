@@ -179,7 +179,7 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 
 // ---------------------------------------------------------------------------
 //  Flight route lookup (adsb.lol) - free, no key, no registration.
-//  Asked only when an aircraft's detail is opened, one aircraft at a time.
+//  Used by aircraft details and optional route/flight labels, one at a time.
 //  The full path is BASE/{callsign}/{lat}/{lon} - the position goes with the
 //  request so the server can say whether the route fits where the aircraft
 //  actually is (see Route.h).

@@ -47,6 +47,7 @@ const WorldClockZone* clockZones[CLOCK_ZONE_SLOTS] = {};
 uint16_t altitudeBands[] = {BandItems[0].initial, BandItems[1].initial, BandItems[2].initial};
 uint16_t altitudeColors[] = {ColorItems[0].initial, ColorItems[1].initial, ColorItems[2].initial, ColorItems[3].initial};
 uint8_t mapFlags = MapDefault;
+uint8_t planeLabels = PlaneLabelsDefault;
 uint32_t screenMask = DefaultScreens;
 uint8_t activeScreen = ActiveScreenDefault;
 
@@ -235,6 +236,14 @@ void WriteMapFlags(uint8_t flags) {
   prefs.end();
 }
 
+bool WritePlaneLabels(uint8_t flags) {
+  if (flags == planeLabels || !prefs.begin(Namespace, false)) return false;
+  const bool saved = prefs.putUChar(PlaneLabelsStorage, flags) != 0;
+  prefs.end();
+  if (saved) planeLabels = flags;
+  return saved;
+}
+
 uint32_t EnabledScreens() { return screenMask; }
 
 bool WriteScreens(uint32_t mask) {
@@ -293,6 +302,9 @@ void Settings_Begin() {
   const uint8_t savedMap = prefs.getUChar(MapStorage, MapDefault);
   mapFlags = savedMap & knownMapFlags;
   if (!(savedMap & MapAirlineSaved)) mapFlags |= AirlineDefaults;
+  uint8_t knownPlaneLabels = 0;
+  for (const auto& option : PlaneLabelOptions) knownPlaneLabels |= option.flag;
+  planeLabels = prefs.getUChar(PlaneLabelsStorage, PlaneLabelsDefault) & knownPlaneLabels;
   if (!prefs.isKey(Definition(Number::PlaneAlertMode).storage) && !prefs.getBool("paDet", true)) {
     setNumber(Number::PlaneAlertMode, PA_MODE_RADAR);
   }
@@ -561,6 +573,7 @@ void Settings_SetShowRoute(bool on) { WriteNumber(Number::ShowRoute, on); }
 uint8_t Settings_RouteSrc() { return ReadNumber(Number::RouteSource); }
 void Settings_SetRouteSrc(uint8_t source) { WriteNumber(Number::RouteSource, source); }
 uint8_t Settings_PlaneMapFlags() { return mapFlags; }
+uint8_t Settings_GetPlaneLabels() { return planeLabels; }
 bool Settings_OnlineMap() { return ReadNumber(Number::OnlineMap); }
 uint8_t Settings_MapStyle() { return ReadNumber(Number::MapStyle); }
 const char* Settings_CartoApiKey() { return cartoApiKey; }
@@ -725,6 +738,7 @@ void Settings_ClearAll() {
   hasLocation = false;
   isNight = false;
   mapFlags = MapDefault;
+  planeLabels = PlaneLabelsDefault;
   screenMask = DefaultScreens;
   activeScreen = ActiveScreenDefault;
   memset(adminPassword, 0, sizeof(adminPassword));

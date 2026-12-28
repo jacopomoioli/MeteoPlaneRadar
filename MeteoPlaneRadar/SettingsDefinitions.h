@@ -169,6 +169,22 @@ inline constexpr uint8_t MapDefault = PLANE_MAP_LAKES | PLANE_MAP_AIRPORTS | PLA
 inline constexpr char MapStorage[] = "planeMap";
 inline constexpr uint8_t MapAirlineSaved = 1u << 7;
 
+struct PlaneLabelOption {
+  Field field;
+  PlaneLabelFlag flag;
+};
+inline constexpr PlaneLabelOption PlaneLabelOptions[] = {
+  {{"planeLabelCallsign", "Show callsign in aircraft labels"}, PLANE_LABEL_CALLSIGN},
+  {{"planeLabelFlight", "Show flight number in aircraft labels"}, PLANE_LABEL_FLIGHT},
+  {{"planeLabelRoute", "Show route in aircraft labels"}, PLANE_LABEL_ROUTE},
+  {{"planeLabelRegistration", "Show registration in aircraft labels"}, PLANE_LABEL_REGISTRATION},
+  {{"planeLabelType", "Show aircraft type in aircraft labels"}, PLANE_LABEL_TYPE},
+  {{"planeLabelAltitude", "Show altitude in aircraft labels"}, PLANE_LABEL_ALTITUDE},
+  {{"planeLabelSpeed", "Show speed in aircraft labels"}, PLANE_LABEL_SPEED},
+};
+inline constexpr uint8_t PlaneLabelsDefault = PLANE_LABEL_CALLSIGN;
+inline constexpr char PlaneLabelsStorage[] = "planeLabels";
+
 inline constexpr Field Screens = {"screens", "Enabled screens", "Keep at least one data screen enabled.", true};
 inline constexpr uint32_t ScreenBit(uint8_t id) { return id < 32 ? uint32_t{1} << id : 0; }
 inline constexpr uint32_t LegacyScreens = ScreenBit(SCREEN_CLOCK_I) | ScreenBit(SCREEN_PLANES_I)
@@ -192,6 +208,7 @@ bool ValidText(Text id, const char* value);
 bool WriteClockZone(uint8_t slot, const char* value);
 bool ValidBands(uint16_t first, uint16_t middle, uint16_t last);
 void WriteMapFlags(uint8_t flags);
+bool WritePlaneLabels(uint8_t flags);
 uint32_t EnabledScreens();
 bool WriteScreens(uint32_t mask);
 }

@@ -165,6 +165,66 @@ static void checkMapStyle() {
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
 }
 
+static void checkPlaneLabels() {
+  const struct {
+    const char* key;
+    PlaneLabelFlag flag;
+  } labels[] = {
+    {"planeLabelCallsign", PLANE_LABEL_CALLSIGN},
+    {"planeLabelFlight", PLANE_LABEL_FLIGHT},
+    {"planeLabelRoute", PLANE_LABEL_ROUTE},
+    {"planeLabelRegistration", PLANE_LABEL_REGISTRATION},
+    {"planeLabelType", PLANE_LABEL_TYPE},
+    {"planeLabelAltitude", PLANE_LABEL_ALTITUDE},
+    {"planeLabelSpeed", PLANE_LABEL_SPEED},
+  };
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  uint8_t expected = PLANE_LABEL_CALLSIGN;
+  assert(Settings_GetPlaneLabels() == expected);
+  assert(config["planeAirlineLogos"] == true);
+
+  String error;
+  for (const auto& label : labels) {
+    const bool enabledByDefault = label.flag == PLANE_LABEL_CALLSIGN;
+    assert(config[label.key].is<bool>() && config[label.key] == enabledByDefault);
+    assert(schema[label.key]["default"].is<bool>() && schema[label.key]["default"] == enabledByDefault);
+    assert(schema[label.key]["restart"] == false && !Settings_RequiresRestart(label.key));
+
+    JsonDocument patch;
+    patch[label.key] = 1;
+    assert(!Settings_Validate(patch.as<JsonObjectConst>(), error));
+    patch[label.key] = !enabledByDefault;
+    assert(Settings_Validate(patch.as<JsonObjectConst>(), error));
+    assert(Settings_FromJson(patch.as<JsonObjectConst>()));
+    assert(!Settings_FromJson(patch.as<JsonObjectConst>()));
+    expected ^= label.flag;
+    Settings_Begin();
+    assert(Settings_GetPlaneLabels() == expected);
+    assert(Settings_PlaneMapFlags() & PLANE_MAP_AIRLINE_LOGOS);
+  }
+  check(R"({"planeAirlineLogos":false})", true, true);
+  Settings_Begin();
+  assert(Settings_GetPlaneLabels() == expected);
+  assert(!(Settings_PlaneMapFlags() & PLANE_MAP_AIRLINE_LOGOS));
+
+  JsonDocument backup, clear;
+  Settings_Export(backup.to<JsonObject>());
+  for (const auto& label : labels) {
+    assert(backup[label.key].is<bool>() && backup[label.key] == ((expected & label.flag) != 0));
+    clear[label.key] = false;
+  }
+  assert(Settings_Validate(clear.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(clear.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(Settings_GetPlaneLabels() == 0);
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(backup.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(Settings_GetPlaneLabels() == expected);
+}
+
 int main(int argc, char** argv) {
   Settings_Begin();
   JsonDocument config, schema;
@@ -252,6 +312,7 @@ int main(int argc, char** argv) {
     assert(Settings_OnlineMap());
   }
   checkMapStyle();
+  checkPlaneLabels();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);
   check(R"({"notASetting":1})", false);
@@ -333,6 +394,7 @@ int main(int argc, char** argv) {
   assert(!Settings_ClockZone(0) && !Settings_ClockZone(2));
   assert(!Settings_OnlineMap());
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
+  assert(Settings_GetPlaneLabels() == PLANE_LABEL_CALLSIGN);
   assert(Settings_UsageChatGPT());
   assert(!Settings_UsageOpenCode());
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
@@ -342,4 +404,5 @@ int main(int argc, char** argv) {
   Settings_Begin();
   assert(!Settings_HasCartoApiKey());
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
+  assert(Settings_GetPlaneLabels() == PLANE_LABEL_CALLSIGN);
 }

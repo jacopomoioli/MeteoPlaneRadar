@@ -14,6 +14,7 @@
 #include "ScreenManager.h"
 #include "Gestures.h"
 #include "Display_ST7701.h"
+#include "DisplaySync.h"
 #include "SettingsSchema.h"
 #include "ISSData.h"
 #include "Settings.h"
@@ -238,7 +239,7 @@ static void handlePostConfig() {
     else          s_pend.clear();
   }
 
-  Settings_FromJson(doc.as<JsonObjectConst>());
+  if (Settings_FromJson(doc.as<JsonObjectConst>())) DisplaySync::request();
 
   // Applied straight away - these are the ones you want to see change while
   // you are still looking at the slider.

@@ -1,4 +1,5 @@
 #include "AircraftMap.h"
+#include "DisplaySync.h"
 #include "FeedJobs.h"
 #include "MapCache.h"
 #include "MapProjection.h"
@@ -27,9 +28,13 @@ MapKey view(int range) {
   return {Settings_Lat(), Settings_Lon(), range, Settings_TopBearing(), style};
 }
 
-bool same(const MapKey& a, const MapKey& b) {
+bool sameViewport(const MapKey& a, const MapKey& b) {
   return a.lat == b.lat && a.lon == b.lon && a.rangeKm == b.rangeKm &&
-         a.bearing == b.bearing && a.style == b.style;
+         a.bearing == b.bearing;
+}
+
+bool same(const MapKey& a, const MapKey& b) {
+  return sameViewport(a, b) && a.style == b.style;
 }
 
 // Only complete frames are visible.
@@ -167,7 +172,11 @@ void work() {
   }
   if (ty > projection.bottom) {
     timestamp = time(nullptr);
-    if (!MapCache_Save(request, frame, timestamp))
+    DisplaySync::savingMap.store(true);
+    const bool saved = MapCache_Save(request, frame, timestamp);
+    DisplaySync::savingMap.store(false);
+    DisplaySync::request();
+    if (!saved)
       Serial.println("Aircraft map: using RAM only");
     step = Step::Complete;
   }
@@ -175,6 +184,14 @@ void work() {
 
 void publish() {
   if (step == Step::Complete) {
+    // A style or key may have changed while the worker was finishing a tile.
+    if (!Settings_OnlineMap() || requestKey != Settings_CartoApiKey() ||
+        !same(request, view(request.rangeKm))) {
+      free(frame);
+      frame = nullptr;
+      step = Step::Load;
+      return;
+    }
     free(visible);
     visible = frame;
     frame = nullptr;
@@ -195,7 +212,7 @@ void publish() {
 
 const uint16_t* AircraftMap_Frame(int rangeKm) {
   return Settings_OnlineMap() && requestKey == Settings_CartoApiKey() &&
-         same(shown, view(rangeKm)) ? visible : nullptr;
+         sameViewport(shown, view(rangeKm)) ? visible : nullptr;
 }
 
 bool AircraftMap_IsLight(int rangeKm) {
@@ -220,8 +237,13 @@ bool AircraftMap_Tick(int rangeKm) {
   if (keyChanged || !same(request, wanted)) {
     redraw |= visible != nullptr;
     free(frame);
-    free(visible);
-    frame = visible = nullptr;
+    frame = nullptr;
+    // Retain a complete, aligned background until its replacement is ready.
+    // Never show it at a different scale, location, bearing or with a new key.
+    if (keyChanged || !sameViewport(shown, wanted)) {
+      free(visible);
+      visible = nullptr;
+    }
     failed = false;
     request = wanted;
     requestKey = Settings_CartoApiKey();

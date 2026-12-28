@@ -1,4 +1,5 @@
 #include "AircraftMap.h"
+#include "DisplaySync.h"
 #include "FeedJobs.h"
 #include "MapCache.h"
 #include "MapProjection.h"
@@ -85,6 +86,8 @@ bool MapCache_Load(const MapKey& key, uint16_t* pixels, uint32_t& stamp) {
 }
 
 bool MapCache_Save(const MapKey& key, const uint16_t* pixels, uint32_t stamp) {
+  assert(DisplaySync::needed());
+  assert(DisplaySync::needed());
   ++saves;
   auto& slot = cache[key.style != 0];
   slot.key = key;
@@ -111,6 +114,7 @@ int main() {
   for (int i = 0; i < 12; ++i) AircraftMap_Tick(25);
   auto* frame = AircraftMap_Frame(25);
   assert(frame && saves == 1 && !AircraftMap_Frame(50));
+  assert(DisplaySync::needed() && !DisplaySync::needed());
   MapProjection p;
   assert(p.init(Settings_Lat(), Settings_Lon(), 25, bearing));
   for (int y = 0; y < 480; ++y) {
@@ -141,8 +145,9 @@ int main() {
   assert(saves == 2 && AircraftMap_Frame(25));
   assert(!AircraftMap_IsLight(25));
   style = 1;
-  assert(!AircraftMap_Frame(25) && AircraftMap_Tick(25));
-  assert(!AircraftMap_IsLight(25));  // Built-in fallback during the download.
+  const auto* dark = AircraftMap_Frame(25);
+  assert(dark && AircraftMap_Tick(25));
+  assert(AircraftMap_Frame(25) == dark && !AircraftMap_IsLight(25));
   for (int i = 0; i < 12; ++i) AircraftMap_Tick(25);
   assert(AircraftMap_IsLight(25) && saves == 3 && cache[1].key.style == 1);
   const int warmDownloads = downloads;
@@ -157,8 +162,9 @@ int main() {
   assert(AircraftMap_Tick(25));
   assert(AircraftMap_IsLight(25) && downloads == warmDownloads);
   style = 2;
+  const auto* light = AircraftMap_Frame(25);
   AircraftMap_Tick(25);
-  assert(!AircraftMap_Frame(25));
+  assert(AircraftMap_Frame(25) == light && AircraftMap_IsLight(25));
   WiFi.online = true;
   for (int i = 0; i < 12; ++i) AircraftMap_Tick(25);
   assert(AircraftMap_IsLight(25) && saves == 4 && cache[1].key.style == 2);
@@ -177,7 +183,7 @@ int main() {
   night = true;
   assert(!AircraftMap_Tick(25));
   FeedJobs_Publish();
-  assert(!AircraftMap_Frame(25) && !AircraftMap_IsLight(25));
+  assert(AircraftMap_Frame(25) && !AircraftMap_IsLight(25));
   defer = false;
   assert(AircraftMap_Tick(25));
   assert(AircraftMap_Frame(25) && !AircraftMap_IsLight(25));

@@ -16,6 +16,7 @@
 #include "Settings.h"
 #include "Config.h"
 #include "Route.h"
+#include "AircraftLabel.h"
 #include "EuBorder.h"
 #include "UI.h"
 #include "Canvas16.h"
@@ -69,6 +70,8 @@ static unsigned long s_lastPollAt = 0;
 static bool s_pollNow = true;
 static bool  s_dataOk = false;
 static uint8_t s_drawnPlaneMap = 0;
+static uint8_t s_drawnLabels = 0;
+static bool s_drawnMetric = false;
 static bool s_drawnOnlineMap = false;
 static bool s_drawnMilitary = false;
 static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
@@ -342,6 +345,8 @@ bool ScreenPlanes_Tick() {
   if (Settings_OnlineMap() != s_drawnOnlineMap ||
       Settings_RadarDensity() != s_drawnDensity ||
       Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+      Settings_GetPlaneLabels() != s_drawnLabels ||
+      Settings_MetricUnits() != s_drawnMetric ||
       Settings_PlaneMilitary() != s_drawnMilitary ||
       Settings_AirlineLogoScalePct() != s_drawnAirlineLogoScale ||
       Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
@@ -554,6 +559,8 @@ void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
   s_drawnPlaneMap = Settings_PlaneMapFlags();
+  s_drawnLabels = Settings_GetPlaneLabels();
+  s_drawnMetric = Settings_MetricUnits();
   s_drawnOnlineMap = Settings_OnlineMap();
   s_drawnMilitary = Settings_PlaneMilitary();
   s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
@@ -765,38 +772,51 @@ void ScreenPlanes_Draw() {
                    stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f), iconScale, lightMap);
   }
 
-  // Important callsigns get first pick and do not spend the ordinary label
-  // budget. The ICAO address is a display fallback only.
+  // Priority targets get first pick. Limit automatic lookups to the nearest
+  // candidates so a busy screen cannot cycle through the whole route cache.
   int ordinaryLabels = 0;
-  for (int j = 0; j < shown; ++j) {
+  int lookupCandidates = 0;
+  for (int j = 0; s_drawnLabels && j < shown; ++j) {
     const Target& target = targets[j];
     const bool priority = target.priority != Priority::Ordinary;
     if (!priority && ordinaryLabels >= density.ordinaryLabels) continue;
     const Aircraft& aircraft = list[target.index];
-    const char* label = aircraft.callsign[0] ? aircraft.callsign : aircraft.hex;
-    if (!label[0]) continue;
+    const RouteInfo* route = nullptr;
+    if ((s_drawnLabels & (PLANE_LABEL_FLIGHT | PLANE_LABEL_ROUTE)) && aircraft.callsign[0]) {
+      const bool fetch = !stale && !ScreenPlanes_DetailOpen() && !s_alertDetailAt &&
+                         lookupCandidates++ < ROUTE_CACHE_N / 2;
+      route = Route_ForLabel(aircraft.callsign, aircraft.lat, aircraft.lon, fetch);
+    }
+    const AircraftLabel label(aircraft, s_drawnLabels, s_drawnMetric, route);
+    if (!label.count) continue;
 
     const RadarLabelAnchor anchor{s_planeX[target.index], s_planeY[target.index], target.markerRadius};
     const uint8_t previousSlot = labelHistory.PreviousSlot(aircraft.hex);
     RadarLabelPlacement placed;
     uint8_t size = priority ? 2 : density.ordinaryTextSize;
-    if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
-                               previousSlot, Layout_Claim, placed)) {
-      if (!priority) continue;
+    const auto claim = [&]() {
+      return RadarLayout_ClaimLabel(anchor, label.columns * LY_CHAR_W(size),
+                                    label.count * (LY_CHAR_H(size) + 2) - 2,
+                                    previousSlot, Layout_Claim, placed);
+    };
+    if (!claim()) {
+      if (size == 1) continue;
       size = 1;
-      if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
-                                 previousSlot, Layout_Claim, placed)) continue;
+      if (!claim()) continue;
     }
     labelHistory.Remember(aircraft.hex, placed.slot);
     if (!priority) ++ordinaryLabels;
     const uint16_t textColor = target.emergency ? C_RED : target.watched ? C_GREEN :
                                target.alert ? C_CYAN : C_WHITE;
-    drawRadarText(label, placed.x, placed.y, lightMap && !priority ? LIGHT_MAP_INK : textColor,
-                  size, lightMap, priority ? C_BLACK : LIGHT_MAP_PAPER);
+    for (int line = 0; line < label.count; ++line) {
+      const int y = placed.y + line * (LY_CHAR_H(size) + 2);
+      drawRadarText(label.lines[line], placed.x, y, lightMap && !priority ? LIGHT_MAP_INK : textColor,
+                    size, lightMap, priority ? C_BLACK : LIGHT_MAP_PAPER);
+    }
   }
   labelHistory.EndFrame();
 
-  // Logos and geographic labels can only use space left after the callsigns.
+  // Logos and geographic labels use the space left after the text blocks.
   if (density.showLogos && (s_drawnPlaneMap & PLANE_MAP_AIRLINE_LOGOS)) {
     for (int j = 0; j < shown; ++j) {
       const Target& target = targets[j];

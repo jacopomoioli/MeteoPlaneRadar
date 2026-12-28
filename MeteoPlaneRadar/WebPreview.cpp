@@ -15,12 +15,22 @@
 #include <errno.h>
 #include <stdlib.h>
 
-// The snapshot buffer is sized to the most recently requested resolution.
-static NetworkClient s_previewClient;
-static uint16_t* s_previewFrame = nullptr;
-static size_t s_previewBytes = 0;
-static size_t s_previewOffset = 0;
-static uint32_t s_previewProgressAt = 0;
+// A second browser or a screenshot must never truncate a frame in flight.
+// Allocate on demand, with an upper bound of two full-size PSRAM buffers.
+struct PreviewStream {
+  NetworkClient client;
+  uint16_t* frame = nullptr;
+  size_t bytes = 0;
+  size_t offset = 0;
+  uint32_t progressAt = 0;
+
+  void release() {
+    heap_caps_free(frame);
+    frame = nullptr;
+    bytes = 0;
+  }
+};
+static PreviewStream streams[2];
 
 // Average each block in RGB565 to preserve thin lines and small text.
 template<int Factor>
@@ -63,52 +73,68 @@ void WebPreview_Send(WebServer& s_srv) {
     return;
   }
 
-  // Stop the previous stream before changing or overwriting its buffer.
-  if (s_previewClient.fd() >= 0) s_previewClient.stop();
-
   const int f = s_srv.arg("f").toInt();
   const int factor = f == 1 || f == 2 || f == 4 ? f : 2;
   const size_t bytes = (size_t)(LCD_WIDTH / factor) * (LCD_HEIGHT / factor) * sizeof(uint16_t);
-  if (bytes != s_previewBytes) {
-    // The old pixels will be discarded, so release them before allocating.
-    heap_caps_free(s_previewFrame);
-    s_previewFrame = static_cast<uint16_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    s_previewBytes = s_previewFrame ? bytes : 0;
+  PreviewStream* slot = nullptr;
+  for (auto& stream : streams) {
+    if (stream.client.fd() >= 0) continue;
+    slot = &stream;
+    if (stream.bytes == bytes) break;
   }
-  if (!s_previewFrame) {
+  if (!slot) {
+    s_srv.sendHeader("Retry-After", "1");
+    s_srv.send(429, "text/plain", "Preview busy");
+    return;
+  }
+  if (bytes != slot->bytes) {
+    slot->release();
+    slot->frame = static_cast<uint16_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (slot->frame) slot->bytes = bytes;
+  }
+  if (!slot->frame) {
     s_srv.send(503, "text/plain", "Preview unavailable");
     return;
   }
 
   // Capture on the drawing loop so it cannot swap buffers halfway through.
-  if (factor == 1) memcpy(s_previewFrame, frame, bytes);
-  else if (factor == 4) downsamplePreview<4>(frame, s_previewFrame);
-  else downsamplePreview<2>(frame, s_previewFrame);
+  if (factor == 1) memcpy(slot->frame, frame, bytes);
+  else if (factor == 4) downsamplePreview<4>(frame, slot->frame);
+  else downsamplePreview<2>(frame, slot->frame);
 
   // Keep the shared socket alive after WebServer releases its copy. Send the
   // snapshot a chunk at a time from the loop, using nonblocking socket writes.
-  s_srv.setContentLength(s_previewBytes);
+  s_srv.setContentLength(bytes);
   s_srv.send(200, "application/octet-stream");
-  s_previewClient = s_srv.client();
-  s_previewOffset = 0;
-  s_previewProgressAt = millis();
+  slot->client = s_srv.client();
+  slot->offset = 0;
+  slot->progressAt = millis();
+}
+
+static void pump(PreviewStream& stream) {
+  const int fd = stream.client.fd();
+  const uint32_t idle = millis() - stream.progressAt;
+  if (fd < 0) {
+    if (stream.frame && idle >= 15000) stream.release();
+    return;
+  }
+  if (WebConfig_UpdateBusy() || idle >= 5000) {
+    stream.client.stop();
+    return;
+  }
+  const auto* bytes = reinterpret_cast<const uint8_t*>(stream.frame);
+  const size_t count = min(stream.bytes - stream.offset, size_t{8192});
+  const int written = ::send(fd, bytes + stream.offset, count, MSG_DONTWAIT);
+  if (written > 0) {
+    stream.offset += written;
+    stream.progressAt = millis();
+    if (stream.offset == stream.bytes) stream.client.stop();
+  } else if (written == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR &&
+                              errno != ENOBUFS && errno != ENOMEM)) {
+    stream.client.stop();
+  }
 }
 
 void WebPreview_Tick() {
-  const int fd = s_previewClient.fd();
-  if (fd < 0) return;
-  if (WebConfig_UpdateBusy() || millis() - s_previewProgressAt >= 3000) {
-    s_previewClient.stop();
-    return;
-  }
-  const auto* bytes = reinterpret_cast<const uint8_t*>(s_previewFrame);
-  const size_t count = min(s_previewBytes - s_previewOffset, size_t{8192});
-  const int written = ::send(fd, bytes + s_previewOffset, count, MSG_DONTWAIT);
-  if (written > 0) {
-    s_previewOffset += written;
-    s_previewProgressAt = millis();
-    if (s_previewOffset == s_previewBytes) s_previewClient.stop();
-  } else if (written == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-    s_previewClient.stop();
-  }
+  for (auto& stream : streams) pump(stream);
 }

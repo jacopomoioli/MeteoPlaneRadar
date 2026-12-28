@@ -11,6 +11,7 @@
 //           sequence and the vertical timing are picked from Board_Model().
 // =============================================================================
 #include "Display_ST7701.h"
+#include "DisplaySync.h"
 #include "TCA9554.h"
 #include "Board.h"
 #include "Config.h"
@@ -53,7 +54,13 @@ void LCD_Tick() {
   constexpr uint32_t resyncIntervalMs = 500;
   static uint32_t lastResyncMs = 0;
   const uint32_t now = millis();
-  if (panel_handle && now - lastResyncMs >= resyncIntervalMs) {
+  // During a snapshot write re-arm once per frame. Also recover as soon
+  // as flash is accessible again after the last write (including NVS).
+  static uint32_t lastFrame = 0;
+  const uint32_t frame = LCD_VsyncCount();
+  if (panel_handle && (now - lastResyncMs >= resyncIntervalMs ||
+                       (frame != lastFrame && DisplaySync::needed()))) {
+    lastFrame = frame;
     lastResyncMs = now;
     esp_lcd_rgb_panel_restart(panel_handle);
   }

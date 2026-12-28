@@ -216,6 +216,18 @@ bool Settings_ClearCartoApiKey();
 uint16_t Settings_AirlineLogoScalePct();
 bool Settings_PlaneMilitary();
 
+// Text fields shown alongside aircraft on the radar.
+enum PlaneLabelFlag : uint8_t {
+  PLANE_LABEL_CALLSIGN = 1u << 0,
+  PLANE_LABEL_FLIGHT = 1u << 1,
+  PLANE_LABEL_ROUTE = 1u << 2,
+  PLANE_LABEL_REGISTRATION = 1u << 3,
+  PLANE_LABEL_TYPE = 1u << 4,
+  PLANE_LABEL_ALTITUDE = 1u << 5,
+  PLANE_LABEL_SPEED = 1u << 6,
+};
+uint8_t Settings_GetPlaneLabels();
+
 // Size of the aircraft icons on the radar, as a percentage of the base
 // silhouette size (PLANE_ICON_SCALE_MIN .. PLANE_ICON_SCALE_MAX, 100 = as
 // before the slider existed). Adjusted in the web UI, Aircraft > Aircraft icons.

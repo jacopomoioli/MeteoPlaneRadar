@@ -16,8 +16,8 @@
 //  Endpoint (bez klice, bez registrace):
 //    GET https://api.adsb.lol/api/0/route/{callsign}/{lat}/{lon}
 //
-//  Pta se ZASE jen pri otevreni detailu jednoho letadla - jeden dotaz na jedno
-//  letadlo, nikdy pro cely seznam - a odpoved se kesuje, takze prepinani mezi
+//  Dotazy pro detail i volitelne popisky se provadeji postupne. Odpoved se
+//  kesuje, takze prepinani mezi
 //  dvema letadly uz API nezatezuje. Spousta letu trasu nema (general aviation,
 //  vojenske stroje, vrtulniky) a spousta letadel nevysila callsign vubec; oboji
 //  je normalni stav, ne chyba, a proste se nic nezobrazi.
@@ -42,7 +42,13 @@ enum RouteState : uint8_t {
 struct RouteInfo {
   char from[20] = "";   // "Prague", pripadne "PRG" kdyz mesto chybi
   char to[20]   = "";
+  char codes[10] = "";  // Compact airport pair for the radar
+  char flight[10] = ""; // IATA identifier when supplied by adsbdb
 };
+
+// Read without changing the detail selection. Optionally start a throttled
+// background lookup when no fresh cache entry exists.
+const RouteInfo* Route_ForLabel(const char* callsign, float lat, float lon, bool fetch);
 
 // Zeptej se na tuto trasu. Levne a idempotentni: opakovane volani se stejnym
 // callsignem nedela nic, jakmile je odpoved v kesi. Prazdny callsign (letadlo
