@@ -4,6 +4,7 @@
 #include "Layout.h"
 #include "Net.h"
 #include "Outside.h"
+#include "ProgressRing.h"
 #include "Settings.h"
 #include "TimeUtil.h"
 #include "UI.h"
@@ -264,55 +265,21 @@ uint16_t ringColor(float remaining, uint16_t ample, uint16_t low) {
   return UI_Blend565(low, QUOTA_RED, lroundf((20 - remaining) * 15 / 20));
 }
 
-struct Point {
-  int x, y;
-};
-
-Point ringPoint(int radius, float angle) {
-  constexpr float radiansPerDegree = PI / 180.0f;
-  const float a = angle * radiansPerDegree;
-  return {CX + static_cast<int>(lroundf(radius * sinf(a))),
-          CY - static_cast<int>(lroundf(radius * cosf(a)))};
-}
-
-void drawRingLabel(const char* label, int y, bool filled, uint16_t unfilledText = C_WHITE) {
-  if (!filled) {
-    const int w = Layout_TextW(label, 2) + 10;
-    gfx->fillRoundRect(CX - w / 2, y - 2, w, 20, 4, TRACK);
-  }
-  UI_TextCentered(label, y, filled ? C_BLACK : unfilledText, 2);
-}
-
 void drawRing(int radius, const QuotaWindow& window, const char* label,
               uint16_t ample, uint16_t low) {
-  const int inner = radius - RING_WIDTH;
   const float remaining = window.remaining;
   const bool full = remaining >= 100;
-  const uint16_t color = ringColor(remaining < 0 ? 0 : remaining, ample, low);
-  gfx->fillCircle(CX, CY, radius, full ? color : TRACK);
-  gfx->fillCircle(CX, CY, inner, C_BLACK);
-
-  if (!full && remaining > 0) {
-    const float end = remaining * 3.6f;
-    Point outerStart{CX, CY - radius};
-    Point innerStart{CX, CY - inner};
-    for (float a = 0; a < end; a += 3) {
-      const float next = fminf(a + 3, end);
-      const Point outerEnd = ringPoint(radius, next);
-      const Point innerEnd = ringPoint(inner, next);
-      gfx->fillTriangle(outerStart.x, outerStart.y, outerEnd.x, outerEnd.y,
-                        innerEnd.x, innerEnd.y, color);
-      gfx->fillTriangle(outerStart.x, outerStart.y, innerEnd.x, innerEnd.y,
-                        innerStart.x, innerStart.y, color);
-      outerStart = outerEnd;
-      innerStart = innerEnd;
-    }
-  }
-
+  const bool bottomFilled = remaining >= 56;
   char percent[20] = "--";
   if (remaining >= 0) snprintf(percent, sizeof(percent), "%ld%% left", lroundf(remaining));
-  drawRingLabel(percent, CY - radius + 8, full, remaining == 0 ? QUOTA_RED : C_WHITE);
-  drawRingLabel(label, CY + radius - 24, remaining >= 56);
+
+  constexpr int padding = 9;
+  ProgressRing_Draw(CX, CY, radius, radius - RING_WIDTH, remaining / 100, TRACK,
+                    ringColor(remaining < 0 ? 0 : remaining, ample, low),
+                    full ? 0 : Layout_TextW(percent, 2) / 2 + padding,
+                    bottomFilled ? 0 : Layout_TextW(label, 2) / 2 + padding);
+  UI_TextCentered(percent, CY - radius + 8, full ? C_BLACK : remaining == 0 ? QUOTA_RED : C_WHITE, 2);
+  UI_TextCentered(label, CY + radius - 24, bottomFilled ? C_BLACK : C_WHITE, 2);
 }
 
 void formatCountdown(const QuotaWindow& window, time_t now, char* text, size_t cap) {

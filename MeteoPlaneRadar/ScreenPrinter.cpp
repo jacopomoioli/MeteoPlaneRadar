@@ -7,6 +7,7 @@
 #include "BambuPrinter.h"
 #include "Layout.h"
 #include "Outside.h"
+#include "ProgressRing.h"
 #include "UI.h"
 
 namespace {
@@ -29,47 +30,13 @@ uint32_t shownVersion = UINT32_MAX;
 unsigned long lastDraw = 0;
 
 // --- Ring --------------------------------------------------------------------
-float coverage(float distance) { return distance <= 0 ? 0 : distance >= 1 ? 1 : distance; }
-
-// Anti-aliased progress ring with round ends. fraction is clamped to 0..1.
 void drawRing(float fraction, uint16_t color) {
-  constexpr float middle = (RING_OUTER + RING_INNER) / 2.0f;
-  constexpr float half = (RING_OUTER - RING_INNER) / 2.0f;
-  fraction = fminf(fmaxf(fraction, 0), 1);
-  const bool full = fraction >= 1, empty = fraction <= 0;
-  const float angle = fraction * 2 * PI;
-  const float endX = sinf(angle), endY = -cosf(angle);
-  const float capX = endX * middle, capY = endY * middle;
-
-  auto pixel = [&](int x, int y) {
-    const float radius = sqrtf(x * x + y * y);
-    const float ring = coverage(half + 0.5f - fabsf(radius - middle));
-    if (ring <= 0) return;
-    float filled = full ? 1 : 0;
-    if (!full && !empty) {
-      const bool afterStart = x >= 0;                    // clockwise from the top
-      const bool beforeEnd = endX * y - endY * x <= 0;
-      if (fraction <= 0.5f ? afterStart && beforeEnd : afterStart || beforeEnd) {
-        filled = 1;
-      } else {
-        const float start = hypotf(x, y + middle), end = hypotf(x - capX, y - capY);
-        filled = coverage(half + 0.5f - fminf(start, end));
-      }
-    }
-    const uint16_t blended = UI_Blend565(TRACK, color, lroundf(filled * 15));
-    gfx->drawPixel(CX + x, CY + y, UI_Blend565(C_BLACK, blended, lroundf(ring * 15)));
-  };
-  for (int y = -RING_OUTER; y <= RING_OUTER; ++y) {
-    const int outer = lroundf(sqrtf(RING_OUTER * RING_OUTER - y * y)) + 1;
-    const int hole = (RING_INNER - 1) * (RING_INNER - 1) - y * y;
-    const int inner = hole > 0 ? static_cast<int>(sqrtf(hole)) : 0;
-    for (int x = inner; x <= outer; ++x) {
-      pixel(x, y);
-      if (x) pixel(-x, y);
-    }
-  }
+  ProgressRing_Draw(CX, CY, RING_OUTER, RING_INNER, fraction, TRACK, color);
   // A dot marks the leading end.
-  if (!empty && !full) gfx->fillCircle(CX + lroundf(capX), CY + lroundf(capY), 4, C_WHITE);
+  if (fraction <= 0 || fraction >= 1) return;
+  constexpr float middle = (RING_OUTER + RING_INNER) / 2.0f;
+  const float angle = fraction * 2 * PI;
+  gfx->fillCircle(CX + lroundf(sinf(angle) * middle), CY - lroundf(cosf(angle) * middle), 4, C_WHITE);
 }
 
 // --- Icons, about 20 x 20 px around their centre ------------------------------

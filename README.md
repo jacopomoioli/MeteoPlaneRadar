@@ -57,11 +57,11 @@ Tap an aircraft to see its altitude, speed, registration, model, route and photo
 
 ### ISS Tracker
 
-The station diagram shows eight docking and berthing ports. Match each letter on the diagram to its card to see the port name and which spacecraft is there, or whether the port is **Open**. The device checks Launch Library 2 for docking updates every 30 minutes while the screen is active.
+The station diagram shows eight docking and berthing ports. Match each letter on the diagram to the list below it to see the port name and which spacecraft is there, or whether the port is **Open**. The device checks Launch Library 2 for docking updates every 30 minutes while the screen is active.
 
 On the world map, the white dot marks the ISS, and a green ring marks your location if configured. The ground track shows up to 45 minutes behind the station in gray and 45 minutes ahead in white. The position and altitude update about every two minutes using NASA’s predicted orbit. If that orbit is unavailable, the screen uses Where the ISS at? and labels it **Backup position**.
 
-Tap **Map** or the map itself for a larger view of the ground track. Tap the map again to return to the station diagram.
+Tap the expand button or the map itself for a larger view of the ground track. Tap the map again to return to the station diagram.
 
 <p align="center">
   <img src="media/iss.png" width="220" alt="ISS tracker showing visiting spacecraft, docking ports and the ground track">
