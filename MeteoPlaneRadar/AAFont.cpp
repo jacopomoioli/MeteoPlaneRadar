@@ -11,6 +11,7 @@
 #include "UI.h"
 #include "Settings.h"
 #include "Layout.h"     // Layout_NoteText (TEXT_CHECK)
+#include <math.h>
 #include <string.h>
 
 // Next code point from a UTF-8 string. Malformed bytes come back one by one as
@@ -258,4 +259,63 @@ int AAText_Print(const uint8_t* s, size_t n, int x, int y, uint8_t size,
   // The built-in glyphs stand on row 7 of the 8-row cell.
   drawRun(f, p, p + n, x, y + 7 * size, fg, monoWidth(n, size));
   return w;
+}
+
+int AAText_ScaledWidth(const char* s, int capHeight) {
+  const AAFont* f = textFont(3);
+  return f ? (int)ceilf((float)AAFont_TextW(f, s) * capHeight / f->ascent) : 0;
+}
+
+void AAText_DrawScaled(const char* s, int x, int y, int capHeight, uint16_t color) {
+  const AAFont* f = textFont(3);
+  if (!f || !s) return;
+  constexpr int CELL = 24;   // room for capitals of 14 px
+  static float cover[CELL][CELL];   // only the drawing task gets here
+  uint16_t* fb = static_cast<Canvas16*>(gfx)->getFramebuffer();
+  if (!fb) return;
+  const int W = gfx->width(), H = gfx->height();
+  const float k = min(1.0f, (float)capHeight / f->ascent);
+#if TEXT_CHECK
+  Layout_NoteText(x, y - capHeight, AAText_ScaledWidth(s, capHeight), capHeight, s, strlen(s));
+#endif
+  float pen = x;
+  while (*s) {
+    const AAGlyph* g = find(f, nextCp(s));
+    if (!g) continue;
+    const float left = pen + g->dx * k, top = y + g->dy * k;
+    pen += g->adv * k;
+    const int x0 = (int)floorf(left), y0 = (int)floorf(top);
+    const int w = (int)ceilf(left + g->w * k) - x0, h = (int)ceilf(top + g->h * k) - y0;
+    if (!g->w || w > CELL || h > CELL) continue;
+    for (int j = 0; j < h; ++j) memset(cover[j], 0, w * sizeof(float));
+
+    // Every source pixel shares its coverage among the pixels it lands on.
+    GlyphBitmap bitmap(f->bits, g->off);
+    for (int j = 0; j < g->h; ++j) {
+      int n = (j * g->w) & 1;
+      const uint8_t* p = bitmap.row(g->w, n);
+      const float ya = top - y0 + j * k, yb = ya + k;
+      for (int i = 0; i < g->w; ++i, ++n) {
+        const uint8_t a = (n & 1) ? (p[n >> 1] & 0x0F) : (p[n >> 1] >> 4);
+        if (!a) continue;
+        const float xa = left - x0 + i * k, xb = xa + k;
+        for (int v = (int)ya; v < h && v < yb; ++v) {
+          const float dy = min(yb, v + 1.0f) - max(ya, (float)v);
+          for (int u = (int)xa; u < w && u < xb; ++u)
+            cover[v][u] += a * dy * (min(xb, u + 1.0f) - max(xa, (float)u));
+        }
+      }
+    }
+    for (int j = 0; j < h; ++j) {
+      const int yy = y0 + j;
+      if (yy < 0 || yy >= H) continue;
+      for (int i = 0; i < w; ++i) {
+        const int xx = x0 + i;
+        const int a = (int)(cover[j][i] + 0.5f);
+        if (a <= 0 || xx < 0 || xx >= W) continue;
+        uint16_t* px = fb + (int32_t)yy * W + xx;
+        *px = blend(*px, color, a);
+      }
+    }
+  }
 }

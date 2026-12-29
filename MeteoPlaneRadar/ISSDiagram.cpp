@@ -1,4 +1,5 @@
 #include "ISSDiagram.h"
+#include "AAFont.h"
 #include "ISSData.h"
 #include "Layout.h"
 #include "SmoothDraw.h"
@@ -29,6 +30,7 @@ static constexpr uint16_t BADGE = 0x4A8C;
 static constexpr uint16_t CARD = 0x4AAD;
 static constexpr int AXIS_Y = 123;
 static constexpr int CARD_TEXT_W = 146;
+static constexpr int CARD_TITLE_H = 11;   // height of the capitals
 
 // --- Shaded shapes -------------------------------------------------------------
 struct Rgb { uint8_t r, g, b; };
@@ -300,9 +302,14 @@ void ISSDiagram_Draw() {
     // Translucent, so a vehicle reaching down to the first row shows through.
     Smooth_Card(x - 14, y - 1, 182, 29, 9, occupied ? CARD : accent, occupied ? 0.5f : 0.2f);
     const char* name = occupied ? docks[i].name : docks ? "Open" : "Unknown";
-    const int size = Layout_TextW(name, 2) <= CARD_TEXT_W ? 2 : 1;
+    const uint16_t titleColor = occupied ? C_WHITE : accent;
     portLetter(i, x, y + 13, disc, ink);
-    label(name, x + 17, y + (size == 2 ? 0 : 5), occupied ? C_WHITE : accent, size);
+    if (AAText_Enabled() && AAText_ScaledWidth(name, CARD_TITLE_H) <= CARD_TEXT_W) {
+      AAText_DrawScaled(name, x + 17, y + 13, CARD_TITLE_H, titleColor);
+    } else {
+      const int size = !AAText_Enabled() && Layout_TextW(name, 2) <= CARD_TEXT_W ? 2 : 1;
+      label(name, x + 17, y + (size == 2 ? 0 : 5), titleColor, size);
+    }
     label(port.name, x + 17, y + 18, SECONDARY, 1);
   }
   const char* status = ISSData_DockingStatus();
