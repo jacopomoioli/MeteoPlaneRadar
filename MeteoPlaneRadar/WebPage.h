@@ -687,6 +687,9 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   <div class="card">
     <h2 data-copy="radar">Weather radar</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-copy="mtLegend">Rain intensity legend (dBZ / mm/h)</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoAirports"><span data-copy="planeAirports">Airports</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoCityNames"><span data-copy="planeCityNames">City names</span></label></div>
 
     <div class="row"><label class="chk"><input type="checkbox" id="stormOnly"><span data-copy="stormOnly">Include radar in rotation only when rain is nearby</span></label></div>
     <div class="dep" data-dep="stormOnly">
@@ -1653,6 +1656,9 @@ const AUTO = [
   ["squawkAlert","change","squawkAlert",e=>e.checked],
   ["buzzerSquawk","change","buzzerSquawk",e=>e.checked],
  ["meteoLegend","change","meteoLegend",e=>e.checked],
+ ["meteoLakes","change","meteoLakes",e=>e.checked],
+ ["meteoAirports","change","meteoAirports",e=>e.checked],
+ ["meteoCityNames","change","meteoCityNames",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1912,6 +1918,7 @@ async function loadSchema(){
 
 const FIELD_DEFAULTS={
  showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
  planeLabelType:false,planeLabelAltitude:false,planeLabelSpeed:false,

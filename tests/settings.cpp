@@ -447,6 +447,18 @@ int main(int argc, char** argv) {
   assert(Settings_GetPlaneLabels() == PLANE_LABEL_CALLSIGN);
 
   // Printer address and write-only access code.
+  // Weather map layers are on by default and independent of the aircraft map.
+  assert(Settings_MeteoLakes() && Settings_MeteoAirports() && Settings_MeteoCityNames());
+  check(R"({"meteoLakes":1})", false);
+  check(R"({"meteoLakes":false,"meteoAirports":false})", true, true);
+  assert(!Settings_MeteoLakes() && !Settings_MeteoAirports() && Settings_MeteoCityNames());
+  assert(Settings_PlaneMapFlags() & PLANE_MAP_LAKES);
+  Settings_Flush();
+  Settings_Begin();
+  assert(!Settings_MeteoLakes() && !Settings_MeteoAirports());
+  Settings_ClearAll();
+  assert(Settings_MeteoLakes() && Settings_MeteoAirports());
+
   check(R"({"printerHost":"http://192.168.1.30"})", false);
   check(R"({"printerHost":"192.168.1.30:8883"})", false);
   check(R"({"printerHost":"Printer-1.local"})", true, true);

@@ -805,6 +805,9 @@ const AUTO = [
   ["squawkAlert","change","squawkAlert",e=>e.checked],
   ["buzzerSquawk","change","buzzerSquawk",e=>e.checked],
  ["meteoLegend","change","meteoLegend",e=>e.checked],
+ ["meteoLakes","change","meteoLakes",e=>e.checked],
+ ["meteoAirports","change","meteoAirports",e=>e.checked],
+ ["meteoCityNames","change","meteoCityNames",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1064,6 +1067,7 @@ async function loadSchema(){
 
 const FIELD_DEFAULTS={
  showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
  planeLabelType:false,planeLabelAltitude:false,planeLabelSpeed:false,

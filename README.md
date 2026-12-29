@@ -77,7 +77,9 @@ Tap the expand button or the map itself for a larger view of the ground track. T
 
 ### Weather Radar and Forecast
 
-[RainViewer](https://www.rainviewer.com/) shows animated precipitation. Tap the timeline to pause or resume, and swipe it while paused to step through frames. Swipe left or right on the map to change range, or double-tap the center to restore the default.
+[RainViewer](https://www.rainviewer.com/) shows animated precipitation. Tap the timeline to pause or resume, and swipe it while paused to step through frames. Swipe left or right on the map to change range, or double-tap the center to restore the default. The widest range is a fixed view of Italy.
+
+The map can show lakes, airports and city names, each with its own switch in the **Weather radar** tab. Airport codes follow the format chosen for the aircraft radar, and airports are left out of the Italy view.
 
 Where the CHMI feed has coverage, you can have automatic rotation show the weather radar only when rain is nearby.
 

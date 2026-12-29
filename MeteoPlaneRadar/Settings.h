@@ -187,6 +187,9 @@ void     Settings_SetWindowKm(uint16_t km);
 // heart and would rather see the map underneath it.
 bool    Settings_MeteoLegend();
 void    Settings_SetMeteoLegend(bool on);
+bool    Settings_MeteoLakes();
+bool    Settings_MeteoAirports();
+bool    Settings_MeteoCityNames();
 // The colour/altitude legend on the aircraft radar screen. On by default -
 // without it the icon colours mean nothing. Off frees the band for the map.
 bool    Settings_PlaneLegend();

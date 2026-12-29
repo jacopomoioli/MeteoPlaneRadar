@@ -514,6 +514,9 @@ void Settings_SetDotsHideSec(uint8_t seconds) { WriteNumber(Number::DotsHide, se
 uint8_t Settings_RadarDensity() { return ReadNumber(Number::RadarDensity); }
 bool Settings_MeteoLegend() { return ReadNumber(Number::MeteoLegend); }
 void Settings_SetMeteoLegend(bool on) { WriteNumber(Number::MeteoLegend, on); }
+bool Settings_MeteoLakes() { return ReadNumber(Number::MeteoLakes); }
+bool Settings_MeteoAirports() { return ReadNumber(Number::MeteoAirports); }
+bool Settings_MeteoCityNames() { return ReadNumber(Number::MeteoCityNames); }
 bool Settings_PlaneLegend() { return ReadNumber(Number::PlaneLegend); }
 void Settings_SetPlaneLegend(bool on) { WriteNumber(Number::PlaneLegend, on); }
 
