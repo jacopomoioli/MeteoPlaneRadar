@@ -25,6 +25,10 @@ Use a **Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** and a 
 
 Use **System → Export settings** to back up your configuration. Exports omit Wi-Fi passwords, the admin password and API keys.
 
+## 3D-printed case
+
+A two-colour case with a tilting stand for the **2.1** board is in [`case/`](case/README.md): a ready-to-print Bambu Studio project for the A1, plus STL files for other printers.
+
 ## Controls
 
 - **Tap the top of the display** to open the circular selector, even when the dots are hidden. Tap a wedge to switch screens or the center clock to close.
