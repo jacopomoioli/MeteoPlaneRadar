@@ -243,6 +243,8 @@ void Settings_Describe(JsonObject out) {
   out[numberKey(Number::RadarDensity)]["description"] = "0 auto, 1 minimal, 2 clean, 3 normal, 4 detailed.";
   out[numberKey(Number::MapStyle)]["description"] =
     "0 Dark Matter, 1 Positron, 2 Voyager, 3 Automatic (Positron by day, Dark Matter at night).";
+  out[numberKey(Number::PlaneRangeOutline)]["description"] =
+    "Show tar1090's actual range outline from data/outline.json when an Aircraft source is tar1090.";
   for (const CoordinateDef* def : {&Latitude, &Longitude}) {
     JsonObject setting = describe(out, def->field);
     setting["default"] = def->initial;

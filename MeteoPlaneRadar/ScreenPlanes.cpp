@@ -27,6 +27,7 @@
 #include "PlaneIcon.h"
 #include "Geo.h"
 #include "RadarLayout.h"
+#include "RangeOutline.h"
 
 #include <WiFi.h>
 #include <algorithm>
@@ -73,6 +74,7 @@ static uint8_t s_drawnPlaneMap = 0;
 static uint8_t s_drawnLabels = 0;
 static bool s_drawnMetric = false;
 static bool s_drawnOnlineMap = false;
+static bool s_drawnRangeOutline = false;
 static bool s_drawnMilitary = false;
 static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
 static uint8_t s_drawnTrailMin = 0;
@@ -342,7 +344,10 @@ static void aircraftUpdated(bool ok) {
 }
 
 bool ScreenPlanes_Tick() {
+  const bool outlineChanged = RangeOutline_Tick(
+      Settings_PlaneRangeOutline(), Settings_Tar1090Url(), ADSB_SourceIsTar1090());
   if (Settings_OnlineMap() != s_drawnOnlineMap ||
+      Settings_PlaneRangeOutline() != s_drawnRangeOutline ||
       Settings_RadarDensity() != s_drawnDensity ||
       Settings_PlaneMapFlags() != s_drawnPlaneMap ||
       Settings_GetPlaneLabels() != s_drawnLabels ||
@@ -354,7 +359,8 @@ bool ScreenPlanes_Tick() {
   if (!ScreenAircraftDetail_Following()) restoreFollowRange();
   const bool mapChanged = !ScreenPlanes_PhotoExpanded() && AircraftMap_Tick((int)currentRange());
   if (WiFi.status() != WL_CONNECTED) {
-    return mapChanged || (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || detailChanged;
+    return mapChanged || outlineChanged ||
+           (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || detailChanged;
   }
 
   // 0.9.9: the radar part of the alert is over - open the detail. An aircraft
@@ -372,7 +378,7 @@ bool ScreenPlanes_Tick() {
     ADSB_Request(Settings_Lat(), Settings_Lon(), currentRange(), aircraftUpdated);
   const bool changed = s_aircraftChanged;
   s_aircraftChanged = false;
-  return mapChanged || (!ScreenPlanes_PhotoExpanded() && changed) || detailChanged;
+  return mapChanged || outlineChanged || (!ScreenPlanes_PhotoExpanded() && changed) || detailChanged;
 }
 
 static const char* radarTargetAt(int x, int y) {
@@ -464,6 +470,7 @@ void ScreenPlanes_ResetRange() {
 void ScreenPlanes_SourceChanged() {
   ScreenAircraftDetail_Close("aircraft source changed");
   restoreFollowRange();
+  RangeOutline_Reset();
   s_dataOk = false;
   s_pollNow = true;
 }
@@ -519,6 +526,30 @@ static bool inRadar(float x, float y) {
   return dx * dx + dy * dy <= R_RADIUS * R_RADIUS;
 }
 
+// Draw a line segment clipped to the radar circle. Used by trails and the
+// tar1090 range outline, both of which can extend beyond the current range.
+static void drawClippedRadarLine(int fromX, int fromY, int x, int y, uint16_t color) {
+  if (x == fromX && y == fromY) return;
+
+  float start = 0.0f, end = 1.0f;
+  const float dx = x - fromX, dy = y - fromY;
+  if (!inRadar(fromX, fromY) || !inRadar(x, y)) {
+    const float px = fromX - R_CX, py = fromY - R_CY;
+    const float lengthSq = dx * dx + dy * dy;
+    if (lengthSq <= 0.0f) return;
+    const float dot = px * dx + py * dy;
+    const float cross = px * dy - py * dx;
+    const float discriminant = lengthSq * (R_RADIUS * R_RADIUS) - cross * cross;
+    if (discriminant < 0.0f) return;
+    const float root = sqrtf(discriminant);
+    start = max(start, (-dot - root) / lengthSq);
+    end = min(end, (-dot + root) / lengthSq);
+    if (start > end) return;
+  }
+  gfx->drawLine(lroundf(fromX + start * dx), lroundf(fromY + start * dy),
+                lroundf(fromX + end * dx), lroundf(fromY + end * dy), color);
+}
+
 struct TrailDraw {
   double clat, clon;
   float range;
@@ -534,25 +565,27 @@ static void drawTrailPoint(float lat, float lon, void* context) {
   trail.x = x;
   trail.y = y;
   if (x == fromX && y == fromY) return;
-
-  // Clip the segment to the radar circle, including trails from a wider range.
-  float start = 0.0f, end = 1.0f;
-  const float dx = x - fromX, dy = y - fromY;
-  if (!inRadar(fromX, fromY) || !inRadar(x, y)) {
-    const float px = fromX - R_CX, py = fromY - R_CY;
-    const float lengthSq = dx * dx + dy * dy;
-    const float dot = px * dx + py * dy;
-    const float cross = px * dy - py * dx;
-    const float discriminant = lengthSq * (R_RADIUS * R_RADIUS) - cross * cross;
-    if (discriminant < 0.0f) return;
-    const float root = sqrtf(discriminant);
-    start = max(start, (-dot - root) / lengthSq);
-    end = min(end, (-dot + root) / lengthSq);
-    if (start > end) return;
-  }
-  gfx->drawLine(lroundf(fromX + start * dx), lroundf(fromY + start * dy),
-                lroundf(fromX + end * dx), lroundf(fromY + end * dy), trail.color);
+  drawClippedRadarLine(fromX, fromY, x, y, trail.color);
   s_hasDrawnTrail = true;
+}
+
+static void drawRangeOutline(double clat, double clon, float range) {
+  const int n = RangeOutline_PointCount();
+  if (n < 3) return;
+  // tar1090's default actual-range outline colour (#00596b) in RGB565: a
+  // muted teal that reads as a background layer on both map styles without
+  // competing with aircraft or alerts.
+  static constexpr uint16_t RANGE_OUTLINE_COLOR = 0x02CD;
+  int prevX = 0, prevY = 0;
+  for (int i = 0; i <= n; ++i) {
+    float lat, lon;
+    if (!RangeOutline_Point(i % n, &lat, &lon)) return;
+    int x, y;
+    project(lat, lon, clat, clon, range, &x, &y);
+    if (i > 0) drawClippedRadarLine(prevX, prevY, x, y, RANGE_OUTLINE_COLOR);
+    prevX = x;
+    prevY = y;
+  }
 }
 
 void ScreenPlanes_Draw() {
@@ -562,6 +595,7 @@ void ScreenPlanes_Draw() {
   s_drawnLabels = Settings_GetPlaneLabels();
   s_drawnMetric = Settings_MetricUnits();
   s_drawnOnlineMap = Settings_OnlineMap();
+  s_drawnRangeOutline = Settings_PlaneRangeOutline();
   s_drawnMilitary = Settings_PlaneMilitary();
   s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
   s_drawnTrailMin = Settings_PlaneTrailMin();
@@ -618,6 +652,10 @@ void ScreenPlanes_Draw() {
   const uint16_t lakeOutlineColor = lightMap ? 0x4C51 : 0x03B5;
   if (s_drawnPlaneMap & PLANE_MAP_LAKES) {
     EuBorder_DrawLakes(cityProject, lakeOutlineColor, lat0, lat1, lon0, lon1);
+  }
+
+  if (s_drawnRangeOutline && ADSB_SourceIsTar1090()) {
+    drawRangeOutline(clat, clon, range);
   }
 
   // Range rings and centre marker.

@@ -199,6 +199,7 @@ enum PlaneMapFlag : uint8_t {
 };
 uint8_t Settings_PlaneMapFlags();
 bool Settings_OnlineMap();
+bool Settings_PlaneRangeOutline();
 enum MapStyle : uint8_t {
   MAP_STYLE_DARK_MATTER = 0,
   MAP_STYLE_POSITRON = 1,

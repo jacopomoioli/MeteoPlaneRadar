@@ -38,7 +38,7 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
-  planeMapLayers:"Map layers",onlineMap:"Online map",mapStyle:"Map style",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
+  planeMapLayers:"Map layers",onlineMap:"Online map",mapStyle:"Map style",planeLakes:"Lake outlines",planeRangeOutline:"tar1090 range outline",planeAirports:"Airports",planeCityNames:"City names",
   planeAirlineName:"Airline name in aircraft details",
   airportCodeFormat:"Airport codes",showRoute:"Flight route in aircraft details",planeLegend:"Altitude legend",
   pwNone:"No admin password: anyone on the network can update, import or reset the device.",pwSet:"Admin password set",
@@ -789,6 +789,7 @@ const AUTO = [
  ["onlineMap","change","onlineMap",e=>e.checked],
  ["mapStyle","change","mapStyle",e=>+e.value],
  ["planeLakes","change","planeLakes",e=>e.checked],
+ ["planeRangeOutline","change","planeRangeOutline",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
  ...PLANE_LABEL_FIELDS.map(key=>[key,"change",key,e=>e.checked]),
@@ -1038,7 +1039,7 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
  planeLabelType:false,planeLabelAltitude:false,planeLabelSpeed:false,

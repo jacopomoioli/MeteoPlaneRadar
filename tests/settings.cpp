@@ -165,6 +165,26 @@ static void checkMapStyle() {
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
 }
 
+static void checkRangeOutline() {
+  assert(!Settings_PlaneRangeOutline());
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  assert(config["planeRangeOutline"] == false);
+  assert(schema["planeRangeOutline"]["default"] == false);
+  assert(schema["planeRangeOutline"]["restart"] == false);
+  check(R"({"planeRangeOutline":1})", false);
+  check(R"({"planeRangeOutline":true})", true, true);
+  Settings_Begin();
+  assert(Settings_PlaneRangeOutline());
+  JsonDocument backup;
+  Settings_Export(backup.to<JsonObject>());
+  assert(backup["planeRangeOutline"] == true);
+  check(R"({"planeRangeOutline":false})", true, true);
+  Settings_Begin();
+  assert(!Settings_PlaneRangeOutline());
+}
+
 static void checkPlaneLabels() {
   const struct {
     const char* key;
@@ -312,6 +332,7 @@ int main(int argc, char** argv) {
     assert(Settings_OnlineMap());
   }
   checkMapStyle();
+  checkRangeOutline();
   checkPlaneLabels();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);

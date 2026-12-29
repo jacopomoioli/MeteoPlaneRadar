@@ -575,6 +575,7 @@ void Settings_SetRouteSrc(uint8_t source) { WriteNumber(Number::RouteSource, sou
 uint8_t Settings_PlaneMapFlags() { return mapFlags; }
 uint8_t Settings_GetPlaneLabels() { return planeLabels; }
 bool Settings_OnlineMap() { return ReadNumber(Number::OnlineMap); }
+bool Settings_PlaneRangeOutline() { return ReadNumber(Number::PlaneRangeOutline); }
 uint8_t Settings_MapStyle() { return ReadNumber(Number::MapStyle); }
 const char* Settings_CartoApiKey() { return cartoApiKey; }
 bool Settings_HasCartoApiKey() { return cartoApiKey[0] != '\0'; }
