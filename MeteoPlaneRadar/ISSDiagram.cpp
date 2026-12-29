@@ -2,8 +2,10 @@
 #include "AAFont.h"
 #include "ISSData.h"
 #include "Layout.h"
+#include "Settings.h"
 #include "SmoothDraw.h"
 #include "UI.h"
+#include <algorithm>
 #include <initializer_list>
 #include <math.h>
 #include <string.h>
@@ -281,13 +283,7 @@ static void label(const char* text, int x, int y, uint16_t color, int size) {
   UI_TextCenteredIn(fitted, x, Layout_TextW(fitted, size), y, color, size);
 }
 
-void ISSDiagram_Draw() {
-  const ISSDock* docks = ISSData_Docks();
-  // Vehicles first, so the station overlaps their docking collars.
-  for (int i = 0; i < ISS_PORT_COUNT; ++i)
-    if (docks && docks[i].vehicle != ISS_EMPTY) drawVehicle(PORTS[i], docks[i].vehicle);
-  drawStation();
-
+static void drawPortStatus(const ISSDock* docks) {
   for (int i = 0; i < ISS_PORT_COUNT; ++i) {
     const Port& port = PORTS[i];
     const bool occupied = docks && docks[i].vehicle != ISS_EMPTY;
@@ -314,4 +310,136 @@ void ISSDiagram_Draw() {
   }
   const char* status = ISSData_DockingStatus();
   if (*status) UI_TextCentered(status, 49, C_YELLOW, 1);
+}
+
+static void draw3D(const ISSDock* docks) {
+  // Vehicles first, so the station overlaps their docking collars.
+  for (int i = 0; i < ISS_PORT_COUNT; ++i)
+    if (docks && docks[i].vehicle != ISS_EMPTY) drawVehicle(PORTS[i], docks[i].vehicle);
+  drawStation();
+}
+
+// The original line schematic, kept as an option for a lighter, simpler view.
+namespace simple {
+// Palette mirrors the airplane radar screen: gray station structure and white
+// docked vehicles. Port badges and cards are shared with the 3D view.
+static constexpr uint16_t STATION = C_GRAY;
+static constexpr uint16_t VEHICLE = C_WHITE;
+static constexpr int SCHEMATIC_UP = 7;
+
+static void module(int x, int y, int w, int h) {
+  gfx->drawRoundRect(x, y - SCHEMATIC_UP, w, h, 4, STATION);
+}
+
+static void drawStationSimple() {
+  gfx->drawFastHLine(175, 130 - SCHEMATIC_UP, 9, STATION);
+  gfx->drawFastHLine(221, 130 - SCHEMATIC_UP, 9, STATION);
+  gfx->drawFastHLine(252, 130 - SCHEMATIC_UP, 8, STATION);
+  gfx->drawFastHLine(300, 130 - SCHEMATIC_UP, 8, STATION);
+  module(128, 117, 48, 27);  // Zvezda
+  module(183, 119, 39, 23);  // Zarya
+  module(229, 117, 24, 28);  // Unity
+  module(259, 117, 42, 27);  // Destiny
+  module(307, 117, 46, 28);  // Harmony
+  module(141, 105, 17, 13);  // Poisk
+  module(199, 141, 17, 13);  // Rassvet
+  module(157, 143, 19, 13);  // Nauka
+  gfx->drawCircle(166, 156 - SCHEMATIC_UP, 4, STATION);  // Prichal
+}
+
+static Point oriented(const Port& port, int along, int across) {
+  along = along * 6 / 5;
+  across = across * 6 / 5;
+  const auto& d = port.direction;
+  return {port.dock.x + d.x*along - d.y*across,
+          port.dock.y + d.y*along + d.x*across};
+}
+
+static void rect(const Port& port, int a0, int b0, int a1, int b1) {
+  const Point p = oriented(port, a0, b0), q = oriented(port, a1, b1);
+  gfx->drawRect(std::min(p.x, q.x), std::min(p.y, q.y), abs(q.x - p.x) + 1,
+                abs(q.y - p.y) + 1, VEHICLE);
+}
+
+static void circle(const Port& port, int along, int across, int radius) {
+  const auto p = oriented(port, along, across);
+  gfx->drawCircle(p.x, p.y, radius + 1, VEHICLE);
+}
+
+static void polygon(const Port& port, const Point* points, size_t count) {
+  Point previous = oriented(port, points[count - 1].x, points[count - 1].y);
+  for (size_t i = 0; i < count; ++i) {
+    const Point p = oriented(port, points[i].x, points[i].y);
+    gfx->drawLine(previous.x, previous.y, p.x, p.y, VEHICLE);
+    previous = p;
+  }
+}
+
+static void drawVehicleSimple(const Port& port, ISSVehicle vehicle) {
+  const auto tip = oriented(port, 3, 0);
+  gfx->drawLine(port.dock.x, port.dock.y, tip.x, tip.y, VEHICLE);
+  switch (vehicle) {
+    case ISS_DRAGON: {
+      static constexpr Point HULL[] = {{3,-2}, {13,-6}, {22,-6}, {22,6}, {13,6}, {3,2}};
+      polygon(port, HULL, sizeof(HULL) / sizeof(*HULL));
+      const Point a = oriented(port, 13, -6), b = oriented(port, 13, 6);
+      gfx->drawLine(a.x, a.y, b.x, b.y, VEHICLE);
+      break;
+    }
+    case ISS_STARLINER: {
+      static constexpr Point HULL[] = {{3,-3}, {11,-7}, {18,-7}, {20,-5},
+                                       {20,5}, {18,7}, {11,7}, {3,3}};
+      polygon(port, HULL, sizeof(HULL) / sizeof(*HULL));
+      break;
+    }
+    case ISS_SOYUZ:
+    case ISS_PROGRESS:
+      rect(port, 14, -4, 22, 4);
+      rect(port, 16, -12, 19, -4);
+      rect(port, 16, 4, 19, 12);
+      if (vehicle == ISS_SOYUZ) {
+        circle(port, 7, 0, 4);
+        rect(port, 11, -3, 14, 3);
+      } else {
+        rect(port, 3, -3, 9, 3);
+        rect(port, 9, -5, 14, 5);
+      }
+      break;
+    case ISS_CYGNUS:
+      rect(port, 3, -5, 16, 5);
+      rect(port, 16, -3, 22, 3);
+      circle(port, 19, -8, 4);
+      circle(port, 19, 8, 4);
+      break;
+    case ISS_HTV:
+      rect(port, 3, -5, 21, 5);
+      rect(port, 13, -12, 16, -5);
+      rect(port, 13, 5, 16, 12);
+      break;
+    case ISS_DREAM_CHASER: {
+      static constexpr Point HULL[] = {{3,0}, {15,-9}, {22,-3}, {22,3}, {15,9}};
+      polygon(port, HULL, sizeof(HULL) / sizeof(*HULL));
+      break;
+    }
+    case ISS_OTHER:
+      rect(port, 3, -4, 17, 4);
+      break;
+    case ISS_EMPTY:
+      break;
+  }
+}
+
+void draw() {
+  const ISSDock* docks = ISSData_Docks();
+  drawStationSimple();
+  for (int i = 0; i < ISS_PORT_COUNT; ++i)
+    if (docks && docks[i].vehicle != ISS_EMPTY) drawVehicleSimple(PORTS[i], docks[i].vehicle);
+}
+}
+
+void ISSDiagram_Draw() {
+  const ISSDock* docks = ISSData_Docks();
+  if (Settings_Iss3D()) draw3D(docks);
+  else simple::draw();
+  drawPortStatus(docks);
 }

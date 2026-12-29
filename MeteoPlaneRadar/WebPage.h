@@ -751,6 +751,15 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   </div>
 </section>
 
+<!-- ================= ISS ================= -->
+<section id="tISS" class="tab hide">
+  <div class="card">
+    <h2 data-copy="issHdr">ISS</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="iss3d" checked><span data-copy="iss3d">3D ISS graphic</span></label></div>
+    <p class="hint" data-copy="iss3dHint">Turn off to use the simple line drawing.</p>
+  </div>
+</section>
+
 <!-- ================= PRINTER ================= -->
 <section id="tPrinter" class="tab hide">
   <div class="card">
@@ -865,7 +874,7 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   rsTxt:"Restarting in {t} to apply changes",rsNow:"Restart now",rsGoing:"Restarting…",
   remote:"Remote control",rangeLbl:"Range",statusHdr:"Device status",
   location:"Location",findCity:"City or town",search:"Search",found:"Matches",lat:"Latitude",lon:"Longitude",
-  screens:"Screens",
+  screens:"Screens",issHdr:"ISS",iss3d:"3D ISS graphic",iss3dHint:"Turn off to use the simple line drawing.",
   scrForecast:"Forecast",board:"Board",
   autoRotate:"Default rotation interval (s, 0 = off)",
   dotsHide:"Screen indicator dots",dotsAlways:"Always show",dots3:"Hide after 3 s",dots5:"Hide after 5 s",dots10:"Hide after 10 s",
@@ -979,6 +988,7 @@ const NAV_ICONS={
  tPlanes:"M12 3c1 0 1.5 1 1.5 2.5V9l7.5 5v2l-7.5-2v4l2.5 1.5V21l-4-1-4 1v-1.5l2.5-1.5v-4L3 16v-2l7.5-5V5.5C10.5 4 11 3 12 3z",
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
  tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1",
+ tISS:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c3 2.5 3 15.5 0 18 M12 3c-3 2.5-3 15.5 0 18",
  tPrinter:"M5 20V3h14v17 M3 20h18 M5 8h14 M9 5h6v5l-3 3-3-3z M8 17h8"
 };
 function prependIcon(element,pathData,className){
@@ -1325,7 +1335,7 @@ window.addEventListener("pagehide",stopPreview);
 // storm-only mode is on. The active tab stays visible until you leave it.
 const SCREEN_TABS=new Map([
  ["clock","tClock"],["planes","tPlanes"],["meteo","tMeteo"],["chatgpt","tChatGPT"],
- ["printer","tPrinter"],
+ ["iss","tISS"],["printer","tPrinter"],
 ]);
 const screenInput=key=>$("screen-"+key);
 const screenDuration=key=>$("screen-duration-"+key);
@@ -1660,6 +1670,7 @@ const AUTO = [
  ["meteoLakes","change","meteoLakes",e=>e.checked],
  ["meteoAirports","change","meteoAirports",e=>e.checked],
  ["meteoCityNames","change","meteoCityNames",e=>e.checked],
+ ["iss3d","change","iss3d",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1918,7 +1929,7 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,iss3d:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
  meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,

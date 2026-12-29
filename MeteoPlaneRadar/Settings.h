@@ -194,6 +194,10 @@ bool    Settings_MeteoCityNames();
 // without it the icon colours mean nothing. Off frees the band for the map.
 bool    Settings_PlaneLegend();
 void    Settings_SetPlaneLegend(bool on);
+// The ISS docking diagram uses the shaded 3D-style view by default. Off falls
+// back to the original simple line schematic.
+bool    Settings_Iss3D();
+void    Settings_SetIss3D(bool on);
 // 0.9.1: the "from / to" lines in the aircraft detail. The route comes from a
 // public database keyed by callsign, and a callsign reused on another leg gives
 // a route that is not true - so it can be switched off. Off also means the

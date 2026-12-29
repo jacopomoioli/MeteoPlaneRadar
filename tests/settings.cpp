@@ -185,6 +185,33 @@ static void checkRangeOutline() {
   assert(!Settings_PlaneRangeOutline());
 }
 
+static void checkIss3D() {
+  assert(Settings_Iss3D());
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  assert(config["iss3d"] == true);
+  assert(schema["iss3d"]["default"] == true);
+  assert(schema["iss3d"]["restart"] == false);
+  check(R"({"iss3d":1})", false);
+  check(R"({"iss3d":"true"})", false);
+  check(R"({"iss3d":false})", true, true);
+  Settings_Begin();
+  assert(!Settings_Iss3D());
+  JsonDocument backup;
+  Settings_Export(backup.to<JsonObject>());
+  assert(backup["iss3d"] == false);
+  check(R"({"iss3d":true})", true, true);
+  Settings_Begin();
+  assert(Settings_Iss3D());
+  String error;
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(backup.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(!Settings_Iss3D());
+  check(R"({"iss3d":true})", true, true);
+}
+
 static void checkPlaneLabels() {
   const struct {
     const char* key;
@@ -333,6 +360,7 @@ int main(int argc, char** argv) {
   }
   checkMapStyle();
   checkRangeOutline();
+  checkIss3D();
   checkPlaneLabels();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);

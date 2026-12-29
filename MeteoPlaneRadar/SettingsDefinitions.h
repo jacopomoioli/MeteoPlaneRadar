@@ -36,6 +36,7 @@ enum class Write : uint8_t { Immediate, Debounced, Grouped };
   X(MeteoAirports, "meteoAirports", "Weather radar airports", "mtApt", Bool, true, 0, 1, Clamp, Immediate) \
   X(MeteoCityNames, "meteoCityNames", "Weather radar city names", "mtCity", Bool, true, 0, 1, Clamp, Immediate) \
   X(PlaneLegend, "planeLegend", "Aircraft radar legend", "plLeg", Bool, true, 0, 1, Clamp, Immediate) \
+  X(Iss3D, "iss3d", "3D ISS graphic", "iss3d", Bool, true, 0, 1, Clamp, Immediate) \
   X(OnlineMap, "onlineMap", "Online map", "onlineMap", Bool, false, 0, 1, Clamp, Immediate) \
   X(MapStyle, "mapStyle", "Map style", "mapStyle", U8, MAP_STYLE_DARK_MATTER, MAP_STYLE_DARK_MATTER, MAP_STYLE_AUTOMATIC, Default, Immediate) \
   X(PlaneRangeOutline, "planeRangeOutline", "tar1090 range outline", "plOutl", Bool, false, 0, 1, Clamp, Immediate) \
