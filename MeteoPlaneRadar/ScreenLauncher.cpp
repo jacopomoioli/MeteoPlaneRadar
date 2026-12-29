@@ -8,6 +8,7 @@
 #include "Layout.h"
 #include "NightMode.h"
 #include "Outside.h"
+#include "ScreenPlanes.h"
 #include "ScreenRegistry.h"
 #include "Settings.h"
 #include "UI.h"
@@ -220,9 +221,14 @@ static int dotGap(int count) {
 void ScreenDots_Draw(const int* visible, int count, int active) {
   const int gap = dotGap(count);
   const int first = CENTER_X - (count - 1) * gap / 2;
+  const bool lightMap = active == SCREEN_PLANES_I && ScreenPlanes_LightMap();
   for (int i = 0; i < count; ++i) {
     const int x = first + i * gap;
-    if (visible[i] == active) gfx->fillCircle(x, LY_DOTS, 4, C_WHITE);
-    else                      gfx->drawCircle(x, LY_DOTS, 4, C_GRAY);
+    if (visible[i] == active) {
+      if (lightMap) gfx->fillCircle(x, LY_DOTS, 5, C_DKGRAY);
+      gfx->fillCircle(x, LY_DOTS, 4, C_WHITE);
+    } else {
+      gfx->drawCircle(x, LY_DOTS, 4, lightMap ? C_DKGRAY : C_GRAY);
+    }
   }
 }

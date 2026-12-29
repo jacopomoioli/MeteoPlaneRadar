@@ -18,6 +18,7 @@
 #include "Config.h"
 #include "AAFont.h"
 #include "Moon.h"
+#include "WorldClock.h"
 
 #include <time.h>
 #include <math.h>
@@ -36,6 +37,7 @@
 
 static int s_lastMin = -1;
 static int s_lastSec = -1;
+static const WorldClockZone* s_lastZones[CLOCK_ZONE_SLOTS] = {};
 
 void ScreenClock_Enter() { s_lastMin = -1; s_lastSec = -1; }
 
@@ -43,17 +45,23 @@ bool ScreenClock_Tick() {
   if (!Outside_TimeValid()) return false;
   time_t now = time(nullptr);
   struct tm lt; localtime_r(&now, &lt);
-  // With the ring off there is nothing on this screen that changes faster than
-  // once a minute, so do not spend a redraw per second on it.
-  if (Settings_SecondsStyle() == SEC_STYLE_OFF) {
-    if (lt.tm_min == s_lastMin) return false;
-    s_lastMin = lt.tm_min;
-    return true;
+  bool zonesChanged = false;
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    const auto* zone = Settings_ClockZone(i);
+    zonesChanged |= zone != s_lastZones[i];
+    s_lastZones[i] = zone;
   }
-  if (lt.tm_sec == s_lastSec) return false;
+  // With the ring off there is nothing on this screen that changes faster than
+  // once a minute, apart from settings changes.
+  if (Settings_SecondsStyle() == SEC_STYLE_OFF) {
+    const bool changed = zonesChanged || lt.tm_min != s_lastMin;
+    s_lastMin = lt.tm_min;
+    return changed;
+  }
+  const bool changed = zonesChanged || lt.tm_sec != s_lastSec;
   s_lastSec = lt.tm_sec;
   s_lastMin = lt.tm_min;
-  return true;
+  return changed;
 }
 
 bool ScreenClock_HandleTap(int x, int y) {
@@ -159,13 +167,54 @@ struct ClockLay {
   int aaDate, aaClk, aaWx, aaWind;      // smooth fonts: baselines, row centre
   int pxDate, pxClk, pxWx, pxWind;      // pixel font: tops, row centre
   bool windInRow;                       // wind on the weather row (no own line)
+  int iconRadius = WX_ICON_R;
 };
 static const ClockLay LAY_A = { 158, 290, 338, 398,   126, 168, 304, 362,  false };
 static const ClockLay LAY_X = { 146, 272, 316,   0,   106, 148, 278,   0,  true  };
 static const ClockLay LAY_D = { 132, 252, 296,   0,   116, 156, 278,   0,  true  };
-static const ClockLay& clockLay() {
+// With city clocks, keep conditions together below the time. The detail
+// layouts move the whole stack up to leave room for their last two rows.
+static const ClockLay LAY_ALT_BASIC  = {119, 226, 354, 0,   98, 156, 340, 0, true, 20};
+static const ClockLay LAY_ALT_DETAIL = { 96, 194, 303, 0,   73, 115, 290, 0, true, 19};
+static constexpr uint8_t ALT_CLOCK_SCALE = 84;
+
+static ClockLay clockLay(bool worldClocks) {
   const uint8_t l = Settings_ClockLayout();
+  if (worldClocks) return l == CLOCK_LAYOUT_BASIC ? LAY_ALT_BASIC : LAY_ALT_DETAIL;
   return l == CLOCK_LAYOUT_BASIC ? LAY_A : (l == CLOCK_LAYOUT_HOURS ? LAY_D : LAY_X);
+}
+
+static void drawWorldClocks(const AAFontSet* fs, const ClockLay& L, time_t utc,
+                            const WorldClockZone* const* zones, int count) {
+  if (!count) return;
+  const int column = fs && count == 3 ? 136 : 150;
+  int labelScale = 90;
+  if (fs && count > 1) {
+    // Keep every label the same size, even if one of the cities is long.
+    for (int i = 0; i < count; ++i) {
+      const int width = AAFont_TextW(fs->small, zones[i]->city);
+      if (width > 0) labelScale = min(labelScale, (column - 10) * 100 / width);
+    }
+  }
+  const int labelY = fs ? L.aaClk + 38 : L.pxClk + 87;
+  const int timeY = labelY + (fs ? 9 : 22);
+  const int top = labelY - (fs ? 24 : 2);
+  Layout_ReserveBand(top, timeY + (fs ? 32 : 24) - top);
+  for (int i = 0; i < count; ++i) {
+    const auto& zone = *zones[i];
+    const int cx = CX + column * (2 * i + 1 - count) / 2;
+    const int x = cx - column / 2;
+    time_t shifted = utc + WorldClock_OffsetMinutes(zone, utc) * 60;
+    struct tm city;
+    if (!gmtime_r(&shifted, &city)) continue;
+    char hhmm[8];
+    snprintf(hhmm, sizeof(hhmm), "%02d:%02d", city.tm_hour, city.tm_min);
+    if (fs)
+      AAFont_DrawCentered(fs->small, zone.city, cx, labelY, C_GRAY, labelScale);
+    else
+      UI_TextCenteredIn(zone.city, x, column, labelY, C_GRAY, 2);
+    UI_TextCenteredIn(hhmm, x, column, timeY, Settings_ClockColor(), fs ? 4 : 3);
+  }
 }
 
 // Bottom rows of C and D. Kept above the day/night hint (LY_FOOTER).
@@ -260,8 +309,7 @@ static void clockWind(char* out, size_t cap, int direction) {
   snprintf(out, cap, "%d %s", (int)lroundf(Forecast_CurrentWind()), unit);
 }
 
-static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
-  const ClockLay& L = clockLay();
+static void drawSmooth(const AAFontSet* fs, const struct tm& lt, const ClockLay& L, uint8_t scale) {
   const uint8_t lay = Settings_ClockLayout();
   const int sa = fs->small->ascent;
 
@@ -285,10 +333,10 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   char hhmm[8];
   snprintf(hhmm, sizeof(hhmm), "%02d:%02d", lt.tm_hour, lt.tm_min);
   {
-    const int w = AAFont_TextW(fs->big, hhmm);
-    const int a = fs->big->ascent;
+    const int w = AAFont_TextW(fs->big, hhmm) * scale / 100;
+    const int a = fs->big->ascent * scale / 100;
     Layout_Reserve(CX - w / 2 - 4, L.aaClk - a - 4, w + 8, a + 8);
-    AAFont_DrawCentered(fs->big, hhmm, CX, L.aaClk, Settings_ClockColor());
+    AAFont_DrawCentered(fs->big, hhmm, CX, L.aaClk, Settings_ClockColor(), scale);
   }
 
   if (!Forecast_CurrentValid()) return;
@@ -307,7 +355,8 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
     const FcDay& d0 = Forecast_Days()[0];
     snprintf(mmx, sizeof(mmx), "%d°/%d°", (int)lroundf(d0.tmax), (int)lroundf(d0.tmin));
   }
-  const int iconW = 2 * WX_ICON_R;
+  const int r = L.iconRadius;
+  const int iconW = 2 * r;
   const int tw    = AAFont_TextW(fs->mid, tbuf);
   const int mw    = mmx[0] ? AAFont_TextW(fs->small, mmx) : 0;
   const int pw    = hasRain ? AAFont_TextW(fs->small, pbuf) : 0;
@@ -319,7 +368,7 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   // Rain goes before wind: a row too wide for the disc loses the wind, not
   // the whole row (which is what a failed claim used to do).
   bool wind = L.windInRow;
-  const int weatherRoom = rowRoom(L.aaWx - WX_ICON_R - 3, 2 * WX_ICON_R + 6);
+  const int weatherRoom = rowRoom(L.aaWx - r - 3, 2 * r + 6);
   if (wind && rowW(true) > weatherRoom) {
     clockWind(wbuf, sizeof(wbuf), -1);
     ww = AAFont_TextW(fs->small, wbuf);
@@ -327,8 +376,8 @@ static void drawSmooth(const AAFontSet* fs, const struct tm& lt) {
   }
   const int totalW = rowW(wind);
   const int x0 = CX - totalW / 2;
-  if (Layout_Claim(x0 - 6, L.aaWx - WX_ICON_R - 3, totalW + 12, 2 * WX_ICON_R + 6)) {
-    WxIcon_Draw(x0 + WX_ICON_R, L.aaWx, WX_ICON_R, Forecast_CurrentCode(), Settings_IsNight());
+  if (Layout_Claim(x0 - 6, L.aaWx - r - 3, totalW + 12, 2 * r + 6)) {
+    WxIcon_Draw(x0 + r, L.aaWx, r, Forecast_CurrentCode(), Settings_IsNight());
     int x = AAFont_Draw(fs->mid, tbuf, x0 + iconW + gap, L.aaWx + fs->mid->ascent / 2, C_WHITE);
     if (mw) x = AAFont_Draw(fs->small, mmx, x + 16, L.aaWx + sa / 2, C_YELLOW);
     if (hasRain) x = AAFont_Draw(fs->small, pbuf, x + 18, L.aaWx + sa / 2, C_CYAN);
@@ -431,8 +480,15 @@ void ScreenClock_Draw() {
   drawSecondsRing(lt.tm_sec);
 
   const AAFontSet* fs = AAFont_ClockSet(Settings_ClockFont());
+  const WorldClockZone* zones[CLOCK_ZONE_SLOTS];
+  int zoneCount = 0;
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    if (const auto* zone = Settings_ClockZone(i)) zones[zoneCount++] = zone;
+  }
+  const ClockLay L = clockLay(zoneCount != 0);
+  drawWorldClocks(fs, L, now, zones, zoneCount);
   if (fs) {
-    drawSmooth(fs, lt);
+    drawSmooth(fs, lt, L, zoneCount ? ALT_CLOCK_SCALE : 100);
   } else {
     // --- Weekday and date (above the clock) ---
     char date[48];
@@ -441,7 +497,6 @@ void ScreenClock_Draw() {
     // Long dates can outgrow the chord at size 2 - drop
     // to size 1 rather than letting it run off the rim.
     uint8_t dsize = 2;
-    const ClockLay& L = clockLay();
     const uint8_t lay = Settings_ClockLayout();
     if (Layout_TextW(date, 2) > 2 * Layout_ChordHalf(L.pxDate + 16) - 16) dsize = 1;
     char weekDate[48];
@@ -454,12 +509,12 @@ void ScreenClock_Draw() {
     UI_TextCentered(date, L.pxDate, C_GRAY, dsize);
 
     // --- HH:MM ---
-    // PX_CLK_SIZE 10 is 60 px per character, so five characters come to
-    // 300 px - well inside the chord at this height (about 450 px).
+    // Reduce the main digits slightly when there are clocks below them.
+    const uint8_t clockSize = zoneCount ? 9 : PX_CLK_SIZE;
     char hhmm[8];
     snprintf(hhmm, sizeof(hhmm), "%02d:%02d", lt.tm_hour, lt.tm_min);
-    Layout_ReserveTextCentered(hhmm, PX_CLK_SIZE, CX, L.pxClk);
-    UI_TextCentered(hhmm, L.pxClk, Settings_ClockColor(), PX_CLK_SIZE);
+    Layout_ReserveTextCentered(hhmm, clockSize, CX, L.pxClk);
+    UI_TextCentered(hhmm, L.pxClk, Settings_ClockColor(), clockSize);
 
     // --- Current conditions: icon, temperature and rain on one row ---
     // All of it comes from the forecast request, so the row simply stays empty
@@ -486,7 +541,8 @@ void ScreenClock_Draw() {
         const FcDay& d0 = Forecast_Days()[0];
         snprintf(mmx, sizeof(mmx), "%d\xF8/%d\xF8", (int)lroundf(d0.tmax), (int)lroundf(d0.tmin));
       }
-      const int iconW = 2 * WX_ICON_R;
+      const int r = L.iconRadius;
+      const int iconW = 2 * r;
       const int tw    = Layout_TextW(tbuf, 3);
       const int mw    = mmx[0] ? Layout_TextW(mmx, 2) : 0;
       const int pw    = hasRain ? Layout_TextW(pbuf, 2) : 0;
@@ -498,7 +554,7 @@ void ScreenClock_Draw() {
       };
       // Rain goes before wind (see the smooth version).
       bool wind = L.windInRow;
-      const int weatherRoom = rowRoom(WY - WX_ICON_R - 3, 2 * WX_ICON_R + 6);
+      const int weatherRoom = rowRoom(WY - r - 3, 2 * r + 6);
       if (wind && rowW(true) > weatherRoom) {
         clockWind(wbuf, sizeof(wbuf), -1);
         ww = Layout_TextW(wbuf, 2);
@@ -507,8 +563,8 @@ void ScreenClock_Draw() {
       const int totalW = rowW(wind);
       const int x0 = CX - totalW / 2;
 
-      if (Layout_Claim(x0 - 6, WY - WX_ICON_R - 3, totalW + 12, 2 * WX_ICON_R + 6)) {
-        WxIcon_Draw(x0 + WX_ICON_R, WY, WX_ICON_R,
+      if (Layout_Claim(x0 - 6, WY - r - 3, totalW + 12, 2 * r + 6)) {
+        WxIcon_Draw(x0 + r, WY, r,
                     Forecast_CurrentCode(), Settings_IsNight());
         int x = x0 + iconW + gap;
         gfx->setTextSize(3);

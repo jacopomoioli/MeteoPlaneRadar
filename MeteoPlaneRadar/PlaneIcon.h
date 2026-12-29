@@ -47,7 +47,7 @@ uint8_t PlaneIcon_Classify(const char* type, const char* cat);
 // 0.9.9: zoom enlarges the whole icon about its centre (the detail panel draws
 // it three times the size of the one on the radar).
 void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, uint16_t col,
-                    float zoom = 1.0f);
+                    float zoom = 1.0f, bool strongOutline = false);
 
 // Centre to the furthest point of the icon at zoom 1 (0.9.9).
 float PlaneIcon_Radius(uint8_t kind, bool hasTrack);

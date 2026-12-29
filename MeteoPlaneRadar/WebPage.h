@@ -498,6 +498,16 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
         <option value="2" data-copy="clD">Forecast for the next 6 hours</option>
       </select></div>
   </div>
+  <div class="card">
+    <h2>Alternate time zones</h2>
+    <p class="hint">Choose up to three cities to show beneath the main clock.</p>
+    <div class="row"><label for="clockZone1">Time zone 1</label>
+      <select id="clockZone1" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone2">Time zone 2</label>
+      <select id="clockZone2" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone3">Time zone 3</label>
+      <select id="clockZone3" disabled><option value="">Off</option></select></div>
+  </div>
 </section>
 
 <!-- ================= AIRCRAFT ================= -->
@@ -560,8 +570,60 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   </div>
 
   <div class="card">
+    <h2>Aircraft labels</h2>
+    <div class="row"><label for="planeLabelMode">Show on radar</label>
+      <select id="planeLabelMode" aria-describedby="planeLabelHelp">
+        <option value="off">Off</option>
+        <option value="logo">Logo</option>
+        <option value="text">Text labels</option>
+        <option value="both" selected>Logo + text</option>
+      </select>
+    </div>
+    <div class="dep" id="planeLabelFields" role="group" aria-label="Text label fields">
+      <label class="chk"><input type="checkbox" id="planeLabelCallsign" checked><span>Callsign</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelFlight"><span>Flight number</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelRoute"><span>Route</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelRegistration"><span>Registration</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelType"><span>Aircraft type</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelAltitude"><span>Altitude</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelSpeed"><span>Speed</span></label>
+    </div>
+    <div class="dep" id="planeLogoOptions">
+      <div class="row"><label for="planeAirlineLogoBackground">Airline logo background</label>
+        <select id="planeAirlineLogoBackground">
+          <option value="white">White</option>
+          <option value="transparent">Transparent</option>
+        </select></div>
+      <div class="row"><label for="planeAirlineLogoScale">Airline logo size</label>
+        <input type="range" id="planeAirlineLogoScale" min="50" max="200" step="1" value="100">
+        <output id="planeAirlineLogoScaleV" for="planeAirlineLogoScale">100%</output></div>
+    </div>
+    <p class="hint" id="planeLabelHelp">Radar detail, available space and aircraft data may limit which labels appear.</p>
+  </div>
+
+  <div class="card">
     <h2 data-copy="planeMapLayers">Map layers</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="onlineMap"><span data-copy="onlineMap">Online map</span></label></div>
+    <div class="row"><label for="mapStyle" data-copy="mapStyle">Map style</label>
+      <select id="mapStyle" aria-describedby="mapStyleHelp">
+        <option value="0">Dark Matter</option>
+        <option value="1">Positron</option>
+        <option value="2">Voyager</option>
+        <option value="3">Automatic</option>
+      </select>
+    </div>
+    <p class="hint" id="mapStyleHelp">Automatic uses Positron by day and Dark Matter at night.</p>
+    <div class="row"><label for="cartoApiKey">CARTO Basemaps API key</label>
+      <input type="password" id="cartoApiKey" maxlength="255" spellcheck="false" autocomplete="new-password" aria-describedby="cartoKeyState cartoKeyHelp"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="saveCartoKey">Save key</button>
+      <button type="button" class="sec" id="clearCartoKey" disabled>Clear key</button>
+    </div>
+    <p class="hint" id="cartoKeyState" role="status"></p>
+    <p class="hint" id="cartoKeyHelp"><a href="https://carto.com/basemaps/apikey/" target="_blank" rel="noopener noreferrer">Get a CARTO Basemaps API key</a> for online tiles. The key is stored on the device and excluded from backups.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeRangeOutline"><span data-copy="planeRangeOutline">tar1090 range outline</span></label></div>
+    <p class="hint" id="planeRangeOutlineHelp">Uses data/outline.json from the configured tar1090 source.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-copy="planeAirports">Airports</span></label></div>
     <div class="dep" data-dep="planeAirports">
       <div class="row"><label for="airportCodeFormat" data-copy="airportCodeFormat">Airport codes</label>
@@ -571,16 +633,7 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
         </select></div>
     </div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-copy="planeCityNames">City names</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineLogos"><span data-copy="planeAirlineLogos">Airline logos</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeMilitary">Highlight military aircraft</label></div>
-    <div class="row"><label for="planeAirlineLogoBackground">Airline logo background</label>
-      <select id="planeAirlineLogoBackground">
-        <option value="white">White</option>
-        <option value="transparent">Transparent</option>
-      </select></div>
-    <div class="row"><label for="planeAirlineLogoScale">Airline logo size</label>
-      <input type="range" id="planeAirlineLogoScale" min="50" max="200" step="1" value="100">
-      <output id="planeAirlineLogoScaleV" for="planeAirlineLogoScale">100%</output></div>
   </div>
 
   <div class="card">
@@ -837,8 +890,8 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   printerCodeClearConfirm:"Remove the stored printer access code?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
-  planeMapLayers:"Map layers",planeLakes:"Lake outlines",planeAirports:"Airports",planeCityNames:"City names",
-  planeAirlineLogos:"Airline logos",planeAirlineName:"Airline name in aircraft details",
+  planeMapLayers:"Map layers",onlineMap:"Online map",mapStyle:"Map style",planeLakes:"Lake outlines",planeRangeOutline:"tar1090 range outline",planeAirports:"Airports",planeCityNames:"City names",
+  planeAirlineName:"Airline name in aircraft details",
   airportCodeFormat:"Airport codes",showRoute:"Flight route in aircraft details",planeLegend:"Altitude legend",
   pwNone:"No admin password: anyone on the network can update, import or reset the device.",pwSet:"Admin password set",
   passNote:"The password is stored and sent without encryption. If you forget it, hold BOOT for about 3 seconds at startup to erase all settings, including Wi-Fi.",
@@ -906,8 +959,8 @@ $("nightMode").addEventListener("change",()=>{const v=$("nightMode").value;night
  const patch={nightAuto:v!=="0"};
  if(v!=="0")patch.nightSrc=v==="2"?1:0;
  autoSaveObj("nightMode",patch);});
-function deps(){document.querySelectorAll(".dep").forEach(d=>{d.classList.toggle("hide",!$(d.dataset.dep).checked);});}
-document.querySelectorAll(".dep").forEach(d=>$(d.dataset.dep).addEventListener("change",deps));
+function deps(){document.querySelectorAll(".dep[data-dep]").forEach(d=>{d.classList.toggle("hide",!$(d.dataset.dep).checked);});}
+document.querySelectorAll(".dep[data-dep]").forEach(d=>$(d.dataset.dep).addEventListener("change",deps));
 
 // Tabs. 0.9.8: no Save button on any of them - see autoSave() and rsBar().
 const NAV_ICONS={
@@ -1014,21 +1067,39 @@ function paintPreview(ctx,bytes){
  }
  ctx.putImageData(image,0,0);
 }
+// A transient connection reset can happen before the headers or partway
+// through the body. Retry the whole snapshot, never paint a partial frame.
+async function readPreview(factor,touch,signal){
+ const url="/api/preview?f="+factor+(touch?"&touch="+touch.ticket:"");
+ for(let attempt=0;;attempt++){
+  if(signal.aborted)throw new Error("Preview cancelled");
+  let delay=200;
+  try{
+   const response=await fetch(url,{signal,cache:"no-store"});
+   if(response.status===202||response.status===204)return {status:response.status};
+   if(response.status===429)delay=1000;
+   if(!response.ok)throw new Error("Preview unavailable");
+   const bytes=new Uint8Array(await response.arrayBuffer());
+   if(bytes.length!==2*(PREVIEW_SIZE/factor)**2)throw new Error("Incomplete preview");
+   return {status:response.status,bytes};
+  }catch(error){
+   if(signal.aborted||attempt>=1)throw error;
+   await new Promise(resolve=>setTimeout(resolve,delay));
+  }
+ }
+}
 async function fetchPreview(session){
  if(session!==previewSession)return;
  session.started=performance.now();
  const request=new AbortController();
  session.request=request;
- const timeout=setTimeout(()=>request.abort(),6000);
+ const timeout=setTimeout(()=>request.abort(),12000);
  const touch=session.touchRefresh;
  let waitingForTouch=false;
  try{
-  const url="/api/preview?f="+Number($("previewRes").value)+(touch?"&touch="+touch.ticket:"");
-  const response=await fetch(url,{signal:request.signal,cache:"no-store"});
-  if(response.status===202){waitingForTouch=true;return;}
-  if(!response.ok)throw new Error("Preview unavailable");
-  const off=response.status===204;
-  const bytes=off?null:new Uint8Array(await response.arrayBuffer());
+  const {status,bytes}=await readPreview(Number($("previewRes").value),touch,request.signal);
+  if(status===202){waitingForTouch=true;return;}
+  const off=status===204;
   if(session!==previewSession)return;
   const ctx=$("previewFrame").getContext("2d");
   if(off)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
@@ -1219,11 +1290,11 @@ $("previewSave").addEventListener("click",async()=>{
  previewCapturing=true;
  $("previewToggle").disabled=$("previewSave").disabled=previewRes.disabled=true;
  const factor=Number(previewRes.value);
+ const request=new AbortController();
+ const timeout=setTimeout(()=>request.abort(),12000);
  try{
-  const response=await fetch("/api/preview?f="+factor,{cache:"no-store"});
-  if(response.status===204){msg(COPY.previewOff,"warn");return;}
-  if(!response.ok)throw new Error("Preview unavailable");
-  const bytes=new Uint8Array(await response.arrayBuffer());
+  const {status,bytes}=await readPreview(factor,null,request.signal);
+  if(status===204){msg(COPY.previewOff,"warn");return;}
   const cv=$("previewFrame");
   cv.width=480/factor;cv.height=cv.width;
   paintPreview(cv.getContext("2d"),bytes);
@@ -1237,6 +1308,7 @@ $("previewSave").addEventListener("click",async()=>{
   msg(COPY.previewSaved,"ok");
  }catch(e){msg(COPY.failed,"err");}
  finally{
+  clearTimeout(timeout);
   previewCapturing=false;
   $("previewToggle").disabled=$("previewSave").disabled=previewRes.disabled=false;
   if(resume&&TAB==="tPreview"&&!document.hidden)startPreview();
@@ -1409,6 +1481,7 @@ async function errorText(response,body){
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
   printerHost:"Enter the printer’s IP address or host name, without http://.",
   printerCode:"Enter the access code as shown on the printer, without spaces.",
+  cartoApiKey:"Enter the CARTO Basemaps API key using only letters, numbers, hyphens, underscores, periods or tildes.",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
  };
@@ -1528,6 +1601,32 @@ function saveLoc(){
 }
 ["lat","lon"].forEach(id=>$(id).addEventListener("change",saveLoc));
 
+const PLANE_LABEL_FIELDS=[
+ "planeLabelCallsign","planeLabelFlight","planeLabelRoute","planeLabelRegistration",
+ "planeLabelType","planeLabelAltitude","planeLabelSpeed",
+];
+function hasPlaneLabelText(){return PLANE_LABEL_FIELDS.some(key=>$(key).checked);}
+function updatePlaneLabelMode(logo){
+ const text=hasPlaneLabelText();
+ $("planeLabelMode").value=logo?(text?"both":"logo"):(text?"text":"off");
+ $("planeLabelFields").classList.toggle("hide",!text);
+ $("planeLogoOptions").classList.toggle("hide",!logo);
+}
+function savePlaneLabelMode(){
+ const mode=$("planeLabelMode").value;
+ const logo=mode==="logo"||mode==="both";
+ const text=mode==="text"||mode==="both";
+ if(text&&!hasPlaneLabelText())$("planeLabelCallsign").checked=true;
+ // Batch the mode and its checkboxes into one request and one NVS update.
+ const patch={planeAirlineLogos:logo};
+ for(const key of PLANE_LABEL_FIELDS){
+  if(!text)$(key).checked=false;
+  patch[key]=$(key).checked;
+ }
+ updatePlaneLabelMode(logo);
+ autoSaveObj("planeLabelMode",patch);
+}
+
 // [id, event, JSON key, how to read the value]
 const AUTO = [
  ["metric","change","metric",e=>e.checked],
@@ -1541,6 +1640,9 @@ const AUTO = [
  ["darkTo","change","darkTo",e=>tMin(e.value)],
  ["darkAlerts","change","darkAlerts",e=>e.checked],
  ["clockLayout","change","clockLayout",e=>+e.value],
+ ["clockZone1","change","clockZone1",e=>e.value],
+ ["clockZone2","change","clockZone2",e=>e.value],
+ ["clockZone3","change","clockZone3",e=>e.value],
  ["nightOffset","change","nightOffset",e=>+e.value],
  ["secStyle","change","secStyle",e=>+e.value],
  ["clockColor","change","clockColor",e=>hexToRgb565(e.value)],
@@ -1553,10 +1655,13 @@ const AUTO = [
  ["meteoLegend","change","meteoLegend",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
+ ["onlineMap","change","onlineMap",e=>e.checked],
+ ["mapStyle","change","mapStyle",e=>+e.value],
  ["planeLakes","change","planeLakes",e=>e.checked],
+ ["planeRangeOutline","change","planeRangeOutline",e=>e.checked],
  ["planeAirports","change","planeAirports",e=>e.checked],
  ["planeCityNames","change","planeCityNames",e=>e.checked],
- ["planeAirlineLogos","change","planeAirlineLogos",e=>e.checked],
+ ...PLANE_LABEL_FIELDS.map(key=>[key,"change",key,e=>e.checked]),
  ["planeMilitary","change","planeMilitary",e=>e.checked],
  ["planeAirlineLogoScale","input","planeAirlineLogoScale",e=>+e.value],
  ["planeAirlineLogoBackground","change","planeAirlineLogoBackground",e=>e.value],
@@ -1660,6 +1765,7 @@ let wired=false;   // load() runs again after an import - wire only once
 function wireAutoSave(){
  if(wired)return;wired=true;
  AUTO.forEach(([id,ev,key,get])=>{
+  if(PLANE_LABEL_FIELDS.includes(key))return; // handled by the group below
   const el=$(id); if(!el) return;
   el.addEventListener(ev,()=>{
    const value=get(el);
@@ -1672,6 +1778,13 @@ function wireAutoSave(){
    }else autoSave(key,value);
   });
  });
+ $("planeLabelMode").addEventListener("change",savePlaneLabelMode);
+ $("planeLabelFields").addEventListener("change",()=>{
+  const mode=$("planeLabelMode");
+  updatePlaneLabelMode(mode.value==="logo"||mode.value==="both");
+  savePlaneLabelMode();
+  if(!hasPlaneLabelText())mode.focus();
+ });
  $("planeAirlineLogoScale").addEventListener("input",updateAirlineLogoScale);
 }
 
@@ -1680,6 +1793,7 @@ const EXTRA_FIELDS=[
  ["lat","lat"],["lon","lon"],["nightAuto","nightMode"],["nightSrc","nightMode"],
  ["altBands","ab0"],["altColors","ac0"],["screens","screenOptions"],
  ["screenOrder","screenOptions"],["screenSeconds","screenOptions"],
+ ["planeAirlineLogos","planeLabelMode"],
 ];
 function controlLabel(field){
  const label=field.labels?.[0]??field.closest(".row")?.querySelector("label");
@@ -1709,6 +1823,16 @@ function validField(field,key,value){
 }
 
 function applySchema(){
+ const cities=SCHEMA.clockZone1?.cities;
+ if(record(cities)){
+  const options=Object.entries(cities).sort(([,a],[,b])=>a.localeCompare(b));
+  for(const key of ["clockZone1","clockZone2","clockZone3"]){
+   const field=$(key);
+   field.replaceChildren(new Option("Off",""),...options.map(([id,city])=>new Option(city,id)));
+   field.value=CFG[key]??"";
+   field.disabled=false;
+  }
+ }
  const groups=new Map();
  const bindings=[
   ...AUTO.map(([id,,key])=>[key,id]),
@@ -1787,8 +1911,10 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,planeLakes:true,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
+ planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
+ planeLabelType:false,planeLabelAltitude:false,planeLabelSpeed:false,
  planeAirlineLogoScale:100,airportCodeFormat:"icao",nightFrom:1320,nightTo:360,darkFrom:1380,
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
@@ -1847,6 +1973,42 @@ $("clearPrinterCode").addEventListener("click",()=>{
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
 
+let cartoKeyBusy=false;
+function cartoKeyState(){
+ const configured=!!CFG.hasCartoApiKey;
+ $("cartoKeyState").textContent=configured?"CARTO key configured":"No CARTO key configured";
+ $("cartoKeyState").className="hint "+(configured?"ok":"warn");
+ $("cartoApiKey").disabled=cartoKeyBusy;
+ $("saveCartoKey").disabled=cartoKeyBusy;
+ $("clearCartoKey").disabled=cartoKeyBusy||!configured;
+}
+async function updateCartoKey(clear){
+ if(cartoKeyBusy)return;
+ const input=$("cartoApiKey"), key=input.value.trim();
+ if(clear){
+  if(!CFG.hasCartoApiKey||!confirm("Remove the stored CARTO Basemaps API key?"))return;
+ }else if(!key){
+  msg("Enter a CARTO Basemaps API key first.","warn");
+  return;
+ }
+ cartoKeyBusy=true;
+ cartoKeyState();
+ try{
+  const response=await api("/api/carto-key",clear?{clear:true}:{key});
+  if(!response.ok)throw new Error(await errorText(response));
+  const result=await response.json();
+  CFG.hasCartoApiKey=!!result.hasCartoApiKey;
+  input.value="";
+  msg(clear?"CARTO key removed":"CARTO key saved","ok");
+ }catch(error){msg(error.message,"err");}
+ finally{
+  cartoKeyBusy=false;
+  cartoKeyState();
+ }
+}
+$("saveCartoKey").addEventListener("click",()=>updateCartoKey(false));
+$("clearCartoKey").addEventListener("click",()=>updateCartoKey(true));
+
 const USAGE_PROVIDER_KEYS=["chatgpt","opencode","claude"];
 function currentUsageOrder(){
  const wrapper=$("usageProviderCards");
@@ -1899,6 +2061,9 @@ function fillSettings(keys){
   else if(key==="topBearing")field.value=String((Math.round(value/45)%8+8)%8*45);
   else if(value!==undefined)field.value=value;
  }
+ if(changed("planeAirlineLogos")||PLANE_LABEL_FIELDS.some(changed)){
+  updatePlaneLabelMode(CFG.planeAirlineLogos??SCHEMA.planeAirlineLogos?.default??FIELD_DEFAULTS.planeAirlineLogos);
+ }
  for(const key of ["lat","lon"]){
   if(changed(key))$(key).value=Number(CFG[key]).toFixed(4);
  }
@@ -1920,6 +2085,7 @@ function fillSettings(keys){
  if(changed("altMin"))FILT_FT[0]=CFG.altMin??0;
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
+ if(changed("hasCartoApiKey"))cartoKeyState();
  deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();printerCodeState();tabVis();
 }
 
@@ -1943,7 +2109,8 @@ async function load(){
    if(TAB==="tPreview")showTab("tCtl");
    scan();
   }else wifiSlots();
-  pwState();wireAutoSave();status();rsBar(CFG);
+  pwState();wireAutoSave();rsBar(CFG);
+  await status();
   await loadSchema();
  }catch(error){msg("Could not load configuration: "+error.message,"err");}
 }

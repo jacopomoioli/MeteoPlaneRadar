@@ -1,4 +1,3 @@
-/build/docker/
-/build/host/
+/build/
 .DS_Store
 tmp/

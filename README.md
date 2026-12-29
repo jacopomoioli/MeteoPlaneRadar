@@ -57,7 +57,11 @@ Tap an aircraft to see its altitude, speed, registration, model, route and photo
 
 - **Aircraft source → Radar refresh:** Set a fixed interval of 1–30 seconds, or use `0` to let the radar adjust by range.
 - **Radar view:** Use **Radar detail** to control label density and **Aircraft trail** to show up to 15 minutes of recent positions.
-- **Map layers and alerts:** Show airports, lake outlines, cities and airline badges. Watch a callsign or ICAO address, or enable nearby aircraft and emergency squawk alerts.
+- **Map layers and alerts:** Show airports, lake outlines, cities and airline badges. With a tar1090 source, **tar1090 range outline** (off by default) fetches `data/outline.json` next to `aircraft.json` and draws the receiver's 24-hour range outline subtly on the map. Watch a callsign or ICAO address, or enable nearby aircraft and emergency squawk alerts.
+- **Aircraft labels:** In the web console under Aircraft, choose Off, Logo, Text labels or Logo + text. Mix callsign, flight number, route, registration, type, altitude and speed. Missing fields are skipped. The radar prioritizes nearby and highlighted aircraft, and hides labels that do not fit. Flight number and route enable background lookups for up to four priority or nearby callsigns at a time, starting at most one lookup every 15 seconds. Flight numbers require an IATA identifier from adsbdb. Routes use airport codes from adsbdb or adsb.lol.
+- **Online map** (off by default): Get a [CARTO Basemaps API key](https://carto.com/basemaps/apikey/), enter it under **Aircraft → Map layers** on a trusted network and enable the online map. Use a key that allows direct device requests. [CARTO](https://carto.com/attributions) provides a label-free background with [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Requests reveal the approximate radar area to CARTO. The current map stays visible during style changes. The built-in map is used when no matching view or key is available.
+- **Map style:** Choose Dark Matter (default), Positron (light gray), or Voyager (color). Automatic follows the device’s day/night setting, using Positron by day and Dark Matter at night. This also follows manual day/night changes.
+- The device caches a dark and a light snapshot per range in the `spiffs` partition if it is blank or already used for map snapshots. Positron and Voyager share the light slot. Changing location or bearing requires new snapshots. Matching snapshots work offline. The device checks the 30-day expiry once it has the time and refreshes expired views when online. Disabling the feature stops new requests and leaves snapshots in flash.
 
 ### ISS Tracker
 
@@ -113,7 +117,7 @@ The board connects directly to the printer over your local network (MQTT over TL
 
 ### Clock
 
-The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather.
+The clock shows local time, date and current weather, with a configurable seconds ring. Optional layouts show Sun and Moon times or the next few hours of weather. Up to three alternate time zones can be added under the clock.
 
 <p align="center">
   <img src="media/clock.png" width="220" alt="Clock Screen">

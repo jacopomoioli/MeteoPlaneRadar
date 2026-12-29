@@ -55,6 +55,7 @@ struct Aircraft {
 
 void   ADSB_SetPollFn(void (*fn)());
 const char* ADSB_SourceName();
+bool   ADSB_SourceIsTar1090();
 void   ADSB_ToggleSource();
 bool   ADSB_ApplySettings();  // true when the active feed changed
 

@@ -266,6 +266,7 @@ enum Res : uint8_t { RES_OK, RES_NONE, RES_FAIL };
 // so a device whose adsb.lol has been dead for weeks does not wait for its
 // error after every restart.
 static FeedJob s_job;
+static bool s_labelLookup;
 static Entry s_result;
 static float s_jobLat, s_jobLon;
 static uint8_t s_first, s_used, s_nextSource;
@@ -274,6 +275,12 @@ static bool s_askedSecond, s_deferred;
 static unsigned long s_retryAt;
 static Res s_outcome;
 
+static void setCodes(RouteInfo& info, const char* from, const char* to) {
+  if (*from && *to && strlen(from) <= 4 && strlen(to) <= 4 &&
+      callsignSane(from) && callsignSane(to))
+    snprintf(info.codes, sizeof(info.codes), "%s-%s", from, to);
+}
+
 static Res askLol(Entry* e, int* httpCode) {
   JsonDocument filter;
   filter["airport_codes"] = true;
@@ -281,6 +288,7 @@ static Res askLol(Entry* e, int* httpCode) {
   JsonObject ap = filter["_airports"].add<JsonObject>();
   ap["location"] = true;
   ap["iata"]     = true;
+  ap["icao"]     = true;
   ap["lat"]      = true;
   ap["lon"]      = true;
 
@@ -320,6 +328,9 @@ static Res askLol(Entry* e, int* httpCode) {
   }
   airportLabel(e->info.from, sizeof(e->info.from), aps[best]);
   airportLabel(e->info.to,   sizeof(e->info.to),   aps[best + 1]);
+  setCodes(e->info, aps[best]["iata"] | "", aps[best + 1]["iata"] | "");
+  if (!e->info.codes[0])
+    setCodes(e->info, aps[best]["icao"] | "", aps[best + 1]["icao"] | "");
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
   Serial.printf("ROUTE %s: adsb.lol %s -> %s (%s, leg %d/%d)\n", e->key,
                 e->info.from[0] ? e->info.from : "?", e->info.to[0] ? e->info.to : "?",
@@ -338,10 +349,12 @@ static void dbLabel(char* dst, size_t cap, JsonVariantConst ap) {
 static Res askDb(Entry* e, int* httpCode) {
   JsonDocument filter;
   JsonObject fr = filter["response"]["flightroute"].to<JsonObject>();
+  fr["callsign_iata"] = true;
   for (const char* side : { "origin", "destination" }) {
     JsonObject o = fr[side].to<JsonObject>();
     o["municipality"] = true;
     o["iata_code"]    = true;
+    o["icao_code"]    = true;
     o["name"]         = true;
     o["latitude"]     = true;
     o["longitude"]    = true;
@@ -371,6 +384,12 @@ static Res askDb(Entry* e, int* httpCode) {
   }
   dbLabel(e->info.from, sizeof(e->info.from), o);
   dbLabel(e->info.to,   sizeof(e->info.to),   d);
+  setCodes(e->info, o["iata_code"] | "", d["iata_code"] | "");
+  if (!e->info.codes[0])
+    setCodes(e->info, o["icao_code"] | "", d["icao_code"] | "");
+  const char* flight = doc["response"]["flightroute"]["callsign_iata"] | "";
+  if (callsignSane(flight) && strlen(flight) < sizeof(e->info.flight))
+    strcpy(e->info.flight, flight);
   if (!e->info.from[0] && !e->info.to[0]) return RES_NONE;
   Serial.printf("ROUTE %s: adsbdb %s -> %s\n", e->key, e->info.from, e->info.to);
   return RES_OK;
@@ -410,7 +429,7 @@ static void publishRoute() {
     }
     return;
   }
-  if (s_nextSource != s_first && Settings_RouteSrc() == s_first) {
+  if (!s_labelLookup && s_nextSource != s_first && Settings_RouteSrc() == s_first) {
     Settings_SetRouteSrc(s_nextSource);
     Serial.printf("ROUTE: %s is unavailable, switched to %s\n",
                   srcName(s_first), srcName(s_nextSource));
@@ -444,6 +463,31 @@ static void publishRoute() {
   }
 }
 
+const RouteInfo* Route_ForLabel(const char* callsign, float lat, float lon, bool fetch) {
+  if (!callsignSane(callsign)) return nullptr;
+  Entry* entry = find(callsign);
+  if (entry && !expired(entry) && entry->state != ROUTE_WAIT)
+    return entry->state == ROUTE_OK ? &entry->info : nullptr;
+
+  static unsigned long lastLookup;
+  if (!fetch || s_pending || s_job.busy() || WiFi.status() != WL_CONNECTED ||
+      (lastLookup && millis() - lastLookup < 15000UL)) return nullptr;
+  // Only adsbdb supplies the IATA flight identifier. Keep detail selection
+  // independent so a tap during this request can queue its own lookup.
+  s_result = Entry();
+  strncpy(s_result.key, callsign, sizeof(s_result.key) - 1);
+  s_jobLat = lat;
+  s_jobLon = lon;
+  s_first = ROUTE_SRC_DB;
+  s_labelLookup = true;
+  if (s_job.submit(fetchRoute, publishRoute)) {
+    lastLookup = millis();
+    if (!entry) entry = insert(callsign);
+    entry->state = ROUTE_WAIT;
+  }
+  return nullptr;
+}
+
 void Route_Tick() {
   if (!s_pending || s_job.busy() || WiFi.status() != WL_CONNECTED) return;
   if (s_retryAt && (long)(millis() - s_retryAt) < 0) return;
@@ -457,5 +501,6 @@ void Route_Tick() {
   s_jobLat = s_wantLat;
   s_jobLon = s_wantLon;
   s_first = Settings_RouteSrc();
+  s_labelLookup = false;
   if (s_job.submit(fetchRoute, publishRoute)) s_pending = false;
 }

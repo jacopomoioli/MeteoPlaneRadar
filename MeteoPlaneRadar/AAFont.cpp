@@ -71,10 +71,10 @@ static inline uint16_t blend(uint16_t bg, uint16_t fg, uint8_t a) {
 // the whole string stays within maxW pixels (the glyphs themselves keep their
 // shape; only the spacing gives).
 static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y,
-                   uint16_t color, int maxW);
+                    uint16_t color, int maxW, uint8_t scale = 100);
 
-int AAFont_Draw(const AAFont* f, const char* s, int x, int y, uint16_t color) {
-  const int end = drawRun(f, s, nullptr, x, y, color, 0);
+int AAFont_Draw(const AAFont* f, const char* s, int x, int y, uint16_t color, uint8_t scale) {
+  const int end = drawRun(f, s, nullptr, x, y, color, 0, scale);
 #if TEXT_CHECK
   // The ink of these glyphs, top to bottom - the clock digits have no
   // descenders, so a fixed cell would claim pixels they never touch.
@@ -86,7 +86,7 @@ int AAFont_Draw(const AAFont* f, const char* s, int x, int y, uint16_t color) {
       if (g->dy < top) top = g->dy;
       if (g->dy + g->h > bot) bot = g->dy + g->h;
     }
-    Layout_NoteText(x, y + top, end - x, bot - top, s, strlen(s));
+    Layout_NoteText(x, y + top * scale / 100, end - x, (bot - top) * scale / 100, s, strlen(s));
   }
 #endif
   return end;
@@ -150,11 +150,21 @@ class GlyphBitmap {
   uint8_t pixels[128];  // at most 255 pixels per row, plus a shared nibble
 };
 
+static inline uint8_t coverage(const uint8_t* row, int pixel) {
+  const uint8_t packed = row[pixel >> 1];
+  return (pixel & 1) ? (packed & 0x0F) : (packed >> 4);
+}
+
+static inline unsigned lerp256(unsigned a, unsigned b, unsigned weight) {
+  return a * (256 - weight) + b * weight;
+}
+
 static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y,
-                   uint16_t color, int maxW) {
-  if (!f || !s) return x;
+                    uint16_t color, int maxW, uint8_t scale) {
+  if (!f || !s || !scale) return x;
   const int natural = (maxW > 0) ? runWidth(f, s, end) : 0;
   const bool squeeze = (maxW > 0 && natural > maxW);
+  const bool shrink = scale < 100;
   const int x0start = x;
   int pen = 0;
   // Blending needs to READ the framebuffer. Canvas16 hands it out; on any other
@@ -169,14 +179,40 @@ static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y
     if (!g) continue;
     if (squeeze) x = x0start + (int)((long)pen * maxW / natural);
     GlyphBitmap bitmap(f->bits, g->off);
-    const int x0 = x + g->dx, y0 = y + g->dy;
-    for (int j = 0; g->w && j < g->h; j++) {
+    const int x0 = shrink ? x0start + (pen + g->dx) * scale / 100 : x + g->dx;
+    const int y0 = y + g->dy * scale / 100;
+    const int width = g->w * scale / 100, height = g->h * scale / 100;
+    const uint8_t* rowPixels = nullptr;
+    uint8_t previousRow[128];
+    int row = 0;
+    for (int j = 0; width && j < height; j++) {
       const int yy = y0 + j;
-      int n = (j * g->w) & 1;
-      const uint8_t* p = bitmap.row(g->w, n);
-      for (int i = 0; i < g->w; i++, n++) {
-        const uint8_t byte = p[n >> 1];
-        const uint8_t a = (n & 1) ? (byte & 0x0F) : (byte >> 4);
+      // Interpolate coverage at the destination pixel centres. Keep only the
+      // two source rows being sampled so compressed glyphs still stream.
+      const int sy = shrink ? (100 * j + 50) * 256 / scale - 128 : j * 256;
+      const int upperY = sy >> 8;
+      const int lowerY = shrink ? min(upperY + 1, g->h - 1) : upperY;
+      const int upperFirst = (upperY * g->w) & 1, lowerFirst = (lowerY * g->w) & 1;
+      while (row <= lowerY) {
+        if (row == lowerY && upperY != lowerY)
+          memcpy(previousRow, rowPixels, (g->w + upperFirst + 1) / 2);
+        rowPixels = bitmap.row(g->w, (row * g->w) & 1);
+        ++row;
+      }
+      const uint8_t* upperRow = upperY == lowerY ? rowPixels : previousRow;
+      for (int i = 0; i < width; i++) {
+        uint8_t a;
+        if (shrink) {
+          const int sx = (100 * i + 50) * 256 / scale - 128;
+          const int left = sx >> 8, right = min(left + 1, g->w - 1);
+          const unsigned upper = lerp256(coverage(upperRow, upperFirst + left),
+                                         coverage(upperRow, upperFirst + right), sx & 255);
+          const unsigned lower = lerp256(coverage(rowPixels, lowerFirst + left),
+                                         coverage(rowPixels, lowerFirst + right), sx & 255);
+          a = (lerp256(upper, lower, sy & 255) + 32768) >> 16;
+        } else {
+          a = coverage(rowPixels, lowerFirst + i);
+        }
         if (!a) continue;
         const int xx = x0 + i;
         if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
@@ -192,11 +228,13 @@ static int drawRun(const AAFont* f, const char* s, const char* end, int x, int y
     pen += g->adv;
   }
   if (squeeze) x = x0start + maxW;
-  return x;
+  return shrink ? x0start + pen * scale / 100 : x;
 }
 
-void AAFont_DrawCentered(const AAFont* f, const char* s, int cx, int y, uint16_t color) {
-  AAFont_Draw(f, s, cx - AAFont_TextW(f, s) / 2, y, color);
+void AAFont_DrawCentered(const AAFont* f, const char* s, int cx, int y, uint16_t color,
+                          uint8_t scale) {
+  const int width = AAFont_TextW(f, s) * scale / 100;
+  AAFont_Draw(f, s, cx - width / 2, y, color, scale);
 }
 
 static const AAFontSet SET_INTER   = { &FONT_INTER_L,   &FONT_INTER_M,   &FONT_INTER_S };

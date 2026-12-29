@@ -70,6 +70,7 @@ static PlaneSource s_defaultSource = PLANE_SRC_ADSBFI;
 static char s_tar1090Url[TAR1090_URL_MAX + 1] = "";
 
 const char* ADSB_SourceName() { return s_source == PLANE_SRC_TAR1090 ? "tar1090" : "adsb.fi"; }
+bool ADSB_SourceIsTar1090() { return s_source == PLANE_SRC_TAR1090; }
 
 static void resetSnapshot() {
   ADSB_CancelRequest();

@@ -224,6 +224,16 @@
         <option value="2" data-copy="clD">Forecast for the next 6 hours</option>
       </select></div>
   </div>
+  <div class="card">
+    <h2>Alternate time zones</h2>
+    <p class="hint">Choose up to three cities to show beneath the main clock.</p>
+    <div class="row"><label for="clockZone1">Time zone 1</label>
+      <select id="clockZone1" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone2">Time zone 2</label>
+      <select id="clockZone2" disabled><option value="">Off</option></select></div>
+    <div class="row"><label for="clockZone3">Time zone 3</label>
+      <select id="clockZone3" disabled><option value="">Off</option></select></div>
+  </div>
 </section>
 
 <!-- ================= AIRCRAFT ================= -->
@@ -286,8 +296,60 @@
   </div>
 
   <div class="card">
+    <h2>Aircraft labels</h2>
+    <div class="row"><label for="planeLabelMode">Show on radar</label>
+      <select id="planeLabelMode" aria-describedby="planeLabelHelp">
+        <option value="off">Off</option>
+        <option value="logo">Logo</option>
+        <option value="text">Text labels</option>
+        <option value="both" selected>Logo + text</option>
+      </select>
+    </div>
+    <div class="dep" id="planeLabelFields" role="group" aria-label="Text label fields">
+      <label class="chk"><input type="checkbox" id="planeLabelCallsign" checked><span>Callsign</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelFlight"><span>Flight number</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelRoute"><span>Route</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelRegistration"><span>Registration</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelType"><span>Aircraft type</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelAltitude"><span>Altitude</span></label>
+      <label class="chk"><input type="checkbox" id="planeLabelSpeed"><span>Speed</span></label>
+    </div>
+    <div class="dep" id="planeLogoOptions">
+      <div class="row"><label for="planeAirlineLogoBackground">Airline logo background</label>
+        <select id="planeAirlineLogoBackground">
+          <option value="white">White</option>
+          <option value="transparent">Transparent</option>
+        </select></div>
+      <div class="row"><label for="planeAirlineLogoScale">Airline logo size</label>
+        <input type="range" id="planeAirlineLogoScale" min="50" max="200" step="1" value="100">
+        <output id="planeAirlineLogoScaleV" for="planeAirlineLogoScale">100%</output></div>
+    </div>
+    <p class="hint" id="planeLabelHelp">Radar detail, available space and aircraft data may limit which labels appear.</p>
+  </div>
+
+  <div class="card">
     <h2 data-copy="planeMapLayers">Map layers</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="onlineMap"><span data-copy="onlineMap">Online map</span></label></div>
+    <div class="row"><label for="mapStyle" data-copy="mapStyle">Map style</label>
+      <select id="mapStyle" aria-describedby="mapStyleHelp">
+        <option value="0">Dark Matter</option>
+        <option value="1">Positron</option>
+        <option value="2">Voyager</option>
+        <option value="3">Automatic</option>
+      </select>
+    </div>
+    <p class="hint" id="mapStyleHelp">Automatic uses Positron by day and Dark Matter at night.</p>
+    <div class="row"><label for="cartoApiKey">CARTO Basemaps API key</label>
+      <input type="password" id="cartoApiKey" maxlength="255" spellcheck="false" autocomplete="new-password" aria-describedby="cartoKeyState cartoKeyHelp"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="saveCartoKey">Save key</button>
+      <button type="button" class="sec" id="clearCartoKey" disabled>Clear key</button>
+    </div>
+    <p class="hint" id="cartoKeyState" role="status"></p>
+    <p class="hint" id="cartoKeyHelp"><a href="https://carto.com/basemaps/apikey/" target="_blank" rel="noopener noreferrer">Get a CARTO Basemaps API key</a> for online tiles. The key is stored on the device and excluded from backups.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="planeRangeOutline"><span data-copy="planeRangeOutline">tar1090 range outline</span></label></div>
+    <p class="hint" id="planeRangeOutlineHelp">Uses data/outline.json from the configured tar1090 source.</p>
     <div class="row"><label class="chk"><input type="checkbox" id="planeAirports"><span data-copy="planeAirports">Airports</span></label></div>
     <div class="dep" data-dep="planeAirports">
       <div class="row"><label for="airportCodeFormat" data-copy="airportCodeFormat">Airport codes</label>
@@ -297,16 +359,7 @@
         </select></div>
     </div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeCityNames"><span data-copy="planeCityNames">City names</span></label></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="planeAirlineLogos"><span data-copy="planeAirlineLogos">Airline logos</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="planeMilitary">Highlight military aircraft</label></div>
-    <div class="row"><label for="planeAirlineLogoBackground">Airline logo background</label>
-      <select id="planeAirlineLogoBackground">
-        <option value="white">White</option>
-        <option value="transparent">Transparent</option>
-      </select></div>
-    <div class="row"><label for="planeAirlineLogoScale">Airline logo size</label>
-      <input type="range" id="planeAirlineLogoScale" min="50" max="200" step="1" value="100">
-      <output id="planeAirlineLogoScaleV" for="planeAirlineLogoScale">100%</output></div>
   </div>
 
   <div class="card">

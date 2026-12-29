@@ -9,12 +9,14 @@
 // =============================================================================
 #include "AAFont.h"
 #include "ScreenPlanes.h"
+#include "AircraftMap.h"
 #include "ScreenAircraftDetail.h"
 #include "ADSB.h"
 #include "Airline.h"
 #include "Settings.h"
 #include "Config.h"
 #include "Route.h"
+#include "AircraftLabel.h"
 #include "EuBorder.h"
 #include "UI.h"
 #include "Canvas16.h"
@@ -25,6 +27,7 @@
 #include "PlaneIcon.h"
 #include "Geo.h"
 #include "RadarLayout.h"
+#include "RangeOutline.h"
 
 #include <WiFi.h>
 #include <algorithm>
@@ -37,6 +40,10 @@
 #define R_CY (LCD_HEIGHT / 2)
 #define R_RADIUS 230
 
+static constexpr uint16_t LIGHT_MAP_INK = C_DKGRAY;
+static constexpr uint16_t LIGHT_MAP_RULE = 0x73AE;  // muted slate
+static constexpr uint16_t LIGHT_MAP_PAPER = 0xF7BE;
+
 // Ranges (radius in km).
 static const float RANGES_KM[] = PLANE_RANGES_KM;
 static const int   RANGE_COUNT = sizeof(RANGES_KM) / sizeof(RANGES_KM[0]);
@@ -45,6 +52,8 @@ static int s_rangeIdx = DEFAULT_RANGE_IDX;
 static bool s_followRange = false;
 
 static float currentRange() { return RANGES_KM[s_rangeIdx]; }
+
+bool ScreenPlanes_LightMap() { return AircraftMap_IsLight((int)currentRange()); }
 
 // Base poll interval by range. Larger areas return more data and are less
 // time-critical, so they are polled less often - keeps us a light user of the
@@ -62,6 +71,10 @@ static unsigned long s_lastPollAt = 0;
 static bool s_pollNow = true;
 static bool  s_dataOk = false;
 static uint8_t s_drawnPlaneMap = 0;
+static uint8_t s_drawnLabels = 0;
+static bool s_drawnMetric = false;
+static bool s_drawnOnlineMap = false;
+static bool s_drawnRangeOutline = false;
 static bool s_drawnMilitary = false;
 static uint16_t s_drawnAirlineLogoScale = AIRLINE_LOGO_SCALE_DEFAULT;
 static uint8_t s_drawnTrailMin = 0;
@@ -168,7 +181,8 @@ static uint16_t altColor(float altFt, bool known) {
   return Settings_AltColor(3);
 }
 
-static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerRadius) {
+static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerRadius,
+                            bool lightMap) {
   const int width = (logo.width * s_drawnAirlineLogoScale + 50) / 100;
   const int height = (logo.height * s_drawnAirlineLogoScale + 50) / 100;
   const int y = sy - height / 2;
@@ -181,6 +195,9 @@ static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerR
   auto* frame = static_cast<Canvas16*>(gfx)->getFramebuffer();
   if (!frame) return;
   const bool transparent = s_drawnPlaneMap & PLANE_MAP_AIRLINE_TRANSPARENT;
+  const bool shadow = lightMap && transparent;
+  if (lightMap && !transparent)
+    gfx->drawRect(x - 1, y - 1, width + 2, height + 2, LIGHT_MAP_RULE);
   // Layout_Claim keeps the entire badge inside the drawable area.
   for (int row = 0; row < height; ++row) {
     auto* out = frame + (y + row) * LCD_WIDTH + x;
@@ -190,6 +207,12 @@ static void drawAirlineLogo(const AirlineLogo& logo, int sx, int sy, int markerR
       const int i = sourceRow * logo.width + sourceCol;
       const unsigned packed = logo.alpha[i / 2];
       const unsigned alpha = (i % 2 == 0) ? (packed >> 4) : (packed & 15);
+      if (shadow && alpha) {
+        // The shifted shadow lands ahead of this pixel in drawing order.
+        // The original logo is composited over it, with the map still visible.
+        auto& shifted = out[col + LCD_WIDTH + 1];
+        shifted = UI_Blend565(shifted, C_BLACK, alpha * 2 / 3);
+      }
       if (alpha || !transparent) {
         out[col] = UI_Blend565(transparent ? out[col] : C_WHITE, logo.pixels[i], alpha);
       }
@@ -321,15 +344,23 @@ static void aircraftUpdated(bool ok) {
 }
 
 bool ScreenPlanes_Tick() {
-  if (Settings_RadarDensity() != s_drawnDensity ||
+  const bool outlineChanged = RangeOutline_Tick(
+      Settings_PlaneRangeOutline(), Settings_Tar1090Url(), ADSB_SourceIsTar1090());
+  if (Settings_OnlineMap() != s_drawnOnlineMap ||
+      Settings_PlaneRangeOutline() != s_drawnRangeOutline ||
+      Settings_RadarDensity() != s_drawnDensity ||
       Settings_PlaneMapFlags() != s_drawnPlaneMap ||
+      Settings_GetPlaneLabels() != s_drawnLabels ||
+      Settings_MetricUnits() != s_drawnMetric ||
       Settings_PlaneMilitary() != s_drawnMilitary ||
       Settings_AirlineLogoScalePct() != s_drawnAirlineLogoScale ||
       Settings_PlaneTrailMin() != s_drawnTrailMin) return true;
   bool detailChanged = ScreenAircraftDetail_Tick();
   if (!ScreenAircraftDetail_Following()) restoreFollowRange();
+  const bool mapChanged = !ScreenPlanes_PhotoExpanded() && AircraftMap_Tick((int)currentRange());
   if (WiFi.status() != WL_CONNECTED) {
-    return (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || detailChanged;
+    return mapChanged || outlineChanged ||
+           (s_hasDrawnTrail && millis() - s_trailDrawnAt >= ADSB_PERIOD_NEAR_MS) || detailChanged;
   }
 
   // 0.9.9: the radar part of the alert is over - open the detail. An aircraft
@@ -347,7 +378,7 @@ bool ScreenPlanes_Tick() {
     ADSB_Request(Settings_Lat(), Settings_Lon(), currentRange(), aircraftUpdated);
   const bool changed = s_aircraftChanged;
   s_aircraftChanged = false;
-  return (!ScreenPlanes_PhotoExpanded() && changed) || detailChanged;
+  return mapChanged || outlineChanged || (!ScreenPlanes_PhotoExpanded() && changed) || detailChanged;
 }
 
 static const char* radarTargetAt(int x, int y) {
@@ -439,6 +470,7 @@ void ScreenPlanes_ResetRange() {
 void ScreenPlanes_SourceChanged() {
   ScreenAircraftDetail_Close("aircraft source changed");
   restoreFollowRange();
+  RangeOutline_Reset();
   s_dataOk = false;
   s_pollNow = true;
 }
@@ -462,9 +494,60 @@ static uint16_t blendRgb565(uint16_t a, uint16_t b, unsigned weight) {
   return (red << 11) | (green << 5) | blue;
 }
 
+static void drawRadarText(const char* text, int x, int y, uint16_t color,
+                          uint8_t size, bool backed, uint16_t backing = LIGHT_MAP_PAPER) {
+  if (backed) {
+    const int width = Layout_TextW(text, size);
+    gfx->fillRect(x - 1, y - 1, width + 2, LY_CHAR_H(size) + 2, backing);
+  }
+  gfx->setTextSize(size);
+  gfx->setTextColor(color);
+  gfx->setCursor(x, y);
+  gfx->print(text);
+}
+
+static void drawRadarTextCentered(const char* text, int y, uint16_t color, uint8_t size,
+                                  bool lightMap) {
+  drawRadarText(text, (LCD_WIDTH - Layout_TextW(text, size)) / 2, y, color, size,
+                lightMap, C_BLACK);
+}
+
+static void drawTargetRing(int x, int y, int radius, int thickness, uint16_t color,
+                           bool lightMap) {
+  if (lightMap) {
+    gfx->drawCircle(x, y, radius + 1, LIGHT_MAP_INK);
+    gfx->drawCircle(x, y, radius - thickness, LIGHT_MAP_INK);
+  }
+  for (int i = thickness - 1; i >= 0; --i) gfx->drawCircle(x, y, radius - i, color);
+}
+
 static bool inRadar(float x, float y) {
   const float dx = x - R_CX, dy = y - R_CY;
   return dx * dx + dy * dy <= R_RADIUS * R_RADIUS;
+}
+
+// Draw a line segment clipped to the radar circle. Used by trails and the
+// tar1090 range outline, both of which can extend beyond the current range.
+static void drawClippedRadarLine(int fromX, int fromY, int x, int y, uint16_t color) {
+  if (x == fromX && y == fromY) return;
+
+  float start = 0.0f, end = 1.0f;
+  const float dx = x - fromX, dy = y - fromY;
+  if (!inRadar(fromX, fromY) || !inRadar(x, y)) {
+    const float px = fromX - R_CX, py = fromY - R_CY;
+    const float lengthSq = dx * dx + dy * dy;
+    if (lengthSq <= 0.0f) return;
+    const float dot = px * dx + py * dy;
+    const float cross = px * dy - py * dx;
+    const float discriminant = lengthSq * (R_RADIUS * R_RADIUS) - cross * cross;
+    if (discriminant < 0.0f) return;
+    const float root = sqrtf(discriminant);
+    start = max(start, (-dot - root) / lengthSq);
+    end = min(end, (-dot + root) / lengthSq);
+    if (start > end) return;
+  }
+  gfx->drawLine(lroundf(fromX + start * dx), lroundf(fromY + start * dy),
+                lroundf(fromX + end * dx), lroundf(fromY + end * dy), color);
 }
 
 struct TrailDraw {
@@ -482,31 +565,37 @@ static void drawTrailPoint(float lat, float lon, void* context) {
   trail.x = x;
   trail.y = y;
   if (x == fromX && y == fromY) return;
-
-  // Clip the segment to the radar circle, including trails from a wider range.
-  float start = 0.0f, end = 1.0f;
-  const float dx = x - fromX, dy = y - fromY;
-  if (!inRadar(fromX, fromY) || !inRadar(x, y)) {
-    const float px = fromX - R_CX, py = fromY - R_CY;
-    const float lengthSq = dx * dx + dy * dy;
-    const float dot = px * dx + py * dy;
-    const float cross = px * dy - py * dx;
-    const float discriminant = lengthSq * (R_RADIUS * R_RADIUS) - cross * cross;
-    if (discriminant < 0.0f) return;
-    const float root = sqrtf(discriminant);
-    start = max(start, (-dot - root) / lengthSq);
-    end = min(end, (-dot + root) / lengthSq);
-    if (start > end) return;
-  }
-  gfx->drawLine(lroundf(fromX + start * dx), lroundf(fromY + start * dy),
-                lroundf(fromX + end * dx), lroundf(fromY + end * dy), trail.color);
+  drawClippedRadarLine(fromX, fromY, x, y, trail.color);
   s_hasDrawnTrail = true;
+}
+
+static void drawRangeOutline(double clat, double clon, float range) {
+  const int n = RangeOutline_PointCount();
+  if (n < 3) return;
+  // tar1090's default actual-range outline colour (#00596b) in RGB565: a
+  // muted teal that reads as a background layer on both map styles without
+  // competing with aircraft or alerts.
+  static constexpr uint16_t RANGE_OUTLINE_COLOR = 0x02CD;
+  int prevX = 0, prevY = 0;
+  for (int i = 0; i <= n; ++i) {
+    float lat, lon;
+    if (!RangeOutline_Point(i % n, &lat, &lon)) return;
+    int x, y;
+    project(lat, lon, clat, clon, range, &x, &y);
+    if (i > 0) drawClippedRadarLine(prevX, prevY, x, y, RANGE_OUTLINE_COLOR);
+    prevX = x;
+    prevY = y;
+  }
 }
 
 void ScreenPlanes_Draw() {
   gfx->fillScreen(C_BLACK);
   Layout_Begin();
   s_drawnPlaneMap = Settings_PlaneMapFlags();
+  s_drawnLabels = Settings_GetPlaneLabels();
+  s_drawnMetric = Settings_MetricUnits();
+  s_drawnOnlineMap = Settings_OnlineMap();
+  s_drawnRangeOutline = Settings_PlaneRangeOutline();
   s_drawnMilitary = Settings_PlaneMilitary();
   s_drawnAirlineLogoScale = Settings_AirlineLogoScalePct();
   s_drawnTrailMin = Settings_PlaneTrailMin();
@@ -551,17 +640,31 @@ void ScreenPlanes_Draw() {
   const float  lat0 = clat - dLat, lat1 = clat + dLat;
   const float  lon0 = clon - dLon, lon1 = clon + dLon;
 
-  EuBorder_Draw(cityProject, C_GRAY, lat0, lat1, lon0, lon1);
-  constexpr uint16_t lakeOutlineColor = 0x03B5;  // muted blue
+  const auto* map = AircraftMap_Frame((int)range);
+  const bool lightMap = map && ScreenPlanes_LightMap();
+  if (map) {
+    memcpy(static_cast<Canvas16*>(gfx)->getFramebuffer(), map,
+           LCD_WIDTH * LCD_HEIGHT * sizeof(*map));
+    Layout_ReserveBand(439, 12);
+  } else {
+    EuBorder_Draw(cityProject, C_GRAY, lat0, lat1, lon0, lon1);
+  }
+  const uint16_t lakeOutlineColor = lightMap ? 0x4C51 : 0x03B5;
   if (s_drawnPlaneMap & PLANE_MAP_LAKES) {
     EuBorder_DrawLakes(cityProject, lakeOutlineColor, lat0, lat1, lon0, lon1);
   }
 
-  // Range rings and centre marker (2 circles, white cross).
-  gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 2 - 2, C_DKGRAY);
-  gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 4, C_DKGRAY);
-  gfx->drawFastHLine(R_CX - 8, R_CY, 16, C_WHITE);
-  gfx->drawFastVLine(R_CX, R_CY - 8, 16, C_WHITE);
+  if (s_drawnRangeOutline && ADSB_SourceIsTar1090()) {
+    drawRangeOutline(clat, clon, range);
+  }
+
+  // Range rings and centre marker.
+  const uint16_t ringColor = lightMap ? LIGHT_MAP_RULE : C_DKGRAY;
+  const uint16_t centerColor = lightMap ? LIGHT_MAP_INK : C_WHITE;
+  gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 2 - 2, ringColor);
+  gfx->drawCircle(R_CX, R_CY, LCD_WIDTH / 4, ringColor);
+  gfx->drawFastHLine(R_CX - 8, R_CY, 16, centerColor);
+  gfx->drawFastVLine(R_CX, R_CY - 8, 16, centerColor);
 
   // --- Window view (0.8.0) ---
   // The sector visible from the window, so the alert's idea of "in view" can
@@ -573,7 +676,7 @@ void ScreenPlanes_Draw() {
     const float a1 = (float)Settings_WindowAz() + half;
     float rr = (float)R_RADIUS * (float)Settings_WindowKm() / range;
     if (rr > R_RADIUS) rr = R_RADIUS;
-    const uint16_t wc = 0x0339;                    // dim teal
+    const uint16_t wc = lightMap ? 0x036E : 0x0339;  // muted teal
     for (int e = 0; e < 2; e++) {
       const float b = ((e ? a1 : a0) - (float)s_topDeg) * 0.0174532925f;
       gfx->drawLine(R_CX, R_CY, R_CX + (int)(rr * sinf(b)), R_CY - (int)(rr * cosf(b)), wc);
@@ -653,6 +756,8 @@ void ScreenPlanes_Draw() {
     int markerRadius = i == selIdx ? selectionRadius : iconRadius;
     if (outerRing) markerRadius = selectionRadius + 5;
     if (alert) markerRadius = selectionRadius + 9;
+    const bool outlinedRing = lightMap && (outerRing || alert || i == selIdx);
+    const int reservedRadius = markerRadius + (outlinedRing ? 1 : 0);
     Priority priority = Priority::Ordinary;
     if (em) priority = Priority::Emergency;
     else if (alert) priority = Priority::Alert;
@@ -661,12 +766,12 @@ void ScreenPlanes_Draw() {
     const int dx = sx - R_CX, dy = sy - R_CY;
     targets[shown++] = {i, dx * dx + dy * dy, selectionRadius, markerRadius,
                         em, priority, watched, alert, military};
-    Layout_Reserve(sx - markerRadius, sy - markerRadius,
-                   2 * markerRadius + 1, 2 * markerRadius + 1);
+    Layout_Reserve(sx - reservedRadius, sy - reservedRadius,
+                   2 * reservedRadius + 1, 2 * reservedRadius + 1);
 
     if (s_drawnTrailMin) {
       const uint16_t color = stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f);
-      TrailDraw trail{clat, clon, range, sx, sy, blendRgb565(C_BLACK, color, 160)};
+      TrailDraw trail{clat, clon, range, sx, sy, blendRgb565(C_BLACK, color, lightMap ? 128 : 160)};
       ADSB_VisitTrail(aircraft.hex, drawTrailPoint, &trail);
     }
   }
@@ -684,11 +789,9 @@ void ScreenPlanes_Draw() {
     const int i = target.index;
     const int sx = s_planeX[i], sy = s_planeY[i];
     const Aircraft& aircraft = list[i];
-    if (i == selIdx) gfx->drawCircle(sx, sy, target.selectionRadius, C_WHITE);
+    if (i == selIdx) drawTargetRing(sx, sy, target.selectionRadius, 1, C_WHITE, lightMap);
     if (target.alert) {
-      const int alertRadius = target.markerRadius;
-      gfx->drawCircle(sx, sy, alertRadius - 1, C_CYAN);
-      gfx->drawCircle(sx, sy, alertRadius, C_CYAN);
+      drawTargetRing(sx, sy, target.markerRadius, 2, C_CYAN, lightMap);
       Geo_DistBearing(clat, clon, aircraft.lat, aircraft.lon, &alertMarkKm, nullptr);
       alertMarkSeen = true;
       // The detail opens in a few seconds: ask for the route now, so it is
@@ -699,48 +802,59 @@ void ScreenPlanes_Draw() {
     if (target.emergency || target.watched || target.military) {
       const int priorityRadius = target.selectionRadius + 5;
       const uint16_t color = target.emergency ? C_RED : target.watched ? C_GREEN : C_ORANGE;
-      gfx->drawCircle(sx, sy, priorityRadius - 1, color);
-      gfx->drawCircle(sx, sy, priorityRadius, color);
+      drawTargetRing(sx, sy, priorityRadius, 2, color, lightMap);
     }
     float screenTrack = aircraft.track - (float)s_topDeg;
     while (screenTrack < 0.0f) screenTrack += 360.0f;
     PlaneIcon_Draw(sx, sy, screenTrack, aircraft.hasTrack, aircraft.icon,
-                   stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f), iconScale);
+                   stale ? C_GRAY : altColor(aircraft.altFt, aircraft.altFt > 0.0f), iconScale, lightMap);
   }
 
-  // Important callsigns get first pick and do not spend the ordinary label
-  // budget. The ICAO address is a display fallback only.
+  // Priority targets get first pick. Limit automatic lookups to the nearest
+  // candidates so a busy screen cannot cycle through the whole route cache.
   int ordinaryLabels = 0;
-  for (int j = 0; j < shown; ++j) {
+  int lookupCandidates = 0;
+  for (int j = 0; s_drawnLabels && j < shown; ++j) {
     const Target& target = targets[j];
     const bool priority = target.priority != Priority::Ordinary;
     if (!priority && ordinaryLabels >= density.ordinaryLabels) continue;
     const Aircraft& aircraft = list[target.index];
-    const char* label = aircraft.callsign[0] ? aircraft.callsign : aircraft.hex;
-    if (!label[0]) continue;
+    const RouteInfo* route = nullptr;
+    if ((s_drawnLabels & (PLANE_LABEL_FLIGHT | PLANE_LABEL_ROUTE)) && aircraft.callsign[0]) {
+      const bool fetch = !stale && !ScreenPlanes_DetailOpen() && !s_alertDetailAt &&
+                         lookupCandidates++ < ROUTE_CACHE_N / 2;
+      route = Route_ForLabel(aircraft.callsign, aircraft.lat, aircraft.lon, fetch);
+    }
+    const AircraftLabel label(aircraft, s_drawnLabels, s_drawnMetric, route);
+    if (!label.count) continue;
 
     const RadarLabelAnchor anchor{s_planeX[target.index], s_planeY[target.index], target.markerRadius};
     const uint8_t previousSlot = labelHistory.PreviousSlot(aircraft.hex);
     RadarLabelPlacement placed;
     uint8_t size = priority ? 2 : density.ordinaryTextSize;
-    if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
-                               previousSlot, Layout_Claim, placed)) {
-      if (!priority) continue;
+    const auto claim = [&]() {
+      return RadarLayout_ClaimLabel(anchor, label.columns * LY_CHAR_W(size),
+                                    label.count * (LY_CHAR_H(size) + 2) - 2,
+                                    previousSlot, Layout_Claim, placed);
+    };
+    if (!claim()) {
+      if (size == 1) continue;
       size = 1;
-      if (!RadarLayout_ClaimLabel(anchor, Layout_TextW(label, size), LY_CHAR_H(size),
-                                 previousSlot, Layout_Claim, placed)) continue;
+      if (!claim()) continue;
     }
     labelHistory.Remember(aircraft.hex, placed.slot);
     if (!priority) ++ordinaryLabels;
-    gfx->setTextSize(size);
-    gfx->setTextColor(target.emergency ? C_RED : target.watched ? C_GREEN :
-                      target.alert ? C_CYAN : C_WHITE);
-    gfx->setCursor(placed.x, placed.y);
-    gfx->print(label);
+    const uint16_t textColor = target.emergency ? C_RED : target.watched ? C_GREEN :
+                               target.alert ? C_CYAN : C_WHITE;
+    for (int line = 0; line < label.count; ++line) {
+      const int y = placed.y + line * (LY_CHAR_H(size) + 2);
+      drawRadarText(label.lines[line], placed.x, y, lightMap && !priority ? LIGHT_MAP_INK : textColor,
+                    size, lightMap, priority ? C_BLACK : LIGHT_MAP_PAPER);
+    }
   }
   labelHistory.EndFrame();
 
-  // Logos and geographic labels can only use space left after the callsigns.
+  // Logos and geographic labels use the space left after the text blocks.
   if (density.showLogos && (s_drawnPlaneMap & PLANE_MAP_AIRLINE_LOGOS)) {
     for (int j = 0; j < shown; ++j) {
       const Target& target = targets[j];
@@ -748,7 +862,7 @@ void ScreenPlanes_Draw() {
       const AirlineOperator* airline = Airline_Find(list[i].callsign, list[i].reg);
       if (!airline) continue;
       const AirlineLogo* logo = Airline_Logo(*airline);
-      if (logo) drawAirlineLogo(*logo, s_planeX[i], s_planeY[i], target.markerRadius);
+      if (logo) drawAirlineLogo(*logo, s_planeX[i], s_planeY[i], target.markerRadius, lightMap);
     }
   }
 
@@ -757,11 +871,12 @@ void ScreenPlanes_Draw() {
     const uint8_t airportTier = min((int)density.airportTier, range <= 25.0f ? 3 : 2);
     EuBorder_DrawAirports(cityProject, R_CX, R_CY, mapRadius, airportTier,
                           (s_drawnPlaneMap & PLANE_MAP_IATA) != 0,
-                          density.showRunways && range <= 25.0f, lat0, lat1, lon0, lon1);
+                          density.showRunways && range <= 25.0f, lat0, lat1, lon0, lon1, lightMap);
   }
   if (density.cityTier && (s_drawnPlaneMap & PLANE_MAP_CITY_NAMES)) {
     const uint8_t cityTier = min((int)density.cityTier, range <= 50.0f ? 3 : 2);
-    EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius, C_DKGRAY, C_GRAY,
+    EuBorder_DrawCities(cityProject, R_CX, R_CY, mapRadius,
+                        lightMap ? LIGHT_MAP_RULE : C_DKGRAY, lightMap ? LIGHT_MAP_INK : C_GRAY,
                         true, cityTier, lat0, lat1, lon0, lon1);
   }
 
@@ -789,12 +904,12 @@ void ScreenPlanes_Draw() {
     snprintf(sub, sizeof(sub), "%s  %.1f km",
              s_alertWindow ? "in the window"
                            : "nearby", alertMarkKm);
-    UI_TextCentered(sub, LY_SUB, C_CYAN, 1);
+    drawRadarTextCentered(sub, LY_SUB, C_CYAN, 1, lightMap);
   } else {
     snprintf(sub, sizeof(sub), "%s: %d %s%s", ADSB_SourceName(), shown,
              T(S_AIRCRAFT), watchedSeen ? " *" : "");
     const bool feedOk = s_dataOk && !stale && WiFi.status() == WL_CONNECTED;
-    UI_TextCentered(sub, LY_SUB, !feedOk ? C_YELLOW : watchedSeen ? C_GREEN : C_CYAN, 1);
+    drawRadarTextCentered(sub, LY_SUB, !feedOk ? C_YELLOW : watchedSeen ? C_GREEN : C_CYAN, 1, lightMap);
   }
 
   // --- Altitude legend ---
@@ -839,22 +954,20 @@ void ScreenPlanes_Draw() {
 
     // Continuous bar - the bands abut, matching the fact that the altitude
     // ranges themselves are contiguous with no gaps between them.
+    if (lightMap) gfx->drawRect(lx - 1, ly - 1, barW + 2, 8, LIGHT_MAP_INK);
     for (int i = 0; i < 4; i++) {
       gfx->fillRect(lx + i * sw, ly, sw, 6, cols[i]);
     }
 
     // Boundary numbers, centred on each internal edge of the bar.
-    gfx->setTextSize(1);
-    gfx->setTextColor(C_GRAY);
+    const uint16_t legendText = lightMap ? LIGHT_MAP_INK : C_GRAY;
     for (int i = 0; i < 3; i++) {
       int edge = lx + (i + 1) * sw;              // border between band i and i+1
       int tw = Layout_TextW(bounds[i], 1);
-      gfx->setCursor(edge - tw / 2, ly + 10);
-      gfx->print(bounds[i]);
+      drawRadarText(bounds[i], edge - tw / 2, ly + 10, legendText, 1, lightMap);
     }
     // Unit, just past the right end of the bar.
-    gfx->setCursor(lx + barW + 4, ly + 10);
-    gfx->print(metric ? "km" : "kft");
+    drawRadarText(metric ? "km" : "kft", lx + barW + 4, ly + 10, legendText, 1, lightMap);
   }
 
   // --- Compass marks ---
@@ -864,15 +977,13 @@ void ScreenPlanes_Draw() {
     const int   cr = 229;
     const char* const lbl[4] = { "N", "E", "S", "W" };
     const int   brg[4] = { 0, 90, 180, 270 };
-    gfx->setTextSize(1);
-    gfx->setTextColor(C_GRAY);
+    const uint16_t compassText = lightMap ? LIGHT_MAP_INK : C_GRAY;
     for (int i = 0; i < 4; i++) {
       // Bearing b shows up at screen angle (b - topBearing).
       float a = (brg[i] - (int)s_topDeg) * 0.0174532925f;
       int cxp = R_CX + (int)(cr * sinf(a)) - 3;   // -3/-4 centres the glyph
       int cyp = R_CY - (int)(cr * cosf(a)) - 4;
-      gfx->setCursor(cxp, cyp);
-      gfx->print(lbl[i]);
+      drawRadarText(lbl[i], cxp, cyp, compassText, 1, lightMap);
     }
   }
 
@@ -880,7 +991,7 @@ void ScreenPlanes_Draw() {
   // southern compass mark).
   char rbuf[16];
   snprintf(rbuf, sizeof(rbuf), "%.0f km", range);
-  UI_TextCentered(rbuf, LY_RANGE, C_YELLOW, 2);
+  drawRadarTextCentered(rbuf, LY_RANGE, C_YELLOW, 2, lightMap);
 
   int dotGap = 24;
   int totalW = (RANGE_COUNT - 1) * dotGap;
@@ -888,11 +999,19 @@ void ScreenPlanes_Draw() {
   int dotY = LY_RANGE_DOTS;
   for (int i = 0; i < RANGE_COUNT; i++) {
     int x = startX + i * dotGap;
-    if (i == s_rangeIdx) gfx->fillCircle(x, dotY, 5, C_YELLOW);
-    else                 gfx->drawCircle(x, dotY, 5, C_GRAY);
+    if (i == s_rangeIdx) {
+      if (lightMap) gfx->fillCircle(x, dotY, 6, LIGHT_MAP_INK);
+      gfx->fillCircle(x, dotY, 5, C_YELLOW);
+    } else {
+      gfx->drawCircle(x, dotY, 5, lightMap ? LIGHT_MAP_INK : C_GRAY);
+    }
   }
 
   const Aircraft* detail = ScreenAircraftDetail_Selected();
   const uint16_t color = detail ? altColor(detail->altFt, detail->hasAltitude) : C_GRAY;
   ScreenAircraftDetail_Draw(color, s_topDeg, s_alert, s_alertWindow);
+  if (map) {
+    gfx->fillRect(129, 439, 222, 11, C_BLACK);
+    UI_TextCentered("(c) OpenStreetMap contributors, CARTO", 441, C_WHITE, 1);
+  }
 }

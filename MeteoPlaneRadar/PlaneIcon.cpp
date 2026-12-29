@@ -181,7 +181,7 @@ static inline unsigned interpolate(unsigned a, unsigned b, unsigned c, unsigned 
 }
 
 void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, uint16_t col,
-                    float zoom) {
+                    float zoom, bool strongOutline) {
   if (!(zoom > 0.0f)) return;
   auto* pixels = static_cast<Canvas16*>(gfx)->getFramebuffer();
   if (!pixels) return;
@@ -221,7 +221,9 @@ void PlaneIcon_Draw(int x, int y, float trackDeg, bool hasTrack, uint8_t kind, u
       if (fill == 15) {
         out[sx] = col;
       } else {
-        const unsigned outline = interpolate(a >> 4, b >> 4, c >> 4, d >> 4, fx, fy);
+        unsigned outline = interpolate(a >> 4, b >> 4, c >> 4, d >> 4, fx, fy);
+        // Make the existing border more visible on pale tiles at small scales.
+        if (strongOutline) outline = min(15u, outline + (outline + 1) / 2);
         if (outline) out[sx] = UI_Blend565(UI_Blend565(out[sx], C_BLACK, outline), col, fill);
       }
     }

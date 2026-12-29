@@ -2,6 +2,7 @@
 #include "SettingsDefinitions.h"
 #include "ScreenRegistry.h"
 #include "ScreenSchedule.h"
+#include "WorldClock.h"
 #include <initializer_list>
 #include <string.h>
 
@@ -69,12 +70,21 @@ bool validConfigField(const char* key, JsonVariantConst value) {
       return validString(value) && ValidText(static_cast<Text>(i), value.as<const char*>());
     }
   }
+  for (const auto& def : ClockZones) {
+    if (strcmp(key, def.field.key) != 0) continue;
+    if (!validString(value)) return false;
+    const char* id = value.as<const char*>();
+    return !*id || WorldClock_Find(id);
+  }
   for (const auto& option : MapOptions) {
     if (strcmp(key, option.field.key) != 0) continue;
     if (!option.on) return value.is<bool>();
     if (!validString(value)) return false;
     const char* text = value.as<const char*>();
     return strcmp(text, option.on) == 0 || strcmp(text, option.off) == 0;
+  }
+  for (const auto& option : PlaneLabelOptions) {
+    if (strcmp(key, option.field.key) == 0) return value.is<bool>();
   }
   if (strcmp(key, AltBands.field.key) == 0) {
     const JsonArrayConst array = value.as<JsonArrayConst>();
@@ -90,6 +100,7 @@ bool validConfigField(const char* key, JsonVariantConst value) {
   // Read-only metadata emitted by backups/config responses.
   if (strcmp(key, HasLocation) == 0 || strcmp(key, HasPassword) == 0 ||
       strcmp(key, "hasOpenCodeUsageKey") == 0 || strcmp(key, "hasPrinterCode") == 0 ||
+      strcmp(key, "hasCartoApiKey") == 0 ||
       strcmp(key, "apMode") == 0 || strcmp(key, "restartPending") == 0) return value.is<bool>();
   if (strcmp(key, FirmwareVersion) == 0 || strcmp(key, "ip") == 0) return value.is<const char*>();
   if (strcmp(key, "restartIn") == 0) return value.is<uint32_t>();
@@ -239,6 +250,10 @@ void Settings_Describe(JsonObject out) {
     }
   }
   out[numberKey(Number::RadarDensity)]["description"] = "0 auto, 1 minimal, 2 clean, 3 normal, 4 detailed.";
+  out[numberKey(Number::MapStyle)]["description"] =
+    "0 Dark Matter, 1 Positron, 2 Voyager, 3 Automatic (Positron by day, Dark Matter at night).";
+  out[numberKey(Number::PlaneRangeOutline)]["description"] =
+    "Show tar1090's actual range outline from data/outline.json when an Aircraft source is tar1090.";
   for (const CoordinateDef* def : {&Latitude, &Longitude}) {
     JsonObject setting = describe(out, def->field);
     setting["default"] = def->initial;
@@ -249,6 +264,13 @@ void Settings_Describe(JsonObject out) {
     JsonObject setting = describe(out, def.field);
     setting["default"] = "";
     setting["maxLength"] = def.max;
+  }
+  for (const auto& def : ClockZones) describe(out, def.field)["default"] = "";
+  // All three selectors share the same catalog; send it once.
+  JsonObject cities = out[ClockZones[0].field.key]["cities"].to<JsonObject>();
+  for (size_t i = 0; i < WorldClock_ZoneCount; ++i) {
+    const auto& zone = WorldClock_Zones[i];
+    cities[zone.id] = zone.city;
   }
   for (const auto& option : MapOptions) {
     JsonObject setting = describe(out, option.field);
@@ -261,6 +283,9 @@ void Settings_Describe(JsonObject out) {
     } else {
       setting["default"] = enabled;
     }
+  }
+  for (const auto& option : PlaneLabelOptions) {
+    describe(out, option.field)["default"] = (PlaneLabelsDefault & option.flag) != 0;
   }
   describeArray(out, AltBands, BandItems, BandCount);
   describeArray(out, AltColors, ColorItems, ColorCount);
@@ -290,6 +315,7 @@ void Settings_ToJson(JsonObject out) {
   out[HasPassword] = Settings_HasAdminPassword();
   out["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
   out["hasPrinterCode"] = Settings_HasPrinterCode();
+  out["hasCartoApiKey"] = Settings_HasCartoApiKey();
   for (uint8_t i = 0; i < NumberCount; ++i) {
     const auto& def = Numbers[i];
     if (!def.field.key) continue;
@@ -300,10 +326,18 @@ void Settings_ToJson(JsonObject out) {
   for (uint8_t i = 0; i < TextCount; ++i) {
     out[Texts[i].field.key] = ReadText(static_cast<Text>(i));
   }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    const auto* zone = Settings_ClockZone(i);
+    out[ClockZones[i].field.key] = zone ? zone->id : "";
+  }
   for (const auto& option : MapOptions) {
     const bool enabled = (Settings_PlaneMapFlags() & option.flag) != 0;
     if (option.on) out[option.field.key] = enabled ? option.on : option.off;
     else out[option.field.key] = enabled;
+  }
+  const uint8_t labels = Settings_GetPlaneLabels();
+  for (const auto& option : PlaneLabelOptions) {
+    out[option.field.key] = (labels & option.flag) != 0;
   }
   JsonArray bands = out[AltBands.field.key].to<JsonArray>();
   for (size_t i = 0; i < BandCount; ++i) bands.add(Settings_AltBandM(i));
@@ -324,6 +358,7 @@ void Settings_ToJson(JsonObject out) {
 
 void Settings_Export(JsonObject out) {
   Settings_ToJson(out);
+  out.remove("hasCartoApiKey");
   out[SchemaVersion] = SETTINGS_SCHEMA_VERSION;
   out[FirmwareVersion] = FW_VERSION;
 }
@@ -356,6 +391,9 @@ bool Settings_FromJson(JsonObjectConst in) {
   for (uint8_t i = 0; i < TextCount; ++i) {
     changed |= WriteText(static_cast<Text>(i), in[Texts[i].field.key].as<const char*>());
   }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    changed |= WriteClockZone(i, in[ClockZones[i].field.key].as<const char*>());
+  }
   uint8_t flags = Settings_PlaneMapFlags();
   for (const auto& option : MapOptions) {
     const JsonVariantConst value = in[option.field.key];
@@ -377,6 +415,15 @@ bool Settings_FromJson(JsonObjectConst in) {
     WriteMapFlags(flags);
     changed = true;
   }
+
+  uint8_t labels = Settings_GetPlaneLabels();
+  for (const auto& option : PlaneLabelOptions) {
+    const JsonVariantConst value = in[option.field.key];
+    if (!value.is<bool>()) continue;
+    if (value.as<bool>()) labels |= option.flag;
+    else labels &= ~option.flag;
+  }
+  changed |= WritePlaneLabels(labels);
 
   const JsonArrayConst bands = in[AltBands.field.key];
   if (bands.size() == BandCount) {

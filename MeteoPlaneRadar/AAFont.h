@@ -39,10 +39,12 @@ struct AAFont {
 int  AAFont_TextW(const AAFont* f, const char* utf8);
 
 // Draw with the baseline at y. Returns the pen position after the last glyph.
-int  AAFont_Draw(const AAFont* f, const char* utf8, int x, int baselineY, uint16_t color);
+int  AAFont_Draw(const AAFont* f, const char* utf8, int x, int baselineY, uint16_t color,
+                 uint8_t scale = 100);
 
-// Centred horizontally on cx.
-void AAFont_DrawCentered(const AAFont* f, const char* utf8, int cx, int baselineY, uint16_t color);
+// Centred horizontally on cx. Scale is a percentage from 1 to 100.
+void AAFont_DrawCentered(const AAFont* f, const char* utf8, int cx, int baselineY, uint16_t color,
+                          uint8_t scale = 100);
 
 // The three sizes of one typeface. nullptr for CLOCK_FONT_PIXEL - the caller
 // then draws with the built-in font exactly as before.

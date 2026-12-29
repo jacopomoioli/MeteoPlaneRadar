@@ -3,6 +3,7 @@
 #include "SettingsDefinitions.h"
 #include "ScreenRegistry.h"
 #include "ScreenSchedule.h"
+#include "WorldClock.h"
 #include <Preferences.h>
 #include <ctype.h>
 #include <string.h>
@@ -18,6 +19,7 @@ constexpr const char* PassKeys[WIFI_SLOTS] = {"wpass", "wpass1", "wpass2"};
 constexpr char PasswordStorage[] = "pw";
 constexpr char OpenCodeKeyStorage[] = "ocKey";
 constexpr char PrinterCodeStorage[] = "prnCode";
+constexpr char CartoKeyStorage[] = "cartoKey";
 constexpr char UsageOrderStorage[] = "usageOrder";
 constexpr uint8_t DefaultUsageOrder[USAGE_PROVIDER_COUNT] = {
   USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
@@ -30,6 +32,7 @@ char printerCode[PRINTER_CODE_MAX + 1] = "";
 uint8_t usageOrder[USAGE_PROVIDER_COUNT] = {
   USAGE_PROVIDER_CHATGPT, USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CLAUDE
 };
+char cartoApiKey[CARTO_API_KEY_MAX + 1] = "";
 
 int32_t numbers[] = {
 #define SETTING_INITIAL(id, key, label, nvs, type, init, ...) init,
@@ -46,9 +49,11 @@ char quotaUrl[Definition(Text::QuotaUrl).max + 1] = "";
 char claudeUrl[Definition(Text::ClaudeUrl).max + 1] = "";
 char printerHost[Definition(Text::PrinterHost).max + 1] = "";
 char* const textBuffers[] = {watchedCallsign, tar1090Url, quotaUrl, claudeUrl, printerHost};
+const WorldClockZone* clockZones[CLOCK_ZONE_SLOTS] = {};
 uint16_t altitudeBands[] = {BandItems[0].initial, BandItems[1].initial, BandItems[2].initial};
 uint16_t altitudeColors[] = {ColorItems[0].initial, ColorItems[1].initial, ColorItems[2].initial, ColorItems[3].initial};
 uint8_t mapFlags = MapDefault;
+uint8_t planeLabels = PlaneLabelsDefault;
 uint32_t screenMask = DefaultScreens;
 uint8_t activeScreen = ActiveScreenDefault;
 
@@ -219,6 +224,18 @@ bool WriteText(Text id, const char* value) {
   return true;
 }
 
+bool WriteClockZone(uint8_t slot, const char* value) {
+  if (!value) return false;
+  const auto* zone = WorldClock_Find(value);
+  if ((*value && !zone) || zone == clockZones[slot]) return false;
+  if (!prefs.begin(Namespace, false)) return false;
+  const char* key = ClockZones[slot].storage;
+  const bool saved = zone ? prefs.putString(key, zone->id) != 0 : prefs.remove(key);
+  prefs.end();
+  if (saved) clockZones[slot] = zone;
+  return saved;
+}
+
 bool ValidBands(uint16_t first, uint16_t middle, uint16_t last) {
   return first >= AltBands.min && first < middle && middle < last && last <= AltBands.max;
 }
@@ -229,6 +246,14 @@ void WriteMapFlags(uint8_t flags) {
   if (!prefs.begin(Namespace, false)) return;
   prefs.putUChar(MapStorage, flags | MapAirlineSaved);
   prefs.end();
+}
+
+bool WritePlaneLabels(uint8_t flags) {
+  if (flags == planeLabels || !prefs.begin(Namespace, false)) return false;
+  const bool saved = prefs.putUChar(PlaneLabelsStorage, flags) != 0;
+  prefs.end();
+  if (saved) planeLabels = flags;
+  return saved;
 }
 
 uint32_t EnabledScreens() { return screenMask; }
@@ -259,6 +284,11 @@ void Settings_Begin() {
     const auto& def = Texts[i];
     if (prefs.isKey(def.storage)) prefs.getString(def.storage, textBuffers[i], def.max + 1);
   }
+  for (uint8_t i = 0; i < CLOCK_ZONE_SLOTS; ++i) {
+    char id[64] = "";
+    if (prefs.isKey(ClockZones[i].storage)) prefs.getString(ClockZones[i].storage, id, sizeof(id));
+    clockZones[i] = WorldClock_Find(id);
+  }
 
   if (prefs.isKey(ScreenMaskStorage)) {
     screenMask = prefs.getUInt(ScreenMaskStorage, DefaultScreens);
@@ -284,6 +314,9 @@ void Settings_Begin() {
   const uint8_t savedMap = prefs.getUChar(MapStorage, MapDefault);
   mapFlags = savedMap & knownMapFlags;
   if (!(savedMap & MapAirlineSaved)) mapFlags |= AirlineDefaults;
+  uint8_t knownPlaneLabels = 0;
+  for (const auto& option : PlaneLabelOptions) knownPlaneLabels |= option.flag;
+  planeLabels = prefs.getUChar(PlaneLabelsStorage, PlaneLabelsDefault) & knownPlaneLabels;
   if (!prefs.isKey(Definition(Number::PlaneAlertMode).storage) && !prefs.getBool("paDet", true)) {
     setNumber(Number::PlaneAlertMode, PA_MODE_RADAR);
   }
@@ -306,6 +339,12 @@ void Settings_Begin() {
       prefs.getString(PrinterCodeStorage, printerCode, sizeof(printerCode)) &&
       !Settings_ValidPrinterCode(printerCode)) {
     memset(printerCode, 0, sizeof(printerCode));
+  }
+  memset(cartoApiKey, 0, sizeof(cartoApiKey));
+  if (prefs.isKey(CartoKeyStorage) &&
+      (!prefs.getString(CartoKeyStorage, cartoApiKey, sizeof(cartoApiKey)) ||
+       !Settings_ValidCartoApiKey(cartoApiKey))) {
+    memset(cartoApiKey, 0, sizeof(cartoApiKey));
   }
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   if (prefs.isKey(UsageOrderStorage)) {
@@ -443,6 +482,7 @@ bool Settings_DarkAlerts() { return ReadNumber(Number::DarkAlerts); }
 void Settings_SetDarkAlerts(bool on) { WriteNumber(Number::DarkAlerts, on); }
 uint8_t Settings_ClockLayout() { return ReadNumber(Number::ClockLayout); }
 void Settings_SetClockLayout(uint8_t layout) { WriteNumber(Number::ClockLayout, layout); }
+const WorldClockZone* Settings_ClockZone(uint8_t slot) { return clockZones[slot]; }
 uint8_t Settings_SecondsStyle() { return ReadNumber(Number::SecondsStyle); }
 void Settings_SetSecondsStyle(uint8_t style) {
   // The physical control historically interprets an invalid style as "off".
@@ -576,6 +616,46 @@ void Settings_SetShowRoute(bool on) { WriteNumber(Number::ShowRoute, on); }
 uint8_t Settings_RouteSrc() { return ReadNumber(Number::RouteSource); }
 void Settings_SetRouteSrc(uint8_t source) { WriteNumber(Number::RouteSource, source); }
 uint8_t Settings_PlaneMapFlags() { return mapFlags; }
+uint8_t Settings_GetPlaneLabels() { return planeLabels; }
+bool Settings_OnlineMap() { return ReadNumber(Number::OnlineMap); }
+bool Settings_PlaneRangeOutline() { return ReadNumber(Number::PlaneRangeOutline); }
+uint8_t Settings_MapStyle() { return ReadNumber(Number::MapStyle); }
+const char* Settings_CartoApiKey() { return cartoApiKey; }
+bool Settings_HasCartoApiKey() { return cartoApiKey[0] != '\0'; }
+bool Settings_ValidCartoApiKey(const char* key) {
+  // CARTO treats the basemap key as an opaque, case-sensitive ?key= value
+  // (https://carto.com/basemaps/apikey/). Accept URL-unreserved ASCII and
+  // bound storage locally; CARTO does not publish a fixed format or length.
+  if (!key || !*key) return false;
+  const size_t length = strnlen(key, CARTO_API_KEY_MAX + 1);
+  if (length > CARTO_API_KEY_MAX) return false;
+  for (size_t i = 0; i < length; ++i) {
+    const char c = key[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~') continue;
+    return false;
+  }
+  return true;
+}
+bool Settings_SetCartoApiKey(const char* key) {
+  if (!Settings_ValidCartoApiKey(key)) return false;
+  if (strcmp(cartoApiKey, key) == 0) return true;
+  if (!prefs.begin(Namespace, false)) return false;
+  const size_t length = strlen(key);
+  const bool saved = prefs.putString(CartoKeyStorage, key) == length;
+  prefs.end();
+  if (!saved) return false;
+  copyString(cartoApiKey, sizeof(cartoApiKey), key);
+  memset(cartoApiKey + length, 0, sizeof(cartoApiKey) - length);
+  return true;
+}
+bool Settings_ClearCartoApiKey() {
+  if (!prefs.begin(Namespace, false)) return false;
+  const bool cleared = !prefs.isKey(CartoKeyStorage) || prefs.remove(CartoKeyStorage);
+  prefs.end();
+  if (cleared) memset(cartoApiKey, 0, sizeof(cartoApiKey));
+  return cleared;
+}
 uint16_t Settings_PlaneIconScalePct() { return ReadNumber(Number::PlaneIconScale); }
 void Settings_SetPlaneIconScalePct(uint16_t pct) { WriteNumber(Number::PlaneIconScale, pct); }
 bool Settings_PlaneMilitary() { return ReadNumber(Number::PlaneMilitary); }
@@ -694,6 +774,7 @@ void Settings_ClearAll() {
   ScreenSchedule_Reset();
   for (uint8_t i = 0; i < NumberCount; ++i) numbers[i] = Numbers[i].initial;
   for (char* text : textBuffers) text[0] = '\0';
+  for (auto& zone : clockZones) zone = nullptr;
   for (size_t i = 0; i < BandCount; ++i) altitudeBands[i] = BandItems[i].initial;
   for (size_t i = 0; i < ColorCount; ++i) altitudeColors[i] = ColorItems[i].initial;
   latitude = Latitude.initial;
@@ -701,11 +782,13 @@ void Settings_ClearAll() {
   hasLocation = false;
   isNight = false;
   mapFlags = MapDefault;
+  planeLabels = PlaneLabelsDefault;
   screenMask = DefaultScreens;
   activeScreen = ActiveScreenDefault;
   memset(adminPassword, 0, sizeof(adminPassword));
   memset(openCodeUsageKey, 0, sizeof(openCodeUsageKey));
   memset(printerCode, 0, sizeof(printerCode));
+  memset(cartoApiKey, 0, sizeof(cartoApiKey));
   memcpy(usageOrder, DefaultUsageOrder, sizeof(usageOrder));
   memset(ssids, 0, sizeof(ssids));
   memset(wifiPasswords, 0, sizeof(wifiPasswords));

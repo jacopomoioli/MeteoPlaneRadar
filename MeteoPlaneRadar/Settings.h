@@ -83,6 +83,10 @@ void     Settings_SetDarkAlerts(bool on);
 uint8_t  Settings_ClockLayout();
 void     Settings_SetClockLayout(uint8_t l);
 
+constexpr uint8_t CLOCK_ZONE_SLOTS = 3;
+struct WorldClockZone;
+const WorldClockZone* Settings_ClockZone(uint8_t slot);
+
 // --- Units ------------------------------------------------------------------
 bool    Settings_MetricUnits();
 void    Settings_SetMetricUnits(bool metric);
@@ -205,8 +209,36 @@ enum PlaneMapFlag : uint8_t {
   PLANE_MAP_AIRLINE_TRANSPARENT = 1u << 6,
 };
 uint8_t Settings_PlaneMapFlags();
+bool Settings_OnlineMap();
+bool Settings_PlaneRangeOutline();
+enum MapStyle : uint8_t {
+  MAP_STYLE_DARK_MATTER = 0,
+  MAP_STYLE_POSITRON = 1,
+  MAP_STYLE_VOYAGER = 2,
+  MAP_STYLE_AUTOMATIC = 3,  // Positron by day, Dark Matter at night.
+};
+uint8_t Settings_MapStyle();
+// The web console can write or clear the basemap key, and only reads its presence.
+constexpr size_t CARTO_API_KEY_MAX = 255;
+const char* Settings_CartoApiKey();           // empty when unset
+bool Settings_HasCartoApiKey();
+bool Settings_ValidCartoApiKey(const char* key);
+bool Settings_SetCartoApiKey(const char* key);
+bool Settings_ClearCartoApiKey();
 uint16_t Settings_AirlineLogoScalePct();
 bool Settings_PlaneMilitary();
+
+// Text fields shown alongside aircraft on the radar.
+enum PlaneLabelFlag : uint8_t {
+  PLANE_LABEL_CALLSIGN = 1u << 0,
+  PLANE_LABEL_FLIGHT = 1u << 1,
+  PLANE_LABEL_ROUTE = 1u << 2,
+  PLANE_LABEL_REGISTRATION = 1u << 3,
+  PLANE_LABEL_TYPE = 1u << 4,
+  PLANE_LABEL_ALTITUDE = 1u << 5,
+  PLANE_LABEL_SPEED = 1u << 6,
+};
+uint8_t Settings_GetPlaneLabels();
 
 // Size of the aircraft icons on the radar, as a percentage of the base
 // silhouette size (PLANE_ICON_SCALE_MIN .. PLANE_ICON_SCALE_MAX, 100 = as
