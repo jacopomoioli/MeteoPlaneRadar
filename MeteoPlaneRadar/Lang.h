@@ -29,7 +29,7 @@
   X(S_METEORADAR,       "Weather radar") \
   X(S_NOW,              "now") \
   X(S_MIN,              "min") \
-  X(S_WHOLE_CZ,         "whole CZ") \
+  X(S_WHOLE_ITALY,      "all Italy") \
   X(S_LOADING_NEWER,    "loading newer frames...") \
   X(S_OLD_DATA,         "no link, showing older data") \
   X(S_FRAME_WIDE,       "frame too wide") \

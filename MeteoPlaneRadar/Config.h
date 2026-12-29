@@ -108,7 +108,7 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // ---------------------------------------------------------------------------
 // Radius in km around the user's position. The value 0 is special: it means
 // "the whole country", a fixed view that ignores where the user is (see the
-// CZ_VIEW_* box below). Keep it last - it is the widest of them all.
+// ITALY_VIEW_* box below). Keep it last - it is the widest of them all.
 #define METEO_RANGES_KM { 25.0f, 50.0f, 100.0f, 200.0f, 0.0f }
 #define METEO_RANGE_DEFAULT_IDX 1
 
@@ -118,19 +118,14 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 // nic a radar zustal prazdny az do zmeny dosahu nebo restartu.
 #define RADAR_RETRY_MS 60000UL
 
-// The fixed "whole country" view: centre of the republic and a radius wide
-// enough to hold it. Expressed as centre + radius rather than a bounding box on
-// purpose - the CHMU image has a different pixel-per-degree scale on each axis,
-// so a box that looks square in pixels is NOT square on the ground and would
-// stretch the country vertically. Going through the same radius maths as every
-// other range keeps the scale honest (1.08 km per pixel in both directions).
-//
-// The country is 486 x 279 km, so 260 km of radius covers it with a margin that
-// keeps the western tip clear of the round bezel. Costs ~480 kB of PSRAM per
-// frame, ~2.9 MB for all six.
-#define CZ_VIEW_LAT       49.805f
-#define CZ_VIEW_LON       15.475f
-#define CZ_VIEW_RADIUS_KM 260.0f
+// The fixed "whole country" view: Italy, from South Tyrol to Lampedusa. The
+// centre is a little north-west of the real one, which keeps the Alps and
+// Sicily clear of the frame control and the range readout, and Piedmont clear
+// of the legend. RainViewer zooms in powers of two, so 700 km comes out as
+// roughly 870 km of radius.
+#define ITALY_VIEW_LAT       42.0f
+#define ITALY_VIEW_LON       12.0f
+#define ITALY_VIEW_RADIUS_KM 700.0f
 
 // ---------------------------------------------------------------------------
 //  Clock and outside temperature (the line under the screen dots)
