@@ -7,6 +7,7 @@
 #include "ScreenPlanes.h"
 #include "ScreenWeather.h"
 #include "ScreenChatGPT.h"
+#include "ScreenStarship.h"
 #include "ADSB.h"
 #include "NightMode.h"
 #include "PlaneWatch.h"
@@ -252,7 +253,7 @@ static void dispatchTouch() {
     return;
   }
   if (kind == GestureKind::Vertical && s_screen != SCREEN_PLANES_I &&
-      s_screen != SCREEN_CHATGPT_I && !overlay) return;
+      s_screen != SCREEN_CHATGPT_I && s_screen != SCREEN_STARSHIP_I && !overlay) return;
   if (NightMode_InDarkWindow()) NightMode_Wake(DARK_WAKE_MS);
 
   dotsShow(true);
@@ -290,6 +291,8 @@ static void dispatchTouch() {
     case GestureKind::Vertical:
       if (s_screen == SCREEN_CHATGPT_I) {
         ScreenChatGPT_SwitchProvider();
+      } else if (s_screen == SCREEN_STARSHIP_I) {
+        ScreenStarship_ChangeSpeed(gesture.direction);
       } else if (activeModalOpen()) {
         ScreenPlanes_CloseDetail();
       } else {
@@ -368,6 +371,9 @@ static void autoRotateTick() {
     if (ScreenPlanes_PhotoExpanded() || !ADSB_DataStale()) { s_lastRotate = now; return; }
     if (now - s_lastRotate >= (unsigned long)secs * 1000UL) ScreenPlanes_CloseDetail();
   }
+
+  // The same for a replay that is playing.
+  if (s_screen == SCREEN_STARSHIP_I && ScreenStarship_Replaying()) { s_lastRotate = now; return; }
 
   // Signed difference, not "now < until": after 49.7 days millis() wraps, and
   // a plain comparison then held the cycling for as long as the device had

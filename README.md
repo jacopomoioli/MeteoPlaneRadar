@@ -75,6 +75,27 @@ Tap the expand button or the map itself for a larger view of the ground track. T
   <img src="media/iss.png" width="220" alt="ISS tracker showing visiting spacecraft, docking ports and the ground track">
 </p>
 
+### Starship
+
+Enable **Starship** under **Screens**. It shows the next Starship flight on the calendar, with a countdown once the launch has an exact time.
+
+From an hour before liftoff the screen follows the flight on three pages; swipe left or right to change page:
+
+- **Flight:** altitude, speed, current phase and a countdown to the next event. The ring fills up as that event approaches.
+- **Engines:** which booster and ship engines are running, and the propellant left.
+- **Globe:** the ship's position, its track over the last orbit and the next 26 minutes, with day and night on the ground.
+
+Values marked **~** or **est.** are estimates: propellant is worked out from engine burn times, and the position from the track of flight 15 when no live position is published.
+
+Tap **Past flights** to replay flights 13, 14 and 15, which are stored in the firmware. Tap to pause, swipe up or down to change speed (1x, 10x, 60x or 300x), and use **Exit** while paused to leave.
+
+<p align="center">
+  <img src="media/starship.png" width="180" alt="Next Starship flight">
+  <img src="media/starship-flight.png" width="180" alt="Altitude, speed and next event during a flight">
+  <img src="media/starship-engines.png" width="180" alt="Running engines and propellant">
+  <img src="media/starship-globe.png" width="180" alt="Ship position and track on the globe">
+</p>
+
 ### Weather Radar and Forecast
 
 [RainViewer](https://www.rainviewer.com/) shows animated precipitation. Tap the timeline to pause or resume, and swipe it while paused to step through frames. Swipe left or right on the map to change range, or double-tap the center to restore the default. The widest range is a fixed view of Italy.
@@ -140,7 +161,7 @@ Open **Preview → Start preview** to mirror and control the display with the sa
 This fork builds on Petr / chiptron.cz’s original clock, aircraft radar and weather display. It adds more ways to track what’s overhead and makes the display easier to control from a browser.
 
 - **Aircraft radar:** Added local tar1090 feeds alongside adsb.fi, plus position trails, adjustable map detail, airline badges, lake outlines and airport labels with runway indicators. Flight details can show the full aircraft model, airline name and photo.
-- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT, Claude and OpenCode Go quotas, and a Bambu Lab printer monitor.
+- **New screens:** Added the ISS tracker with its docking diagram and ground track, and AI Usage for ChatGPT, Claude and OpenCode Go quotas, a Bambu Lab printer monitor, and Starship flights with live data and replays.
 - **Weather radar:** Made RainViewer the source for animated precipitation maps. CHMI still powers the optional rain-based screen rotation.
 - **Controls and tools:** Added the circular screen selector, an interactive browser preview with PNG capture, and a [Docker build and flashing workflow](BUILD_AND_FLASH.md).
 - **Removed features:** The interface is English-only. The electricity price and generation screens, exchange rates, cryptocurrency, the original 3D-print monitoring and the Home Assistant data endpoint were removed.
@@ -149,6 +170,6 @@ This fork builds on Petr / chiptron.cz’s original clock, aircraft radar and we
 
 Forked from [Petr / chiptron.cz’s MeteoPlaneRadar](https://github.com/petus/MeteoPlaneRadar) ([support Petr](https://buymeacoffee.com/chiptroncz)). Built on work by [MatixYo](https://github.com/MatixYo/ESP32-Plane-Radar), [Selbyl](https://github.com/Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar), [CooLajz](https://github.com/CooLajz/waveshare-hodiny), [mylms](https://github.com/mylms/ESP-MeteoRadar), [OK1CDJ](https://github.com/ok1cdj/MeteoPlaneRadar) and [Pájeníčko.cz](https://pajenicko.cz).
 
-ISS data: [NASA](https://www.nasa.gov/spot-the-station/), [Launch Library 2](https://ll.thespacedevs.com/docs) and [Where the ISS at?](https://wheretheiss.at/w/developer). Aircraft photos: [Airport-Data](https://airport-data.com/api/doc/). Aircraft silhouettes: [tar1090](https://github.com/wiedehopf/tar1090), with C-130 artwork by Peter Lowden.
+ISS data: [NASA](https://www.nasa.gov/spot-the-station/), [Launch Library 2](https://ll.thespacedevs.com/docs) and [Where the ISS at?](https://wheretheiss.at/w/developer). Starship data: [StarDash](https://stardash.live) (live telemetry and the recorded flights; ask StarDash for permission before redistributing them), [SpaceX](https://www.spacex.com/) and Launch Library 2. The globe uses [Natural Earth](https://www.naturalearthdata.com/). This project is not affiliated with SpaceX. Aircraft photos: [Airport-Data](https://airport-data.com/api/doc/). Aircraft silhouettes: [tar1090](https://github.com/wiedehopf/tar1090), with C-130 artwork by Peter Lowden.
 
 [MIT licence and data credits](LICENSE.txt) · [Airline badge sources](MeteoPlaneRadar/AirlineData.h)

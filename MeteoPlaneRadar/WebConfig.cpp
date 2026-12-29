@@ -17,6 +17,7 @@
 #include "DisplaySync.h"
 #include "SettingsSchema.h"
 #include "ISSData.h"
+#include "StarshipData.h"
 #include "Settings.h"
 #include "BambuPrinter.h"
 #include "Status.h"
@@ -425,6 +426,7 @@ static void handleStatus() {
   Status_Text(ST_PLANEWATCH, b, sizeof(b)); doc["planeWatch"] = b;
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
   BambuPrinter_StatusText(b, sizeof(b));  doc["printer"] = b;
+  doc["starship"] = StarshipData_StatusText();
   doc["issPosition"] = ISSData_PositionStatus();
   const ISSDock* docks = ISSData_Docks();
   const char* dockingStatus = ISSData_DockingStatus();

@@ -27,6 +27,9 @@ build/host/settings
 c++ -std=c++17 -IMeteoPlaneRadar -Ibuild/host/src tests/printer.cpp \
   MeteoPlaneRadar/BambuReport.cpp -o build/host/printer
 build/host/printer
+c++ -std=c++17 -Itests/host -IMeteoPlaneRadar -Ibuild/host/src tests/starship.cpp \
+  MeteoPlaneRadar/StarshipFlight.cpp MeteoPlaneRadar/StarshipParse.cpp -o build/host/starship
+build/host/starship
 python3 tests/quota_bridge.py
 c++ -std=c++17 -Itests/host -IMeteoPlaneRadar tests/map_cache.cpp \
   MeteoPlaneRadar/MapCache.cpp -lz -o build/host/map_cache
@@ -40,8 +43,9 @@ build/host/aircraft_map
 
 The quota bridge tests use a stand-in for the Claude CLI. The navigation tests
 simulate touch samples and check selector hit areas, separators and label fit
-with two through eight screens. The printer tests merge sample Bambu Lab status
-reports. The settings tests use a typed,
+with two through nine screens. The printer tests merge sample Bambu Lab status
+reports. The Starship tests step through the recorded flights and read sample
+responses from each data source. The settings tests use a typed,
 in-memory Preferences store to check migration, saved order, data validation
 and backup round trips. Pass a directory to `build/host/settings` to write
 `config.json` and `schema.json` fixtures there for local UI testing.

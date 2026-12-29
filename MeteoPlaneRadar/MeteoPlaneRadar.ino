@@ -16,10 +16,12 @@
 //    1) Clock       - time, date, current temperature, seconds ring
 //    2) Aircraft    - adsb.fi, tap an aircraft for details and its route
 //    3) ISS         - current position and orbital ground track
-//    4) Weather     - animated precipitation, CHMU or RainViewer
-//    5) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    6) AI Usage    - ChatGPT, Claude or OpenCode Go usage (one provider at a time)
-//    7) Settings    - always reachable, and shows the web address
+//    4) Starship    - next launch, live flight data and replays
+//    5) Weather     - animated precipitation, CHMU or RainViewer
+//    6) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
+//    7) AI Usage    - ChatGPT, Claude or OpenCode Go usage (one provider at a time)
+//    8) Printer     - Bambu Lab print progress
+//    9) Settings    - always reachable, and shows the web address
 //
 //  Configuration lives in a browser. The device serves its own settings page
 //  permanently at http://meteoplaneradar.local/ once it is on the home network,
@@ -28,7 +30,7 @@
 //
 //  Controls:
 //    - swipe left/right             = change range, weather frame or aircraft details
-//    - swipe up/down                = switch aircraft feeds (aircraft radar)
+//    - swipe up/down                = switch aircraft feeds (aircraft radar), replay speed (Starship)
 //    - tap the screen dots          = open the screen launcher
 //    - double tap radar map         = reset the range
 //    - hold an aircraft             = follow it

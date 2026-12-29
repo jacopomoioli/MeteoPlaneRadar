@@ -331,7 +331,8 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define SCREEN_ISS_I      5
 #define SCREEN_CHATGPT_I  6
 #define SCREEN_PRINTER_I  7
-#define SCREEN_N          8
+#define SCREEN_STARSHIP_I 8
+#define SCREEN_N          9
 
 // Automatic screen cycling: 0 = off, otherwise SECONDS between switches (it was
 // minutes up to 0.6.0 - see Settings.h).

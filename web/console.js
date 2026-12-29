@@ -1300,6 +1300,7 @@ async function status(){
    ["Aircraft feed",s.adsb],["Weather radar",s.radar],[COPY.scrForecast,s.forecast],
   [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
   ["ISS position",s.issPosition],["ISS docking",s.issDocking],["Printer",s.printer],
+  ["Starship",s.starship],
   [COPY.timezone,s.timezone],
   ["Firmware","v"+s.version],[COPY.board,s.board]];
   const table=document.createElement("tbody");

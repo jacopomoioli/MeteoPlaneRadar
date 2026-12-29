@@ -30,7 +30,7 @@ static void checkLauncherWheel() {
   static_assert(!ScreenLauncher_InTopBand(-1) && !ScreenLauncher_InTopBand(80));
   using namespace LauncherWheel;
   assert(Sector::At(0, 1).Contains(0, OuterRadius));
-  for (int count = 2; count <= 8; ++count) {
+  for (int count = 2; count <= 9; ++count) {
     const Sector top = Sector::At(0, count);
     assert(top.content.x == 0 && top.content.y == -ContentRadius);
     assert(!top.Contains(0, 1 - InnerRadius));
@@ -71,14 +71,21 @@ static void checkLauncherWheel() {
       if (count <= 7) {
         assert(sector.FitsRect(sector.content.x - 48, singleLabel, 96, 16, 6));  // Settings
       } else {
-        // Eight wedges fit the smooth font; the pixel font drops to size 1.
-        assert(sector.FitsRect(sector.content.x - 40, singleLabel, 80, 16, 6));
+        // Eight wedges fit the smooth font; longer names in nine, and the
+        // pixel font, drop to size 1.
+        if (count == 8) assert(sector.FitsRect(sector.content.x - 40, singleLabel, 80, 16, 6));
         const int smallLabel = ContentTop(sector, 1, 8) + IconSize + IconGap;
         assert(sector.FitsRect(sector.content.x - 24, smallLabel, 48, 8, 6));
       }
-      assert(sector.FitsRect(sector.content.x - 42, doubleLabel, 84, 16, 6));  // Weather
-      assert(sector.FitsRect(sector.content.x - 30, doubleLabel + 16 + LineGap,
-                             60, 16, 6));  // radar
+      if (count <= 8) {
+        assert(sector.FitsRect(sector.content.x - 42, doubleLabel, 84, 16, 6));  // Weather
+        assert(sector.FitsRect(sector.content.x - 30, doubleLabel + 16 + LineGap,
+                               60, 16, 6));  // radar
+      } else {
+        const int smallLabel = ContentTop(sector, 2, 8) + IconSize + IconGap;
+        assert(sector.FitsRect(sector.content.x - 21, smallLabel, 42, 8, 6));
+        assert(sector.FitsRect(sector.content.x - 15, smallLabel + 8 + LineGap, 30, 8, 6));
+      }
     }
   }
 }

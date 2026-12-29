@@ -24,7 +24,8 @@ void Smooth_Ring(float cx, float cy, float radius, float width, uint16_t color) 
       Smooth_Pixel(x, y, color, clamped(width / 2 + 0.5f - fabsf(hypotf(x - cx, y - cy) - radius)));
 }
 
-void Smooth_Line(float x0, float y0, float x1, float y1, float width, uint16_t color) {
+void Smooth_Line(float x0, float y0, float x1, float y1, float width, uint16_t color,
+                 float opacity) {
   const float dx = x1 - x0, dy = y1 - y0, length = hypotf(dx, dy);
   if (length <= 0) return;
   const float reach = width / 2 + 1;
@@ -33,7 +34,7 @@ void Smooth_Line(float x0, float y0, float x1, float y1, float width, uint16_t c
       const float along = ((x - x0) * dx + (y - y0) * dy) / length;
       if (along < 0 || along >= length) continue;
       const float across = fabsf((x - x0) * dy - (y - y0) * dx) / length;
-      Smooth_Pixel(x, y, color, clamped(width / 2 + 0.5f - across));
+      Smooth_Pixel(x, y, color, opacity * clamped(width / 2 + 0.5f - across));
     }
   }
 }

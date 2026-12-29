@@ -13,9 +13,9 @@
 const ScreenDescriptor& ScreenDefaultAt(uint8_t order) {
   static const auto screens = [] {
     std::array<ScreenDescriptor, SCREEN_N> result{};
-    const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
+    const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I, SCREEN_STARSHIP_I,
       SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_PRINTER_I, SCREEN_SETTINGS_I};
-    const char* keys[] = {"clock", "planes", "iss", "meteo", "forecast", "chatgpt", "printer", "settings"};
+    const char* keys[] = {"clock", "planes", "iss", "starship", "meteo", "forecast", "chatgpt", "printer", "settings"};
     for (size_t i = 0; i < result.size(); ++i) {
       result[i].id = ids[i];
       result[i].key = keys[i];
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
   check(R"({"tar1090Url":"invalid"})", false);
   check(R"({"altBands":[2000,1000,3000]})", false);
   check(R"({"screens":{"unknown":true}})", false);
-  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false,"printer":false}})", false);
+  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false,"printer":false,"starship":false}})", false);
   Settings_SetScreenEnabled(SCREEN_PLANES_I, false);
   assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
   check(R"({"screenOrder":["iss","planes","clock","meteo","forecast","chatgpt"],"screenSeconds":{"iss":45}})", true, true);
@@ -351,7 +351,8 @@ int main(int argc, char** argv) {
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 10) == 45);
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 0) == 0);
   assert(ScreenSchedule_Seconds(SCREEN_PLANES_I, 10) == 10);
-  // An order from firmware without the printer screen puts it last.
+  // An order from older firmware keeps its places; newer screens follow it.
+  assert(ScreenAt(SCREEN_N - 3).id == SCREEN_STARSHIP_I);
   assert(ScreenAt(SCREEN_N - 2).id == SCREEN_PRINTER_I);
   check(R"({"screenOrder":[]})", false);
   check(R"({"screenOrder":["iss","planes","iss","meteo","forecast","chatgpt"]})", false);
@@ -446,7 +447,6 @@ int main(int argc, char** argv) {
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
   assert(Settings_GetPlaneLabels() == PLANE_LABEL_CALLSIGN);
 
-  // Printer address and write-only access code.
   // Weather map layers are on by default and independent of the aircraft map.
   assert(Settings_MeteoLakes() && Settings_MeteoAirports() && Settings_MeteoCityNames());
   check(R"({"meteoLakes":1})", false);
@@ -459,6 +459,7 @@ int main(int argc, char** argv) {
   Settings_ClearAll();
   assert(Settings_MeteoLakes() && Settings_MeteoAirports());
 
+  // Printer address and write-only access code.
   check(R"({"printerHost":"http://192.168.1.30"})", false);
   check(R"({"printerHost":"192.168.1.30:8883"})", false);
   check(R"({"printerHost":"Printer-1.local"})", true, true);

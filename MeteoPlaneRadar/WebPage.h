@@ -811,6 +811,7 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       <a href="https://www.nasa.gov/spot-the-station/" target="_blank" rel="noopener">NASA Spot the Station</a> ·
+      <a href="https://stardash.live/" target="_blank" rel="noopener">StarDash</a> ·
       <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
       <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
@@ -2151,6 +2152,7 @@ async function status(){
    ["Aircraft feed",s.adsb],["Weather radar",s.radar],[COPY.scrForecast,s.forecast],
   [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
   ["ISS position",s.issPosition],["ISS docking",s.issDocking],["Printer",s.printer],
+  ["Starship",s.starship],
   [COPY.timezone,s.timezone],
   ["Firmware","v"+s.version],[COPY.board,s.board]];
   const table=document.createElement("tbody");
