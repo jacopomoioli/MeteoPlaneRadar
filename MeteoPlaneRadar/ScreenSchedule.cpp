@@ -32,8 +32,8 @@ int indexOf(const char* key) {
 bool parse(JsonObjectConst cfg, Schedule& next, String& error) {
   if (cfg.containsKey("screenOrder")) {
     JsonArrayConst order = cfg["screenOrder"];
-    if (order.isNull() || order.size() != dataCount) {
-      error = "Screen order must include every data screen.";
+    if (order.isNull() || !order.size() || order.size() > dataCount) {
+      error = "Screen order must list the data screens.";
       return false;
     }
     uint32_t used = 0;
@@ -47,6 +47,9 @@ bool parse(JsonObjectConst cfg, Schedule& next, String& error) {
       used |= 1u << i;
       next.order[pos++] = i;
     }
+    // Backups from older firmware do not know the newest screens.
+    for (uint8_t i = 0; i < dataCount; ++i)
+      if (!(used & (1u << i))) next.order[pos++] = i;
   }
   if (cfg.containsKey("screenSeconds")) {
     JsonObjectConst values = cfg["screenSeconds"];

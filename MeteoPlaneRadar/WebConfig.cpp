@@ -17,7 +17,9 @@
 #include "DisplaySync.h"
 #include "SettingsSchema.h"
 #include "ISSData.h"
+#include "StarshipData.h"
 #include "Settings.h"
+#include "BambuPrinter.h"
 #include "Status.h"
 #include "Version.h"
 #include "Config.h"
@@ -337,6 +339,18 @@ static void handleBuzzer() {
   s_srv.send(200, "application/json", "{\"ok\":true}");
 }
 
+// Switch the display off or on, as Screen off and a touch do on the device.
+static void handleDisplay() {
+  JsonDocument doc;
+  if (!readBody(doc) || !doc["on"].is<bool>()) {
+    s_srv.send(400, "application/json", "{\"error\":\"json\"}");
+    return;
+  }
+  if (doc["on"].as<bool>()) NightMode_Wake(DARK_WAKE_MS);
+  else NightMode_SwitchOff();
+  s_srv.send(200, "application/json", "{\"ok\":true}");
+}
+
 static void handleStatus() {
   JsonDocument doc;
   doc["version"] = FW_VERSION;
@@ -395,6 +409,7 @@ static void handleStatus() {
   // the active screen and print the range instead of guessing.
   const uint8_t scr = (uint8_t)MPR_CurrentScreen();
   doc["screen"] = scr;
+  doc["displayOn"] = !NightMode_ScreenOff();
   char rb[24] = "";
   const auto* screen = ScreenById(scr);
   if (screen && screen->rangeText) screen->rangeText(rb, sizeof(rb));
@@ -410,6 +425,8 @@ static void handleStatus() {
   Status_Text(ST_STORM, b, sizeof(b));    doc["storm"] = b;
   Status_Text(ST_PLANEWATCH, b, sizeof(b)); doc["planeWatch"] = b;
   Status_Text(ST_ROUTE, b, sizeof(b));    doc["route"] = b;       // 0.9.7
+  BambuPrinter_StatusText(b, sizeof(b));  doc["printer"] = b;
+  doc["starship"] = StarshipData_StatusText();
   doc["issPosition"] = ISSData_PositionStatus();
   const ISSDock* docks = ISSData_Docks();
   const char* dockingStatus = ISSData_DockingStatus();
@@ -528,6 +545,23 @@ static void handleUsageKey() {
   sendJson(200, res);
 }
 
+// Write-only printer access code, with the same contract as the key above.
+static void handlePrinterCode() {
+  JsonDocument doc;
+  if (!readBody(doc)) { s_srv.send(400, "application/json", "{\"error\":\"json\"}"); return; }
+  const char* code = doc["code"].as<const char*>();
+  if (doc["clear"] | false) {
+    Settings_ClearPrinterCode();
+  } else if (!Settings_SetPrinterCode(code)) {
+    s_srv.send(400, "application/json", "{\"error\":\"printerCode\"}");
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["hasPrinterCode"] = Settings_HasPrinterCode();
+  sendJson(200, res);
+}
+
 // Keep the CARTO key out of the config, import and export payloads.
 static void handleCartoKey() {
   JsonDocument doc;
@@ -633,6 +667,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/status", HTTP_GET, handleStatus);
   s_srv.on("/api/screen", HTTP_POST, handleScreen);
   s_srv.on("/api/range", HTTP_POST, handleRange);
+  s_srv.on("/api/display", HTTP_POST, handleDisplay);
   s_srv.on("/api/touch", HTTP_POST, handleTouch);
   s_srv.on("/api/buzzer", HTTP_POST, handleBuzzer);
   s_srv.on("/api/scan", HTTP_GET, handleScan);
@@ -644,6 +679,7 @@ void WebConfig_Begin(bool apMode) {
   s_srv.on("/api/import", HTTP_POST, handleImport);
   s_srv.on("/api/password", HTTP_POST, handlePassword);
   s_srv.on("/api/usage-key", HTTP_POST, handleUsageKey);
+  s_srv.on("/api/printer-code", HTTP_POST, handlePrinterCode);
   s_srv.on("/api/carto-key", HTTP_POST, handleCartoKey);
   s_srv.on("/api/reboot", HTTP_POST, handleReboot);
   s_srv.on("/api/reset", HTTP_POST, handleReset);

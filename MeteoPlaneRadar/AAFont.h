@@ -77,3 +77,9 @@ int  AAText_Width(const uint8_t* s, size_t n, uint8_t size);
 // width drawn. bg != fg fills the cell background like the built-in font does.
 int  AAText_Print(const uint8_t* s, size_t n, int x, int y, uint8_t size,
                   uint16_t fg, uint16_t bg);
+
+// Text with capitals `capHeight` pixels tall (at most 14), for sizes between
+// the fixed ones above. Scaled down from the size 3 face, baseline at y.
+// Only with a smooth face selected: the width is 0 otherwise.
+int  AAText_ScaledWidth(const char* s, int capHeight);
+void AAText_DrawScaled(const char* s, int x, int baselineY, int capHeight, uint16_t color);

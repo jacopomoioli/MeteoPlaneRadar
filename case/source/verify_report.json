@@ -1,0 +1,322 @@
+{
+ "1_static_interference_mm3": {
+  "ring x module": 0.0,
+  "ring x cup": 1.194,
+  "ring x centering": 0.0,
+  "ring x plunger_BOOT": 0.0,
+  "ring x plunger_RST": 0.0,
+  "ring x slider": 0.0,
+  "ring x pin_R": 0.0,
+  "ring x pin_L": 0.0,
+  "board x ring": 0.0,
+  "board x module": 0.0,
+  "cup x centering": 0.0,
+  "cup x plunger_BOOT": 0.0,
+  "cup x plunger_RST": 0.0,
+  "cup x slider": 0.0,
+  "cup x pin_R": 0.0,
+  "cup x pin_L": 0.0,
+  "board x cup": 0.0,
+  "board x centering": 0.0,
+  "board x plunger_BOOT": 0.0,
+  "board x plunger_RST": 0.0,
+  "board x slider": 0.0,
+  "board x pin_R": 0.0,
+  "board x pin_L": 0.0
+ },
+ "2_gaps_mm": {
+  "glass -> lip (board +Z)": 0.01,
+  "standoffs -> centering ring (board -Z)": 0.26,
+  "centering ring -> cup collar (-Z)": 0.01,
+  "centering ring vs standoffs play +X": 0.16,
+  "centering ring vs standoffs play +Y": 0.01,
+  "centering ring vs standoffs play diag": 0.16,
+  "centering tab play in module channel +Y": 0.21,
+  "centering tab play in module channel -Y": 0.21,
+  "display+ring rotation play vs module (deg, +)": 0.3,
+  "display+ring rotation play vs module (deg, -)": 0.3,
+  "board radial play at glass (+X)": 0.36,
+  "plunger_BOOT -> button tip": 0.26,
+  "plunger_BOOT outward float": 0.06,
+  "plunger_RST -> button tip": 0.26,
+  "plunger_RST outward float": 0.06,
+  "slider -> knob +Y": 0.1,
+  "slider -> knob -Y": 0.1,
+  "slider travel +Y (to the buttons)": 1.8,
+  "slider travel -Y (to OFF)": 2.45,
+  "slider play X out": 0.09,
+  "slider play X in (switch housing)": 0.11,
+  "slider play Z +": 0.11,
+  "slider play Z -": 0.11,
+  "slider tilt play roll about X (deg)": 1.5,
+  "slider tilt play roll about -X (deg)": 2.15,
+  "slider tilt play yaw about Z (deg)": 0.9,
+  "slider tilt play yaw about -Z (deg)": 0.9,
+  "slider pushed through the slot from inside (sweep)": 0.0,
+  "plunger_BOOT radial play in hole (Y)": 0.13,
+  "plunger_RST radial play in hole (Y)": 0.13,
+  "module -> cup shoulder (-Z)": 0.21,
+  "module -> notch front end (+Z)": 0.11,
+  "USB mouth depth below outer surface (mm)": 3.93,
+  "visible black border around display (mm)": 3.0
+ },
+ "3_assembly": {
+  "display inserted from the back through the ring": 0.0,
+  "button module slid in from the back (vs ring+display)": 0.0,
+  "centering ring put on the standoffs from the back (vs ring+display+module)": 0.0,
+  "cup pushed in at insert angle (vs ring+display+module+centering)": 0.0,
+  "twist (deg, 0 = locked)": {
+   "-30": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-28": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-26": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-24": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-22": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-20": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-18": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-16": {
+    "x ring (bayonet cam)": 0.0,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-14": {
+    "x ring (bayonet cam)": 0.214,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-12": {
+    "x ring (bayonet cam)": 0.764,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-10": {
+    "x ring (bayonet cam)": 1.481,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-8": {
+    "x ring (bayonet cam)": 1.72,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-6": {
+    "x ring (bayonet cam)": 1.959,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-4": {
+    "x ring (bayonet cam)": 1.984,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "-2": {
+    "x ring (bayonet cam)": 1.673,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   },
+   "0": {
+    "x ring (bayonet cam)": 1.194,
+    "x display": 0.0,
+    "x module/buttons": 0.0,
+    "x centering": 0.0
+   }
+  },
+  "cup pull-off free distance (None = comes off)": {
+   "-30": null,
+   "-15": 0.0,
+   "0": 0.0
+  }
+ },
+ "4_usb_plugs": {
+  "USB plug 12.4x7.0 x case": 14.968,
+  "USB plug 12.8x8.4 x case": 64.729,
+  "UART plug 12.4x7.0 x case": 14.964,
+  "UART plug 12.8x8.4 x case": 64.722
+ },
+ "5_sd_card_path_x_case": 0.0,
+ "6_tilt": {
+  "-5": {
+   "device x stand": 0.874,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 128.75,
+   "lowest Y": -42.3
+  },
+  "0": {
+   "device x stand": -0.0,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -40.5
+  },
+  "5": {
+   "device x stand": 0.874,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -40.9
+  },
+  "10": {
+   "device x stand": 0.0,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -40.9
+  },
+  "20": {
+   "device x stand": 0.0,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -40.1
+  },
+  "30": {
+   "device x stand": 0.0,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -38.1
+  },
+  "40": {
+   "device x stand": 0.0,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -34.9
+  },
+  "45": {
+   "device x stand": 0.874,
+   "pins x stand": 0.0,
+   "thick plugs x stand": 0.0,
+   "lowest Y": -32.9
+  }
+ },
+ "6_base_top_Y": -55.0,
+ "7_device_mass_g(with 38 g battery)": 109.7,
+ "7_COM_in_front_of_pivot_mm": 8.6,
+ "7_gravity_torque_Nmm": 9.2,
+ "7_detent_hold_Nmm (2 arms, est.)": 105.8,
+ "7_tipping_margins_mm": {
+  "0": {
+   "margin_front": 24.5,
+   "margin_back": 25.5
+  },
+  "20": {
+   "margin_front": 25.0,
+   "margin_back": 25.0
+  },
+  "45": {
+   "margin_front": 26.6,
+   "margin_back": 23.4
+  }
+ },
+ "8_battery_mm3": {
+  "103450 (10x34x50)": {
+   "fits": 0.0,
+   "insert path x cup": 0.0
+  },
+  "804050 (8x40x50)": {
+   "fits": 0.0,
+   "insert path x cup": 1.848
+  },
+  "113450 (11x34x50, deeper)": {
+   "fits": 0.0,
+   "insert path x cup": 0.0
+  },
+  "603450x2 / 14x34x50": {
+   "fits": 0.0,
+   "insert path x cup": 0.0
+  }
+ },
+ "9_printability": {
+  "ring": {
+   "h": 17.9,
+   "overhang_mm2": 87.3,
+   "bed_mm2": 1451.0,
+   "overhang_max_z_extent": 6.6
+  },
+  "module": {
+   "h": 11.1,
+   "overhang_mm2": 51.8,
+   "bed_mm2": 66.0,
+   "overhang_max_z_extent": 4.8
+  },
+  "cup": {
+   "h": 19.4,
+   "overhang_mm2": 28.5,
+   "bed_mm2": 4811.0,
+   "overhang_max_z_extent": 12.9
+  },
+  "stand": {
+   "h": 70.0,
+   "overhang_mm2": 247.6,
+   "bed_mm2": 4719.0,
+   "overhang_max_z_extent": 63.3
+  },
+  "pin_R": {
+   "h": 12.7,
+   "overhang_mm2": 0.0,
+   "bed_mm2": 50.0,
+   "overhang_max_z_extent": 0
+  },
+  "plunger_BOOT": {
+   "h": 6.9,
+   "overhang_mm2": 0.0,
+   "bed_mm2": 22.0,
+   "overhang_max_z_extent": 0
+  },
+  "plunger_RST": {
+   "h": 7.7,
+   "overhang_mm2": 0.0,
+   "bed_mm2": 22.0,
+   "overhang_max_z_extent": 0
+  },
+  "slider": {
+   "h": 4.1,
+   "overhang_mm2": 0.0,
+   "bed_mm2": 47.0,
+   "overhang_max_z_extent": 0
+  },
+  "centering": {
+   "h": 1.1,
+   "overhang_mm2": 0.0,
+   "bed_mm2": 1367.0,
+   "overhang_max_z_extent": 0
+  }
+ }
+}

@@ -308,7 +308,7 @@ static void computeGrid() {
   double wx, wy;
   double lat = s_lat, lon = s_lon;
   float  rad = s_reqRadius;
-  if (rad <= 0.0f) { lat = CZ_VIEW_LAT; lon = CZ_VIEW_LON; rad = CZ_VIEW_RADIUS_KM; }
+  if (rad <= 0.0f) { lat = ITALY_VIEW_LAT; lon = ITALY_VIEW_LON; rad = ITALY_VIEW_RADIUS_KM; }
 
   // The whole-country view must not come back narrower than the country.
   chooseZoomAndScale(lat, rad, s_reqRadius <= 0.0f);

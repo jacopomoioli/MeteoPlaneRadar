@@ -105,6 +105,7 @@
       <b id="rangeNow">&ndash;</b>
       <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
     </div>
+    <div class="row"><button class="sec" id="displayBtn" onclick="toggleDisplay()">Switch display off</button></div>
   </div>
 </section>
 
@@ -412,6 +413,9 @@
   <div class="card">
     <h2 data-copy="radar">Weather radar</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-copy="mtLegend">Rain intensity legend (dBZ / mm/h)</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoAirports"><span data-copy="planeAirports">Airports</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoCityNames"><span data-copy="planeCityNames">City names</span></label></div>
 
     <div class="row"><label class="chk"><input type="checkbox" id="stormOnly"><span data-copy="stormOnly">Include radar in rotation only when rain is nearby</span></label></div>
     <div class="dep" data-dep="stormOnly">
@@ -434,8 +438,20 @@
       <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
         <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
                placeholder="http://192.168.1.20:8765/quota"></div>
-      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
-      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+      <p class="hint">Run the quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When more than one provider is enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-claude">
+      <h2>Claude</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="Claude display order">
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="-1" aria-label="Move Claude up">↑</button>
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="1" aria-label="Move Claude down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageClaude"><span>Enable Claude provider</span></label></div>
+      <div class="row"><label for="claudeQuotaUrl">Claude bridge feed URL</label>
+        <input type="url" id="claudeQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/claude"></div>
+      <p class="hint">Served by the same quota bridge as ChatGPT, at /claude. Claude is shown in orange.</p>
     </div>
     <div class="card" id="usageCard-opencode">
       <h2>OpenCode Go</h2>
@@ -458,6 +474,24 @@
     <h2>Buzzer</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaReset"><span data-copy="buzzerQuotaReset">Sound buzzer when the 5-hour limit resets</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaEmpty"><span data-copy="buzzerQuotaEmpty">Sound buzzer when the 5-hour allowance runs out</span></label></div>
+  </div>
+</section>
+
+<!-- ================= PRINTER ================= -->
+<section id="tPrinter" class="tab hide">
+  <div class="card">
+    <h2>Bambu Lab printer</h2>
+    <div class="row"><label for="printerHost">Printer IP address</label>
+      <input type="text" id="printerHost" maxlength="63" spellcheck="false" autocomplete="off" placeholder="192.168.1.30"></div>
+    <div class="row"><label for="printerCode">Access code</label>
+      <input type="password" id="printerCode" maxlength="32" spellcheck="false" autocomplete="off" placeholder="8 characters"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="savePrinterCode">Save code</button>
+      <button type="button" class="sec" id="clearPrinterCode">Clear code</button>
+    </div>
+    <p class="hint" id="printerCodeState"></p>
+    <p class="hint">The access code is on the printer’s screen: Settings → LAN Only Mode on A1 and A1 mini, the network settings on other models. You don’t need to leave LAN Only Mode on. The board connects to the printer over your local network and only reads its status.</p>
+    <p class="hint">The code is stored on the device and excluded from exports and backups. Reserve the printer’s address in your router so that it doesn’t change.</p>
   </div>
 </section>
 
@@ -503,6 +537,7 @@
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       <a href="https://www.nasa.gov/spot-the-station/" target="_blank" rel="noopener">NASA Spot the Station</a> ·
+      <a href="https://stardash.live/" target="_blank" rel="noopener">StarDash</a> ·
       <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
       <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·

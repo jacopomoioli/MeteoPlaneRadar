@@ -99,7 +99,8 @@ bool validConfigField(const char* key, JsonVariantConst value) {
   }
   // Read-only metadata emitted by backups/config responses.
   if (strcmp(key, HasLocation) == 0 || strcmp(key, HasPassword) == 0 ||
-      strcmp(key, "hasOpenCodeUsageKey") == 0 || strcmp(key, "hasCartoApiKey") == 0 ||
+      strcmp(key, "hasOpenCodeUsageKey") == 0 || strcmp(key, "hasPrinterCode") == 0 ||
+      strcmp(key, "hasCartoApiKey") == 0 ||
       strcmp(key, "apMode") == 0 || strcmp(key, "restartPending") == 0) return value.is<bool>();
   if (strcmp(key, FirmwareVersion) == 0 || strcmp(key, "ip") == 0) return value.is<const char*>();
   if (strcmp(key, "restartIn") == 0) return value.is<uint32_t>();
@@ -131,11 +132,11 @@ void describeArray(JsonObject out, const ArrayDef& def, const ArrayItem* items, 
 const char* numberKey(Number id) { return Definition(id).field.key; }
 
 constexpr char UsageOrderKey[] = "usageOrder";
-constexpr const char* UsageProviderKeys[USAGE_PROVIDER_COUNT] = {"chatgpt", "opencode"};
+constexpr const char* UsageProviderKeys[USAGE_PROVIDER_COUNT] = {"chatgpt", "opencode", "claude"};
 
 bool parseUsageOrder(JsonVariantConst value, uint8_t* out) {
   const JsonArrayConst array = value.as<JsonArrayConst>();
-  if (array.isNull() || array.size() != USAGE_PROVIDER_COUNT) return false;
+  if (array.isNull()) return false;
   uint8_t seen = 0;
   uint8_t index = 0;
   for (JsonVariantConst item : array) {
@@ -150,7 +151,13 @@ bool parseUsageOrder(JsonVariantConst value, uint8_t* out) {
     if (out) out[index] = static_cast<uint8_t>(provider);
     ++index;
   }
-  return true;
+  // Backups made before Claude was added list the first two providers only.
+  constexpr uint8_t claudeBit = 1u << USAGE_PROVIDER_CLAUDE;
+  if (index == USAGE_PROVIDER_CLAUDE && !(seen & claudeBit)) {
+    if (out) out[index] = USAGE_PROVIDER_CLAUDE;
+    ++index;
+  }
+  return index == USAGE_PROVIDER_COUNT;
 }
 }
 
@@ -193,10 +200,12 @@ bool Settings_Validate(JsonObjectConst cfg, String& error) {
 
   const JsonVariantConst gpt = cfg[numberKey(Number::UsageChatGPT)];
   const JsonVariantConst openCode = cfg[numberKey(Number::UsageOpenCode)];
-  if (gpt.is<bool>() || openCode.is<bool>()) {
+  const JsonVariantConst claude = cfg[numberKey(Number::UsageClaude)];
+  if (gpt.is<bool>() || openCode.is<bool>() || claude.is<bool>()) {
     const bool gptOn = gpt.is<bool>() ? gpt.as<bool>() : Settings_UsageChatGPT();
     const bool openCodeOn = openCode.is<bool>() ? openCode.as<bool>() : Settings_UsageOpenCode();
-    if (!gptOn && !openCodeOn) return fail(error, "usageProvider");
+    const bool claudeOn = claude.is<bool>() ? claude.as<bool>() : Settings_UsageClaude();
+    if (!gptOn && !openCodeOn && !claudeOn) return fail(error, "usageProvider");
   }
 
   const JsonVariantConst lo = cfg[numberKey(Number::AltMin)];
@@ -305,6 +314,7 @@ void Settings_ToJson(JsonObject out) {
   out[HasLocation] = Settings_HasLocation();
   out[HasPassword] = Settings_HasAdminPassword();
   out["hasOpenCodeUsageKey"] = Settings_HasOpenCodeUsageKey();
+  out["hasPrinterCode"] = Settings_HasPrinterCode();
   out["hasCartoApiKey"] = Settings_HasCartoApiKey();
   for (uint8_t i = 0; i < NumberCount; ++i) {
     const auto& def = Numbers[i];

@@ -19,6 +19,7 @@ static bool s_lastState = false;
 static bool          s_inDark = false;      // inside the dark window
 static unsigned long s_wakeUntil = 0;       // lit by a touch until (0 = not)
 static bool          s_alert = false;       // an alert has the screen
+static bool          s_manualOff = false;   // switched off by hand
 static bool          s_off = false;         // what the backlight shows now
 
 // Inside a window of minutes of the day; one that crosses midnight works too.
@@ -33,6 +34,7 @@ static bool woken() {
 }
 
 static bool wantOff() {
+  if (s_manualOff) return true;               // by hand: not even an alert lights it
   if (!s_inDark) return false;
   if (woken()) return false;
   if (s_alert && Settings_DarkAlerts()) return false;
@@ -55,8 +57,21 @@ void NightMode_Toggle() {
 bool NightMode_ScreenOff()    { return s_off; }
 bool NightMode_InDarkWindow() { return s_inDark; }
 
+bool NightMode_ManualOff()    { return s_manualOff; }
+
+void NightMode_SwitchOff() {
+  s_manualOff = true;
+  s_wakeUntil = 0;
+  NightMode_Apply();
+  Serial.println("Display: switched off by hand");
+}
+
 void NightMode_Wake(uint32_t ms) {
-  if (!s_inDark) return;
+  s_manualOff = false;
+  if (!s_inDark) {
+    if (s_off) NightMode_Apply();
+    return;
+  }
   s_wakeUntil = millis() + ms;
   if (s_wakeUntil == 0) s_wakeUntil = 1;
   if (s_off) NightMode_Apply();

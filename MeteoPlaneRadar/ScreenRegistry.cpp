@@ -5,7 +5,9 @@
 #include "ScreenForecast.h"
 #include "ScreenISS.h"
 #include "ScreenPlanes.h"
+#include "ScreenPrinter.h"
 #include "ScreenSettings.h"
+#include "ScreenStarship.h"
 #include "ScreenWeather.h"
 
 static constexpr ScreenDescriptor s_screens[] = {
@@ -15,12 +17,16 @@ static constexpr ScreenDescriptor s_screens[] = {
    ScreenPlanes_Draw, ScreenPlanes_HandleTap, ScreenPlanes_ChangeRange, ScreenPlanes_RangeText},
   {SCREEN_ISS_I, "iss", "ISS", ScreenISS_Enter, ScreenISS_Tick,
    ScreenISS_Draw, ScreenISS_HandleTap, nullptr, nullptr},
+  {SCREEN_STARSHIP_I, "starship", "Starship", ScreenStarship_Enter, ScreenStarship_Tick,
+   ScreenStarship_Draw, ScreenStarship_HandleTap, ScreenStarship_ChangePage, ScreenStarship_PageText},
   {SCREEN_METEO_I, "meteo", "Weather radar", ScreenWeather_Enter, ScreenWeather_Tick,
    ScreenWeather_Draw, ScreenWeather_HandleTap, ScreenWeather_ChangeRange, ScreenWeather_RangeText},
   {SCREEN_FORECAST_I, "forecast", "Forecast", ScreenForecast_Enter, ScreenForecast_Tick,
    ScreenForecast_Draw, ScreenForecast_HandleTap, nullptr, nullptr},
   {SCREEN_CHATGPT_I, "chatgpt", "AI Usage", nullptr, ScreenChatGPT_Tick,
    ScreenChatGPT_Draw, nullptr, nullptr, nullptr},
+  {SCREEN_PRINTER_I, "printer", "Printer", nullptr, ScreenPrinter_Tick,
+   ScreenPrinter_Draw, nullptr, nullptr, nullptr},
   {SCREEN_SETTINGS_I, "settings", "Settings", ScreenSettings_Enter, ScreenSettings_Tick,
    ScreenSettings_Draw, ScreenSettings_HandleTap, nullptr, nullptr},
 };

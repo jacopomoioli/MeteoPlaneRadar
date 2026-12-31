@@ -32,6 +32,9 @@ enum class Write : uint8_t { Immediate, Debounced, Grouped };
   X(DarkAlerts, "darkAlerts", "Wake display for alerts", "dkAl", Bool, true, 0, 1, Clamp, Immediate) \
   X(ClockLayout, "clockLayout", "Clock layout", "clkLay", U8, CLOCK_LAYOUT_BASIC, CLOCK_LAYOUT_BASIC, CLOCK_LAYOUT_HOURS, Default, Immediate) \
   X(MeteoLegend, "meteoLegend", "Weather radar legend", "mtLeg", Bool, true, 0, 1, Clamp, Immediate) \
+  X(MeteoLakes, "meteoLakes", "Weather radar lakes", "mtLake", Bool, true, 0, 1, Clamp, Immediate) \
+  X(MeteoAirports, "meteoAirports", "Weather radar airports", "mtApt", Bool, true, 0, 1, Clamp, Immediate) \
+  X(MeteoCityNames, "meteoCityNames", "Weather radar city names", "mtCity", Bool, true, 0, 1, Clamp, Immediate) \
   X(PlaneLegend, "planeLegend", "Aircraft radar legend", "plLeg", Bool, true, 0, 1, Clamp, Immediate) \
   X(OnlineMap, "onlineMap", "Online map", "onlineMap", Bool, false, 0, 1, Clamp, Immediate) \
   X(MapStyle, "mapStyle", "Map style", "mapStyle", U8, MAP_STYLE_DARK_MATTER, MAP_STYLE_DARK_MATTER, MAP_STYLE_AUTOMATIC, Default, Immediate) \
@@ -67,6 +70,7 @@ enum class Write : uint8_t { Immediate, Debounced, Grouped };
   X(SquawkAlert, "squawkAlert", "Emergency squawk alert", "sqAl", Bool, true, 0, 1, Clamp, Immediate) \
   X(UsageChatGPT, "usageChatGPT", "ChatGPT AI Usage provider", "useChatGPT", Bool, true, 0, 1, Clamp, Immediate) \
   X(UsageOpenCode, "usageOpenCode", "OpenCode Go AI Usage provider", "useOpenCode", Bool, false, 0, 1, Clamp, Immediate) \
+  X(UsageClaude, "usageClaude", "Claude AI Usage provider", "useClaude", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerQuotaReset, "buzzerQuotaReset", "Buzzer on quota reset", "buzzQReset", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerQuotaEmpty, "buzzerQuotaEmpty", "Buzzer on empty quota", "buzzQEmpty", Bool, false, 0, 1, Clamp, Immediate) \
   X(BuzzerSquawk, "buzzerSquawk", "Buzzer on emergency squawk", "buzzSquawk", Bool, false, 0, 1, Clamp, Immediate) \
@@ -108,17 +112,20 @@ inline constexpr CoordinateDef Latitude = {{"lat", "Latitude", nullptr, true}, "
 inline constexpr CoordinateDef Longitude = {{"lon", "Longitude", nullptr, true}, "lon", DEFAULT_LON, -180, 180};
 inline constexpr char HasLocation[] = "hasLoc";
 
-enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, Count };
+enum class Text : uint8_t { Watch, Tar1090, QuotaUrl, ClaudeUrl, PrinterHost, Count };
+enum class TextKind : uint8_t { Callsign, Url, Host };
 struct TextDef {
   Field field;
   const char* storage;
   size_t max;
-  bool url;
+  TextKind kind;
 };
 inline constexpr TextDef Texts[] = {
-  {{"watch", "Watched callsign or ICAO"}, "watch", 9, false},
-  {{"tar1090Url", "tar1090 feed URL"}, "tar1090Url", TAR1090_URL_MAX, true},
-  {{"chatGPTQuotaUrl", "AI Usage feed URL (ChatGPT bridge)"}, "quotaUrl", CHATGPT_QUOTA_URL_MAX, true},
+  {{"watch", "Watched callsign or ICAO"}, "watch", 9, TextKind::Callsign},
+  {{"tar1090Url", "tar1090 feed URL"}, "tar1090Url", TAR1090_URL_MAX, TextKind::Url},
+  {{"chatGPTQuotaUrl", "AI Usage feed URL (ChatGPT bridge)"}, "quotaUrl", CHATGPT_QUOTA_URL_MAX, TextKind::Url},
+  {{"claudeQuotaUrl", "AI Usage feed URL (Claude bridge)"}, "claudeUrl", CLAUDE_QUOTA_URL_MAX, TextKind::Url},
+  {{"printerHost", "Bambu Lab printer address"}, "prnHost", PRINTER_HOST_MAX, TextKind::Host},
 };
 inline constexpr const TextDef& Definition(Text id) { return Texts[static_cast<uint8_t>(id)]; }
 inline constexpr uint8_t TextCount = static_cast<uint8_t>(Text::Count);

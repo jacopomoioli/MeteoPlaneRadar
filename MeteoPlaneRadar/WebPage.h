@@ -379,6 +379,7 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <b id="rangeNow">&ndash;</b>
       <button class="sec" id="rPlus" onclick="stepRange(1)" aria-label="Increase range">+</button>
     </div>
+    <div class="row"><button class="sec" id="displayBtn" onclick="toggleDisplay()">Switch display off</button></div>
   </div>
 </section>
 
@@ -686,6 +687,9 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   <div class="card">
     <h2 data-copy="radar">Weather radar</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="meteoLegend"><span data-copy="mtLegend">Rain intensity legend (dBZ / mm/h)</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoLakes"><span data-copy="planeLakes">Lake outlines</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoAirports"><span data-copy="planeAirports">Airports</span></label></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="meteoCityNames"><span data-copy="planeCityNames">City names</span></label></div>
 
     <div class="row"><label class="chk"><input type="checkbox" id="stormOnly"><span data-copy="stormOnly">Include radar in rotation only when rain is nearby</span></label></div>
     <div class="dep" data-dep="stormOnly">
@@ -708,8 +712,20 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <div class="row"><label for="chatGPTQuotaUrl">ChatGPT bridge feed URL</label>
         <input type="url" id="chatGPTQuotaUrl" maxlength="255" spellcheck="false"
                placeholder="http://192.168.1.20:8765/quota"></div>
-      <p class="hint">Run the Codex quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
-      <p class="hint">When both providers are enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+      <p class="hint">Run the quota bridge on a Mac; see helpers/codex-quota/README.md.</p>
+      <p class="hint">When more than one provider is enabled, swipe up or down on the AI Usage screen to switch between them.</p>
+    </div>
+    <div class="card" id="usageCard-claude">
+      <h2>Claude</h2>
+      <div class="row"><span>Display order</span><div class="usage-order" role="group" aria-label="Claude display order">
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="-1" aria-label="Move Claude up">↑</button>
+        <button type="button" class="sec" data-usage-move="claude" data-usage-step="1" aria-label="Move Claude down">↓</button>
+      </div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="usageClaude"><span>Enable Claude provider</span></label></div>
+      <div class="row"><label for="claudeQuotaUrl">Claude bridge feed URL</label>
+        <input type="url" id="claudeQuotaUrl" maxlength="255" spellcheck="false"
+               placeholder="http://192.168.1.20:8765/claude"></div>
+      <p class="hint">Served by the same quota bridge as ChatGPT, at /claude. Claude is shown in orange.</p>
     </div>
     <div class="card" id="usageCard-opencode">
       <h2>OpenCode Go</h2>
@@ -732,6 +748,24 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
     <h2>Buzzer</h2>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaReset"><span data-copy="buzzerQuotaReset">Sound buzzer when the 5-hour limit resets</span></label></div>
     <div class="row"><label class="chk"><input type="checkbox" id="buzzerQuotaEmpty"><span data-copy="buzzerQuotaEmpty">Sound buzzer when the 5-hour allowance runs out</span></label></div>
+  </div>
+</section>
+
+<!-- ================= PRINTER ================= -->
+<section id="tPrinter" class="tab hide">
+  <div class="card">
+    <h2>Bambu Lab printer</h2>
+    <div class="row"><label for="printerHost">Printer IP address</label>
+      <input type="text" id="printerHost" maxlength="63" spellcheck="false" autocomplete="off" placeholder="192.168.1.30"></div>
+    <div class="row"><label for="printerCode">Access code</label>
+      <input type="password" id="printerCode" maxlength="32" spellcheck="false" autocomplete="off" placeholder="8 characters"></div>
+    <div class="row actions">
+      <button type="button" class="sec" id="savePrinterCode">Save code</button>
+      <button type="button" class="sec" id="clearPrinterCode">Clear code</button>
+    </div>
+    <p class="hint" id="printerCodeState"></p>
+    <p class="hint">The access code is on the printer’s screen: Settings → LAN Only Mode on A1 and A1 mini, the network settings on other models. You don’t need to leave LAN Only Mode on. The board connects to the printer over your local network and only reads its status.</p>
+    <p class="hint">The code is stored on the device and excluded from exports and backups. Reserve the printer’s address in your router so that it doesn’t change.</p>
   </div>
 </section>
 
@@ -777,6 +811,7 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
       <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> ·
       <a href="https://www.geonames.org" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0) ·
       <a href="https://www.nasa.gov/spot-the-station/" target="_blank" rel="noopener">NASA Spot the Station</a> ·
+      <a href="https://stardash.live/" target="_blank" rel="noopener">StarDash</a> ·
       <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> ·
       <a href="https://ourairports.com/data/" target="_blank" rel="noopener">OurAirports</a> ·
       <a href="http://ip-api.com" target="_blank" rel="noopener">ip-api.com</a> ·
@@ -853,6 +888,10 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   openCodeKeySaved:"API key saved",openCodeKeyCleared:"API key removed",
   openCodeKeyRequired:"Enter an API key first.",
   openCodeKeyClearConfirm:"Remove the stored OpenCode Go API key?",
+  printerCodeSet:"Access code configured",printerCodeNone:"No access code configured",
+  printerCodeSaved:"Access code saved",printerCodeCleared:"Access code removed",
+  printerCodeRequired:"Enter the access code first.",
+  printerCodeClearConfirm:"Remove the stored printer access code?",
   watch:"Watch a callsign or ICAO address",
   planesView:"Radar view",
   planeMapLayers:"Map layers",onlineMap:"Online map",mapStyle:"Map style",planeLakes:"Lake outlines",planeRangeOutline:"tar1090 range outline",planeAirports:"Airports",planeCityNames:"City names",
@@ -939,7 +978,8 @@ const NAV_ICONS={
  tClock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2",
  tPlanes:"M12 3c1 0 1.5 1 1.5 2.5V9l7.5 5v2l-7.5-2v4l2.5 1.5V21l-4-1-4 1v-1.5l2.5-1.5v-4L3 16v-2l7.5-5V5.5C10.5 4 11 3 12 3z",
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
- tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1"
+ tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1",
+ tPrinter:"M5 20V3h14v17 M3 20h18 M5 8h14 M9 5h6v5l-3 3-3-3z M8 17h8"
 };
 function prependIcon(element,pathData,className){
  const ns="http://www.w3.org/2000/svg";
@@ -1285,6 +1325,7 @@ window.addEventListener("pagehide",stopPreview);
 // storm-only mode is on. The active tab stays visible until you leave it.
 const SCREEN_TABS=new Map([
  ["clock","tClock"],["planes","tPlanes"],["meteo","tMeteo"],["chatgpt","tChatGPT"],
+ ["printer","tPrinter"],
 ]);
 const screenInput=key=>$("screen-"+key);
 const screenDuration=key=>$("screen-duration-"+key);
@@ -1440,7 +1481,10 @@ async function errorText(response,body){
   planeSource:"Aircraft source must be adsb.fi (0) or tar1090 (1).",
   tar1090Url:"Enter a full HTTP or HTTPS tar1090 aircraft.json URL.",
   chatGPTQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
+  claudeQuotaUrl:"Enter a full HTTP or HTTPS AI Usage feed URL.",
   openCodeUsageKey:"Enter a valid API key (printable characters without spaces).",
+  printerHost:"Enter the printer’s IP address or host name, without http://.",
+  printerCode:"Enter the access code as shown on the printer, without spaces.",
   cartoApiKey:"Enter the CARTO Basemaps API key using only letters, numbers, hyphens, underscores, periods or tildes.",
   usageProvider:"Keep at least one AI Usage provider enabled.",
   usageOrder:"AI Usage display order must list each provider once.",
@@ -1464,6 +1508,18 @@ async function post(u,b){try{const r=await api(u,b);
  await status();}catch(e){msg(COPY.failed,"err")}}
 function goScreen(i){post("/api/screen",{index:i});}
 function stepScreen(d){post("/api/screen",{step:d});}
+let displayOn=true;
+function showDisplay(on){displayOn=on;$("displayBtn").textContent=on?"Switch display off":"Switch display on";}
+// Uses the command's own answer, so a dropped status request cannot leave the
+// button offering what has just been done.
+async function toggleDisplay(){
+ const on=!displayOn,button=$("displayBtn");
+ button.disabled=true;
+ try{const r=await api("/api/display",{on});
+  if(r.ok)showDisplay(on);else msg(await errorText(r),"err");
+ }catch(e){msg(COPY.failed,"err");}
+ button.disabled=false;
+}
 function stepRange(d){post("/api/range",{step:d});}
 // The buzzer test is a one-shot action, not a setting: it just asks loop() to
 // sound the buzzer for a second. The POST only queues the request, so there is
@@ -1601,6 +1657,9 @@ const AUTO = [
   ["squawkAlert","change","squawkAlert",e=>e.checked],
   ["buzzerSquawk","change","buzzerSquawk",e=>e.checked],
  ["meteoLegend","change","meteoLegend",e=>e.checked],
+ ["meteoLakes","change","meteoLakes",e=>e.checked],
+ ["meteoAirports","change","meteoAirports",e=>e.checked],
+ ["meteoCityNames","change","meteoCityNames",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1628,8 +1687,11 @@ const AUTO = [
  ["planeTrailMin","change","planeTrailMin",e=>e.valueAsNumber],
  ["tar1090Url","change","tar1090Url",e=>e.value.trim()],
   ["chatGPTQuotaUrl","change","chatGPTQuotaUrl",e=>e.value.trim()],
+  ["printerHost","change","printerHost",e=>e.value.trim()],
   ["usageChatGPT","change","usageChatGPT",e=>e.checked],
   ["usageOpenCode","change","usageOpenCode",e=>e.checked],
+  ["claudeQuotaUrl","change","claudeQuotaUrl",e=>e.value.trim()],
+  ["usageClaude","change","usageClaude",e=>e.checked],
   ["buzzerQuotaReset","change","buzzerQuotaReset",e=>e.checked],
   ["buzzerQuotaEmpty","change","buzzerQuotaEmpty",e=>e.checked],
  ["planeAlert","change","planeAlert",e=>e.checked],
@@ -1857,6 +1919,7 @@ async function loadSchema(){
 
 const FIELD_DEFAULTS={
  showRoute:true,planeLegend:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
  planeLabelType:false,planeLabelAltitude:false,planeLabelSpeed:false,
@@ -1864,7 +1927,7 @@ const FIELD_DEFAULTS={
  darkTo:360,clockFont:1,stormDbz:20,stormKm:50,planeAlertKm:5,planeAlertSec:15,
  windowWidth:90,windowKm:15,planeIconScale:100,planeSource:0,planePollSec:0,
  planeTrailMin:0,radarDensity:0,topBearing:0,clockLayout:0,dotsHide:0,planeAlertMode:0,
- usageChatGPT:true,usageOpenCode:false,tar1090Url:"",chatGPTQuotaUrl:"",watch:"",
+ usageChatGPT:true,usageOpenCode:false,usageClaude:false,tar1090Url:"",chatGPTQuotaUrl:"",claudeQuotaUrl:"",printerHost:"",watch:"",
 };
 function usageKeyState(){
  if(!$("openCodeKeyState"))return;
@@ -1894,6 +1957,27 @@ async function clearUsageKey(){
   usageKeyState();msg(COPY.openCodeKeyCleared,"ok");
  }catch(error){msg(error.message,"err");}
 }
+function printerCodeState(){
+ const on=!!CFG.hasPrinterCode;
+ $("printerCodeState").textContent=on?COPY.printerCodeSet:COPY.printerCodeNone;
+ $("printerCodeState").className="hint "+(on?"ok":"warn");
+}
+async function sendPrinterCode(body,done){
+ try{
+  const r=await api("/api/printer-code",body);
+  if(!r.ok)throw new Error(await errorText(r));
+  CFG.hasPrinterCode=!!(await r.json()).hasPrinterCode;
+  $("printerCode").value="";printerCodeState();msg(done,"ok");
+ }catch(error){msg(error.message,"err");}
+}
+$("savePrinterCode").addEventListener("click",()=>{
+ const code=$("printerCode").value.trim();
+ if(code)sendPrinterCode({code},COPY.printerCodeSaved);
+ else msg(COPY.printerCodeRequired,"warn");
+});
+$("clearPrinterCode").addEventListener("click",()=>{
+ if(CFG.hasPrinterCode&&confirm(COPY.printerCodeClearConfirm))sendPrinterCode({clear:true},COPY.printerCodeCleared);
+});
 $("saveOpenCodeKey")?.addEventListener("click",saveUsageKey);
 $("clearOpenCodeKey")?.addEventListener("click",clearUsageKey);
 
@@ -1933,7 +2017,7 @@ async function updateCartoKey(clear){
 $("saveCartoKey").addEventListener("click",()=>updateCartoKey(false));
 $("clearCartoKey").addEventListener("click",()=>updateCartoKey(true));
 
-const USAGE_PROVIDER_KEYS=["chatgpt","opencode"];
+const USAGE_PROVIDER_KEYS=["chatgpt","opencode","claude"];
 function currentUsageOrder(){
  const wrapper=$("usageProviderCards");
  if(!wrapper)return USAGE_PROVIDER_KEYS.slice();
@@ -2010,7 +2094,7 @@ function fillSettings(keys){
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
  if(changed("hasCartoApiKey"))cartoKeyState();
- deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();tabVis();
+ deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();printerCodeState();tabVis();
 }
 
 async function load(){
@@ -2057,6 +2141,7 @@ async function status(){
   if(!response.ok)return;
   const s=await response.json();
   drawScrBtns(s.screen,s.enabled);
+  if(!$("displayBtn").disabled)showDisplay(s.displayOn!==false);
   rsBar(s);
   if(!CFG.apMode&&$("wifiNow")) $("wifiNow").textContent=COPY.wifiNow+" "+s.ssid+".";
   const hasR=(s.range&&s.range.length>0);
@@ -2066,7 +2151,8 @@ async function status(){
    ["Free internal memory",s.heap+" B"],["Free external memory",s.psram+" B"],["Last restart reason",s.resetReason],
    ["Aircraft feed",s.adsb],["Weather radar",s.radar],[COPY.scrForecast,s.forecast],
   [COPY.stormSt,s.storm],[COPY.planeWatchSt,s.planeWatch],[COPY.routeSt,s.route],
-  ["ISS position",s.issPosition],["ISS docking",s.issDocking],
+  ["ISS position",s.issPosition],["ISS docking",s.issDocking],["Printer",s.printer],
+  ["Starship",s.starship],
   [COPY.timezone,s.timezone],
   ["Firmware","v"+s.version],[COPY.board,s.board]];
   const table=document.createElement("tbody");

@@ -133,6 +133,9 @@ bool Settings_UsageChatGPT();
 void Settings_SetUsageChatGPT(bool on);
 bool Settings_UsageOpenCode();
 void Settings_SetUsageOpenCode(bool on);
+const char* Settings_ClaudeQuotaUrl();
+bool Settings_UsageClaude();
+void Settings_SetUsageClaude(bool on);
 // Display/swipe order: positions 0..USAGE_PROVIDER_COUNT-1 hold provider IDs.
 uint8_t Settings_UsageOrder(uint8_t index);
 bool Settings_SetUsageOrder(const uint8_t* order, uint8_t count);
@@ -143,6 +146,14 @@ bool Settings_ValidOpenCodeUsageKey(const char* key);
 bool Settings_SetOpenCodeUsageKey(const char* key);
 void Settings_ClearOpenCodeUsageKey();
 const char* Settings_OpenCodeUsageKey();
+// Bambu Lab printer: LAN address and the access code from the printer's screen.
+// The code is write-only, like the OpenCode Go key.
+const char* Settings_PrinterHost();
+bool Settings_HasPrinterCode();
+bool Settings_ValidPrinterCode(const char* code);
+bool Settings_SetPrinterCode(const char* code);
+void Settings_ClearPrinterCode();
+const char* Settings_PrinterCode();
 uint8_t Settings_PlaneTrailMin();              // 0 disables trails
 uint8_t Settings_PlanePollSec();               // 0 uses the radar range
 
@@ -176,6 +187,9 @@ void     Settings_SetWindowKm(uint16_t km);
 // heart and would rather see the map underneath it.
 bool    Settings_MeteoLegend();
 void    Settings_SetMeteoLegend(bool on);
+bool    Settings_MeteoLakes();
+bool    Settings_MeteoAirports();
+bool    Settings_MeteoCityNames();
 // The colour/altitude legend on the aircraft radar screen. On by default -
 // without it the icon colours mean nothing. Off frees the band for the map.
 bool    Settings_PlaneLegend();

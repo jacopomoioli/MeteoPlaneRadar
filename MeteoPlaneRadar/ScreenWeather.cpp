@@ -59,7 +59,7 @@ static constexpr int FRAME_CONTROL_H = LY_NOTE - LY_SUB;
 
 static int clampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-static bool isWholeCz() { return currentRange() <= 0.0f; }
+static bool isWholeItaly() { return currentRange() <= 0.0f; }
 
 // RainViewer frames already have display dimensions. Copy each visible span.
 static void blitRainViewer(uint16_t* dst, const uint16_t* pixels) {
@@ -156,7 +156,7 @@ static void drawOverlay() {
 
   // Range + indicator dots (bottom centre) with a backing.
   char rbuf[16];
-  if (isWholeCz())      snprintf(rbuf, sizeof(rbuf), "%s", T(S_WHOLE_CZ));
+  if (isWholeItaly())  snprintf(rbuf, sizeof(rbuf), "%s", T(S_WHOLE_ITALY));
   else                 snprintf(rbuf, sizeof(rbuf), "%.0f %s", RainViewer_EffectiveRadiusKm(), T(S_KM));
   gfx->fillRect(CX - 56, LY_RANGE - 4, 112, 24, C_BLACK);
   UI_TextCenteredIn(rbuf, 0, LCD_WIDTH, LY_RANGE, C_YELLOW, 2);
@@ -171,8 +171,8 @@ static void drawOverlay() {
 
 void ScreenWeather_RangeText(char* out, size_t cap) {
   if (!out || !cap) return;
-  if (isWholeCz())   snprintf(out, cap, "%s", T(S_WHOLE_CZ));
-  else              snprintf(out, cap, "%.0f %s", RainViewer_EffectiveRadiusKm(), T(S_KM));
+  if (isWholeItaly()) snprintf(out, cap, "%s", T(S_WHOLE_ITALY));
+  else                snprintf(out, cap, "%.0f %s", RainViewer_EffectiveRadiusKm(), T(S_KM));
 }
 
 void ScreenWeather_Enter() {
@@ -323,20 +323,25 @@ void ScreenWeather_Draw() {
     lat0 -= mLat; lat1 += mLat; lon0 -= mLon; lon1 += mLon;
 
     EuBorder_Draw(RainViewer_Project, C_GRAY, lat0, lat1, lon0, lon1);
+    // Teal, because the blue used on the aircraft radar would pass for rain.
+    if (Settings_MeteoLakes())
+      EuBorder_DrawLakes(RainViewer_Project, 0x2CCF, lat0, lat1, lon0, lon1);
 
-    float rng = RainViewer_EffectiveRadiusKm();
-    // Careful: range 0 means the WHOLE COUNTRY, not a tiny one - comparing it
-    // numerically would light up every village on the widest view of all.
-    bool    showFull = !isWholeCz() && (rng <= 50.0f);
-    uint8_t maxTier;
-    // Tier 3 pulls in the Czech district towns, which is what makes the map
-    // over the republic look like it used to. Wider views drop back to tier 2,
-    // otherwise the country turns into a wall of labels.
-    if      (isWholeCz())   maxTier = 2;
-    else if (rng <= 100.0f) maxTier = 3;
-    else                    maxTier = 2;
-    EuBorder_DrawCities(RainViewer_Project, CX, CY, DISP_R, C_WHITE, C_CYAN,
-                        showFull, maxTier, lat0, lat1, lon0, lon1);
+    // Fewer places as the view widens, otherwise the map turns into a wall of
+    // labels. Go by the range asked for: the effective one is slightly larger.
+    const float asked = currentRange();
+    const uint8_t cityTier = isWholeItaly() ? 1 : asked <= 50.0f ? 3 : 2;
+    // Cities claim their space first: on this screen they matter more.
+    if (Settings_MeteoCityNames())
+      EuBorder_DrawCities(RainViewer_Project, CX, CY, DISP_R, C_WHITE, C_CYAN,
+                          true, cityTier, lat0, lat1, lon0, lon1);
+    // Smaller airports appear as the view narrows; all of Italy has no room.
+    if (Settings_MeteoAirports() && !isWholeItaly()) {
+      EuBorder_DrawAirports(RainViewer_Project, CX, CY, DISP_R,
+                            asked <= 25.0f ? 3 : asked <= 100.0f ? 2 : 1,
+                            (Settings_PlaneMapFlags() & PLANE_MAP_IATA) != 0,
+                            asked <= 25.0f, lat0, lat1, lon0, lon1);
+    }
   }
 
   // Thin ring marking the edge of the round display.

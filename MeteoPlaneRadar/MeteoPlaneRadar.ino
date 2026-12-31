@@ -16,10 +16,12 @@
 //    1) Clock       - time, date, current temperature, seconds ring
 //    2) Aircraft    - adsb.fi, tap an aircraft for details and its route
 //    3) ISS         - current position and orbital ground track
-//    4) Weather     - animated precipitation, CHMU or RainViewer
-//    5) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
-//    6) AI Usage    - ChatGPT bridge or OpenCode Go usage (one provider at a time)
-//    7) Settings    - always reachable, and shows the web address
+//    4) Starship    - next launch, live flight data and replays
+//    5) Weather     - animated precipitation, CHMU or RainViewer
+//    6) Forecast    - now/+3h/+6h, today/tomorrow/after, then the weekdays
+//    7) AI Usage    - ChatGPT, Claude or OpenCode Go usage (one provider at a time)
+//    8) Printer     - Bambu Lab print progress
+//    9) Settings    - always reachable, and shows the web address
 //
 //  Configuration lives in a browser. The device serves its own settings page
 //  permanently at http://meteoplaneradar.local/ once it is on the home network,
@@ -28,7 +30,7 @@
 //
 //  Controls:
 //    - swipe left/right             = change range, weather frame or aircraft details
-//    - swipe up/down                = switch aircraft feeds (aircraft radar)
+//    - swipe up/down                = switch aircraft feeds (aircraft radar), replay speed (Starship)
 //    - tap the screen dots          = open the screen launcher
 //    - double tap radar map         = reset the range
 //    - hold an aircraft             = follow it
@@ -85,6 +87,7 @@
 #include "Layout.h"
 #include "Status.h"
 #include "UI.h"
+#include "BambuPrinter.h"
 #include "FeedJobs.h"
 #include "WiFiPortal.h"
 #include "WebConfig.h"
@@ -126,6 +129,35 @@ static void checkBootReset() {
     }
     delay(20);
   }
+}
+
+// BOOT while running switches the display off and on. An interrupt catches short
+// presses during a long redraw. The contact also bounces on release, so another
+// press counts only after the button has been up and quiet for a moment, however
+// long it was held.
+static constexpr int32_t BOOT_SETTLE_MS = 50;
+static volatile bool s_bootArmed = true;
+static volatile bool s_bootPressed = false;
+static volatile uint32_t s_bootEdge = 0;
+
+static void IRAM_ATTR onBootEdge() {
+  s_bootEdge = millis();
+  if (s_bootArmed && gpio_get_level((gpio_num_t)BOOT_PIN) == 0) {
+    s_bootArmed = false;
+    s_bootPressed = true;
+  }
+}
+
+static void bootButtonTick() {
+  if (!s_bootArmed && digitalRead(BOOT_PIN) == HIGH) {
+    // Signed: an edge arriving after "now" was read must not look like an old one.
+    const uint32_t now = millis();
+    if ((int32_t)(now - s_bootEdge) > BOOT_SETTLE_MS) s_bootArmed = true;
+  }
+  if (!s_bootPressed) return;
+  s_bootPressed = false;
+  if (NightMode_ScreenOff()) NightMode_Wake(DARK_WAKE_MS);
+  else NightMode_SwitchOff();
 }
 
 static const char* resetReasonText() {
@@ -201,6 +233,7 @@ void setup() {
   }
 
   checkBootReset();
+  attachInterrupt(digitalPinToInterrupt(BOOT_PIN), onBootEdge, CHANGE);
 
   // 0.9.2: armed before the network is brought up, not at the end of setup().
   // Connecting, the location lookup and the first downloads all feed it, and
@@ -274,6 +307,7 @@ void loop() {
   }
 
   LCD_Tick();
+  bootButtonTick();
 
   // Touch and feed completions are processed by the drawing task.
   Gestures_Pump();
@@ -353,6 +387,7 @@ void loop() {
     Forecast_Tick();    // forecast, sun times and air quality
     Outside_Tick();     // outside temperature and the clock safety net
     StormWatch_Tick();  // newest radar frame near us (only when something wants it)
+    BambuPrinter_Tick(); // hands printer settings to its own task
     PlaneWatch_Tick(MPR_CurrentScreen() == SCREEN_PLANES_I);
   }
   NightMode_SetAlert(ScreenManager_AlertActive());   // 0.9.2: may light a dark display

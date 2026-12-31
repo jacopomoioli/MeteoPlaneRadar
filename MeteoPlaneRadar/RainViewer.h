@@ -34,7 +34,7 @@
 
 // Point the module at a view. Cheap when nothing changed; otherwise it drops
 // what it has and starts fetching the new one on the next Step().
-// radiusKm <= 0 means the fixed whole-country view (CZ_VIEW_* in Config.h).
+// radiusKm <= 0 means the fixed whole-country view (ITALY_VIEW_* in Config.h).
 void RainViewer_Begin(double lat, double lon, float radiusKm, int wantFrames);
 
 // Fetch the newest frames again for the SAME view. Used for the periodic

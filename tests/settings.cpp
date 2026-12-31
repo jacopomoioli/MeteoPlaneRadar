@@ -13,9 +13,9 @@
 const ScreenDescriptor& ScreenDefaultAt(uint8_t order) {
   static const auto screens = [] {
     std::array<ScreenDescriptor, SCREEN_N> result{};
-    const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I,
-      SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_SETTINGS_I};
-    const char* keys[] = {"clock", "planes", "iss", "meteo", "forecast", "chatgpt", "settings"};
+    const uint8_t ids[] = {SCREEN_CLOCK_I, SCREEN_PLANES_I, SCREEN_ISS_I, SCREEN_STARSHIP_I,
+      SCREEN_METEO_I, SCREEN_FORECAST_I, SCREEN_CHATGPT_I, SCREEN_PRINTER_I, SCREEN_SETTINGS_I};
+    const char* keys[] = {"clock", "planes", "iss", "starship", "meteo", "forecast", "chatgpt", "printer", "settings"};
     for (size_t i = 0; i < result.size(); ++i) {
       result[i].id = ids[i];
       result[i].key = keys[i];
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
   check(R"({"tar1090Url":"invalid"})", false);
   check(R"({"altBands":[2000,1000,3000]})", false);
   check(R"({"screens":{"unknown":true}})", false);
-  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false}})", false);
+  check(R"({"screens":{"clock":false,"planes":false,"iss":false,"forecast":false,"meteo":false,"chatgpt":false,"printer":false,"starship":false}})", false);
   Settings_SetScreenEnabled(SCREEN_PLANES_I, false);
   assert(Settings_ScreenEnabled(SCREEN_PLANES_I));
   check(R"({"screenOrder":["iss","planes","clock","meteo","forecast","chatgpt"],"screenSeconds":{"iss":45}})", true, true);
@@ -351,6 +351,10 @@ int main(int argc, char** argv) {
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 10) == 45);
   assert(ScreenSchedule_Seconds(SCREEN_ISS_I, 0) == 0);
   assert(ScreenSchedule_Seconds(SCREEN_PLANES_I, 10) == 10);
+  // An order from older firmware keeps its places; newer screens follow it.
+  assert(ScreenAt(SCREEN_N - 3).id == SCREEN_STARSHIP_I);
+  assert(ScreenAt(SCREEN_N - 2).id == SCREEN_PRINTER_I);
+  check(R"({"screenOrder":[]})", false);
   check(R"({"screenOrder":["iss","planes","iss","meteo","forecast","chatgpt"]})", false);
   check(R"({"screenSeconds":{"iss":3601}})", false);
   check(R"({"screenSeconds":{"settings":10}})", false);
@@ -388,12 +392,28 @@ int main(int argc, char** argv) {
   check(R"({"usageChatGPT":false})", true, true);
   assert(!Settings_UsageChatGPT() && Settings_UsageOpenCode());
   check(R"({"usageOpenCode":false})", false);
+  assert(!Settings_UsageClaude());
+  check(R"({"usageClaude":true,"usageOpenCode":false})", true, true);
+  assert(Settings_UsageClaude() && !Settings_UsageOpenCode());
+  check(R"({"usageClaude":false})", false);
+  check(R"({"usageClaude":false,"usageOpenCode":true})", true, true);
+  check(R"({"claudeQuotaUrl":"not a url"})", false);
+  check(R"({"claudeQuotaUrl":"http://192.168.1.20:8765/claude"})", true, true);
+  assert(strcmp(Settings_ClaudeQuotaUrl(), "http://192.168.1.20:8765/claude") == 0);
+  assert(!*Settings_ChatGPTQuotaUrl());
   check(R"({"usageChatGPT":false,"usageOpenCode":false})", false);
   check(R"({"usageChatGPT":true})", true, true);
   assert(Settings_UsageChatGPT() && Settings_UsageOpenCode());
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CHATGPT);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
+  check(R"({"usageOrder":["claude","opencode","chatgpt"]})", true, true);
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_CLAUDE);
+  check(R"({"usageOrder":["claude","chatgpt"]})", false);
+  check(R"({"usageOrder":["claude","opencode","chatgpt","claude"]})", false);
+  // Backups from before Claude list two providers.
   check(R"({"usageOrder":["opencode","chatgpt"]})", true, true);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
   assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
   assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
   check(R"({"usageOrder":["chatgpt"]})", false);
@@ -426,4 +446,58 @@ int main(int argc, char** argv) {
   assert(!Settings_HasCartoApiKey());
   assert(Settings_MapStyle() == MAP_STYLE_DARK_MATTER);
   assert(Settings_GetPlaneLabels() == PLANE_LABEL_CALLSIGN);
+
+  // Weather map layers are on by default and independent of the aircraft map.
+  assert(Settings_MeteoLakes() && Settings_MeteoAirports() && Settings_MeteoCityNames());
+  check(R"({"meteoLakes":1})", false);
+  check(R"({"meteoLakes":false,"meteoAirports":false})", true, true);
+  assert(!Settings_MeteoLakes() && !Settings_MeteoAirports() && Settings_MeteoCityNames());
+  assert(Settings_PlaneMapFlags() & PLANE_MAP_LAKES);
+  Settings_Flush();
+  Settings_Begin();
+  assert(!Settings_MeteoLakes() && !Settings_MeteoAirports());
+  Settings_ClearAll();
+  assert(Settings_MeteoLakes() && Settings_MeteoAirports());
+
+  // Printer address and write-only access code.
+  check(R"({"printerHost":"http://192.168.1.30"})", false);
+  check(R"({"printerHost":"192.168.1.30:8883"})", false);
+  check(R"({"printerHost":"Printer-1.local"})", true, true);
+  assert(strcmp(Settings_PrinterHost(), "Printer-1.local") == 0);
+  assert(!Settings_HasPrinterCode() && !Settings_SetPrinterCode("") && !Settings_SetPrinterCode(nullptr));
+  assert(!Settings_SetPrinterCode("12 45678") && Settings_SetPrinterCode("testcode"));
+  Settings_SetScreenEnabled(SCREEN_PRINTER_I, true);
+  Settings_SetScreen(SCREEN_PRINTER_I);
+  Settings_Flush();
+  Settings_Begin();
+  assert(Settings_Screen() == SCREEN_PRINTER_I);
+  assert(strcmp(Settings_PrinterCode(), "testcode") == 0);
+  {
+    JsonDocument exposed;
+    Settings_Export(exposed.to<JsonObject>());
+    String json;
+    serializeJson(exposed, json);
+    assert(exposed["hasPrinterCode"] == true && json.find("testcode") == String::npos);
+  }
+  check(R"({"printerCode":"testcode"})", false);
+  Settings_ClearPrinterCode();
+  Settings_Begin();
+  assert(!Settings_HasPrinterCode());
+  assert(Settings_SetPrinterCode("testcode"));
+  Settings_ClearAll();
+  assert(!Settings_HasPrinterCode() && !*Settings_PrinterHost());
+
+  // An order stored by firmware without Claude keeps its two positions.
+  {
+    Preferences store;
+    const uint8_t legacy[] = {USAGE_PROVIDER_OPENCODE_GO, USAGE_PROVIDER_CHATGPT};
+    store.begin("", false);
+    store.putBytes("usageOrder", legacy, sizeof(legacy));
+    store.end();
+  }
+  Settings_Begin();
+  assert(Settings_UsageOrder(0) == USAGE_PROVIDER_OPENCODE_GO);
+  assert(Settings_UsageOrder(1) == USAGE_PROVIDER_CHATGPT);
+  assert(Settings_UsageOrder(2) == USAGE_PROVIDER_CLAUDE);
+  Settings_ClearAll();
 }
