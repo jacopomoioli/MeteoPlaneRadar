@@ -165,10 +165,14 @@ This fork builds on Petr / chiptron.cz’s original clock, aircraft radar and we
 - **Controls and tools:** Added the circular screen selector, an interactive browser preview with PNG capture, and a [Docker build and flashing workflow](BUILD_AND_FLASH.md).
 - **Removed features:** The interface is English-only. The electricity price and generation screens, exchange rates, cryptocurrency, the original 3D-print monitoring and the Home Assistant data endpoint were removed.
 
-## Credits and licence
+## Credits, licence and acknowledgments
 
 Forked from [Petr / chiptron.cz’s MeteoPlaneRadar](https://github.com/petus/MeteoPlaneRadar) ([support Petr](https://buymeacoffee.com/chiptroncz)). Built on work by [MatixYo](https://github.com/MatixYo/ESP32-Plane-Radar), [Selbyl](https://github.com/Selbyl/ESP32-S30Touch-LCD-2.1_Plane-Radar), [CooLajz](https://github.com/CooLajz/waveshare-hodiny), [mylms](https://github.com/mylms/ESP-MeteoRadar), [OK1CDJ](https://github.com/ok1cdj/MeteoPlaneRadar) and [Pájeníčko.cz](https://pajenicko.cz).
 
-ISS data: [NASA](https://www.nasa.gov/spot-the-station/), [Launch Library 2](https://ll.thespacedevs.com/docs) and [Where the ISS at?](https://wheretheiss.at/w/developer). Starship data: [StarDash](https://stardash.live) (live telemetry and the recorded flights; ask StarDash for permission before redistributing them), [SpaceX](https://www.spacex.com/) and Launch Library 2. The globe uses [Natural Earth](https://www.naturalearthdata.com/). This project is not affiliated with SpaceX. Aircraft photos: [Airport-Data](https://airport-data.com/api/doc/). Aircraft silhouettes: [tar1090](https://github.com/wiedehopf/tar1090), with C-130 artwork by Peter Lowden.
+- ISS data: [NASA](https://www.nasa.gov/spot-the-station/), [Launch Library 2](https://ll.thespacedevs.com/docs) and [Where the ISS at?](https://wheretheiss.at/w/developer). 
+- Starship data: [StarDash](https://stardash.live) (live telemetry and the recorded flights; ask StarDash for permission before redistributing them), [SpaceX](https://www.spacex.com/) and Launch Library 2. The globe uses [Natural Earth](https://www.naturalearthdata.com/). This project is not affiliated with SpaceX. 
+- Aircraft photos: [Airport-Data](https://airport-data.com/api/doc/). Aircraft silhouettes: [tar1090](https://github.com/wiedehopf/tar1090), with C-130 artwork by Peter Lowden.
 
-[MIT licence and data credits](LICENSE.txt) · [Airline badge sources](MeteoPlaneRadar/AirlineData.h)
+[MIT licence and data credits](LICENSE.txt) - [Airline badge sources](MeteoPlaneRadar/AirlineData.h)
+
+Thanks to [@marcoilla](https://github.com/marcoilla) for contributing and for the awesome gift.
