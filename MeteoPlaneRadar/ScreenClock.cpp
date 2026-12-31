@@ -13,6 +13,7 @@
 #include "NightMode.h"
 #include "Layout.h"
 #include "Lang.h"
+#include "SmoothDraw.h"
 #include "UI.h"
 #include "Display_ST7701.h"
 #include "Config.h"
@@ -83,10 +84,10 @@ static uint16_t dim(uint16_t c, uint8_t num, uint8_t den) {
 }
 
 // Position of second `s` on the ring. 0 at the top, clockwise.
-static void secPos(int s, int r, int* x, int* y) {
-  float a = (s * 6.0f - 90.0f) * 0.0174532925f;
-  *x = CX + (int)(r * cosf(a));
-  *y = CY + (int)(r * sinf(a));
+static void secPos(int s, float r, float* x, float* y) {
+  const float a = (s * 6.0f - 90.0f) * 0.0174532925f;
+  *x = CX + r * cosf(a);
+  *y = CY + r * sinf(a);
 }
 
 static void drawSecondsRing(int sec) {
@@ -103,45 +104,45 @@ static void drawSecondsRing(int sec) {
   switch (style) {
     case SEC_STYLE_DOTS:
       for (int i = 0; i < 60; i++) {
-        int x, y; secPos(i, R, &x, &y);
-        if (i <= sec) gfx->fillCircle(x, y, 3 + FIVE(i), on);
-        else          gfx->fillCircle(x, y, 2 + FIVE(i), off);
+        float x, y; secPos(i, R, &x, &y);
+        if (i <= sec) Smooth_Disc(x, y, 3 + FIVE(i), on);
+        else          Smooth_Disc(x, y, 2 + FIVE(i), off);
       }
       break;
 
     case SEC_STYLE_LINE: {
       // A continuous arc. Drawn as 60 short chords rather than with drawArc,
       // which the GFX build here does not have.
-      int px = 0, py = 0;
+      float px = 0, py = 0;
       for (int i = 0; i <= 60; i++) {
-        int x, y; secPos(i, R, &x, &y);
-        if (i > 0) gfx->drawLine(px, py, x, y, (i <= sec) ? on : off);
+        float x, y; secPos(i, R, &x, &y);
+        if (i > 0) Smooth_Line(px, py, x, y, 1, (i <= sec) ? on : off);
         px = x; py = y;
       }
       // Five-second marks on the arc (0.9.2).
       for (int i = 0; i < 60; i += 5) {
-        int x, y; secPos(i, R, &x, &y);
-        gfx->fillCircle(x, y, 3, (i <= sec) ? on : off);
+        float x, y; secPos(i, R, &x, &y);
+        Smooth_Disc(x, y, 3, (i <= sec) ? on : off);
       }
       // A little weight on the leading end so the arc has a visible head.
-      int hx, hy; secPos(sec, R, &hx, &hy);
-      gfx->fillCircle(hx, hy, 4, on);
+      float hx, hy; secPos(sec, R, &hx, &hy);
+      Smooth_Disc(hx, hy, 4, on);
       break;
     }
 
     case SEC_STYLE_COMET: {
       const int TAIL = 12;
       for (int i = 0; i < 60; i++) {          // faint track underneath
-        int x, y; secPos(i, R, &x, &y);
-        if (FIVE(i)) gfx->fillCircle(x, y, 2, off);   // five-second marks (0.9.2)
-        else         gfx->drawPixel(x, y, off);
+        float x, y; secPos(i, R, &x, &y);
+        if (FIVE(i)) Smooth_Disc(x, y, 2, off);   // five-second marks (0.9.2)
+        else         gfx->drawPixel((int)lroundf(x), (int)lroundf(y), off);
       }
       for (int k = TAIL; k >= 0; k--) {
         int i = sec - k;
         if (i < 0) i += 60;
-        int x, y; secPos(i, R, &x, &y);
+        float x, y; secPos(i, R, &x, &y);
         uint16_t c = dim(on, (uint8_t)(TAIL + 1 - k), (uint8_t)(TAIL + 1));
-        gfx->fillCircle(x, y, ((k == 0) ? 4 : (k < 4 ? 3 : 2)) + FIVE(i), c);
+        Smooth_Disc(x, y, ((k == 0) ? 4 : (k < 4 ? 3 : 2)) + FIVE(i), c);
       }
       break;
     }

@@ -1,6 +1,8 @@
 #include "LauncherIcons.h"
+#include <math.h>
 #include <stddef.h>
 #include "Config.h"
+#include "SmoothDraw.h"
 #include "UI.h"
 
 namespace {
@@ -14,14 +16,13 @@ struct Icon {
   uint16_t color;
 
   void line(Point from, Point to) const {
-    // Offset the second stroke across the line rather than along it.
-    const int dx = from.x - to.x;
-    const int dy = from.y - to.y;
-    const int shiftX = dx * dx < dy * dy;
-    const int shiftY = 1 - shiftX;
-    gfx->drawLine(cx + from.x, cy + from.y, cx + to.x, cy + to.y, color);
-    gfx->drawLine(cx + from.x + shiftX, cy + from.y + shiftY,
-                  cx + to.x + shiftX, cy + to.y + shiftY, color);
+    const float dx = to.x - from.x, dy = to.y - from.y;
+    const float length = hypotf(dx, dy);
+    if (length <= 0) return;
+    // Smooth_Line is half-open; extend the far end so the end pixel is covered.
+    const float x0 = cx + from.x, y0 = cy + from.y;
+    Smooth_Line(x0, y0, x0 + dx + dx / length * 0.5f, y0 + dy + dy / length * 0.5f,
+                2, color);
   }
 
   template <size_t N>
@@ -30,13 +31,12 @@ struct Icon {
   }
 
   void ring(int radius) const {
-    gfx->drawCircle(cx, cy, radius, color);
-    gfx->drawCircle(cx, cy, radius - 1, color);
+    Smooth_Ring(cx, cy, radius - 0.5f, 2, color);
   }
 
   void triangle(Point a, Point b, Point c) const {
-    gfx->fillTriangle(cx + a.x, cy + a.y, cx + b.x, cy + b.y,
-                      cx + c.x, cy + c.y, color);
+    Smooth_Triangle(cx + a.x, cy + a.y, cx + b.x, cy + b.y,
+                    cx + c.x, cy + c.y, color);
   }
 };
 
@@ -51,7 +51,7 @@ void drawClock(const Icon& icon) {
 }
 
 void drawAircraft(const Icon& icon) {
-  gfx->fillRoundRect(icon.cx - 2, icon.cy - 16, 5, 31, 2, icon.color);
+  Smooth_Card(icon.cx - 2, icon.cy - 16, 5, 31, 2, icon.color, 1);
   // Swept main wings and tailplane, viewed from above.
   icon.triangle({0, -7}, {-16, 3}, {0, 3});
   icon.triangle({-16, 3}, {-16, 6}, {0, 3});
@@ -75,7 +75,7 @@ void drawStation(const Icon& icon) {
     gfx->fillRect(x + 1, cy - 5, 7, 2, color);
     gfx->fillRect(x + 1, cy + 4, 7, 2, color);
   }
-  gfx->fillRoundRect(cx - 3, cy - 8, 7, 17, 2, color);
+  Smooth_Card(cx - 3, cy - 8, 7, 17, 2, color, 1);
   gfx->fillRect(cx - 1, cy - 12, 3, 25, color);
 }
 
@@ -83,8 +83,8 @@ void drawRadar(const Icon& icon) {
   icon.ring(16);
   icon.ring(9);
   icon.line({0, 0}, {12, -10});
-  gfx->fillCircle(icon.cx - 11, icon.cy - 5, 1, icon.color);
-  gfx->fillCircle(icon.cx + 3, icon.cy + 4, 1, icon.color);
+  Smooth_Disc(icon.cx - 11, icon.cy - 5, 1, icon.color);
+  Smooth_Disc(icon.cx + 3, icon.cy + 4, 1, icon.color);
 }
 
 void drawForecast(const Icon& icon) {
@@ -127,7 +127,7 @@ void drawPrinter(const Icon& icon) {
   icon.path(frame);
   icon.line({-17, 14}, {17, 14});
   icon.line({-14, -7}, {14, -7});
-  gfx->fillRoundRect(icon.cx - 5, icon.cy - 11, 11, 9, 2, icon.color);
+  Smooth_Card(icon.cx - 5, icon.cy - 11, 11, 9, 2, icon.color, 1);
   icon.triangle({-3, -2}, {3, -2}, {0, 2});
   gfx->fillRect(icon.cx - 7, icon.cy + 5, 15, 7, icon.color);
 }
@@ -137,7 +137,7 @@ void drawRocket(const Icon& icon) {
     {-5, 8}, {-6, 1}, {-5, -6}, {-3, -12}, {0, -17}, {3, -12}, {5, -6}, {6, 1}, {5, 8}, {-5, 8}
   };
   icon.path(hull);
-  gfx->fillCircle(icon.cx, icon.cy - 5, 2, icon.color);
+  Smooth_Disc(icon.cx, icon.cy - 5, 2, icon.color);
   static constexpr Point leftFin[] = {{-6, 1}, {-11, 7}, {-11, 13}, {-5, 8}};
   static constexpr Point rightFin[] = {{6, 1}, {11, 7}, {11, 13}, {5, 8}};
   icon.path(leftFin);

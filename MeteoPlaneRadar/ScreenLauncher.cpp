@@ -5,6 +5,7 @@
 #include <time.h>
 #include "LauncherIcons.h"
 #include "LauncherWheel.h"
+#include "SmoothDraw.h"
 #include "Layout.h"
 #include "NightMode.h"
 #include "Outside.h"
@@ -48,26 +49,35 @@ bool ScreenLauncher_Tick() {
   return s_panel == LauncherPanel::Screens && localMinute() != s_drawnMinute;
 }
 
-static void drawSpan(int y, int first, int last, uint16_t color) {
-  if (first <= last)
-    gfx->drawFastHLine(CENTER_X + first, CENTER_Y + y, last - first + 1, color);
-}
+static float clamped(float value) { return value <= 0 ? 0 : value >= 1 ? 1 : value; }
 
 static void drawWedgeLayer(const Sector& sector, int inset, uint16_t color) {
   const int outer = OuterRadius - inset;
   const int inner = InnerRadius + inset;
-  for (int y = -outer; y <= outer; ++y) {
-    const int half = DiskHalfWidth(outer * outer, y);
-    const Span row = sector.ClipRow(y, inset, {-half, half});
+  const float margin = SeparatorHalfWidth + inset;
+  const int reach = outer + 1;
+  for (int y = -reach; y <= reach; ++y) {
+    const int half = DiskHalfWidth(reach * reach, y);
+    if (half < 0) continue;
+    // One pixel outside the geometric row, so the edge coverage is included.
+    const Span row = sector.ClipRow(y, inset - 1, {-half, half});
     if (row.first > row.last) continue;
-
-    // Draw the two pieces separately on rows that cross the center disc.
-    const int hole = DiskHalfWidth(inner * inner - 1, y);
-    if (hole < 0) {
-      drawSpan(y, row.first, row.last, color);
-    } else {
-      drawSpan(y, row.first, min(row.last, -hole - 1), color);
-      drawSpan(y, max(row.first, hole + 1), row.last, color);
+    const float fy = y;
+    for (int x = row.first - 1; x <= row.last + 1; ++x) {
+      if (x < -half || x > half) continue;
+      const float fx = x;
+      const float distance = sqrtf(fx * fx + fy * fy);
+      float coverage = clamped(outer + 0.5f - distance);
+      if (coverage <= 0) continue;
+      coverage *= clamped(distance - inner + 0.5f);
+      if (coverage <= 0) continue;
+      if (sector.hasSides) {
+        coverage *= clamped(sector.startX * fx + sector.startY * fy - margin + 0.5f);
+        if (coverage <= 0) continue;
+        coverage *= clamped(sector.endX * fx + sector.endY * fy - margin + 0.5f);
+        if (coverage <= 0) continue;
+      }
+      Smooth_Pixel(CENTER_X + x, CENTER_Y + y, color, coverage);
     }
   }
 }
@@ -143,7 +153,7 @@ static constexpr QuickButton CLOSE_BUTTON{CENTER_X + 6, CENTER_Y + 76, 110, 46};
 static constexpr QuickButton OFF_BUTTON{CENTER_X - 75, CENTER_Y + 134, 150, 46};
 
 static void drawButton(const QuickButton& button, const char* text, bool enabled = true) {
-  gfx->fillRoundRect(button.x, button.y, button.width, button.height, 9, C_DKGRAY);
+  Smooth_Card(button.x, button.y, button.width, button.height, 9, C_DKGRAY, 1);
   UI_TextCenteredIn(text, button.x, button.width, button.y + button.height / 2 - 8,
                     enabled ? C_WHITE : C_GRAY, 2);
 }
@@ -154,8 +164,8 @@ static void drawQuick() {
   const uint8_t brightness = Settings_Backlight();
   snprintf(text, sizeof(text), "Brightness: %u%%", (unsigned)brightness);
   UI_TextCentered(text, CENTER_Y - 48, C_WHITE, 2);
-  gfx->fillRoundRect(SLIDER_X, SLIDER_Y - 3, SLIDER_W, 7, 3, C_GRAY);
-  gfx->fillCircle(SLIDER_X + (SLIDER_W - 1) * brightness / 100, SLIDER_Y, 9, C_CYAN);
+  Smooth_Card(SLIDER_X, SLIDER_Y - 3, SLIDER_W, 7, 3, C_GRAY, 1);
+  Smooth_Disc(SLIDER_X + (SLIDER_W - 1) * brightness / 100, SLIDER_Y, 9, C_CYAN);
   const bool automatic = Settings_NightAuto();
   drawButton(DAY_NIGHT_BUTTON, automatic ? "Day/night: auto" :
              (Settings_IsNight() ? "Switch to day" : "Switch to night"), !automatic);

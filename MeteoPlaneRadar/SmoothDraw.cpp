@@ -39,6 +39,32 @@ void Smooth_Line(float x0, float y0, float x1, float y1, float width, uint16_t c
   }
 }
 
+void Smooth_Triangle(float x0, float y0, float x1, float y1, float x2, float y2,
+                     uint16_t color, float opacity) {
+  const float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+  if (fabsf(area) < 0.001f) return;
+  const float sign = area > 0 ? 1.0f : -1.0f;
+  auto edgeDistance = [&](float ax, float ay, float bx, float by, float px, float py) {
+    const float ex = bx - ax, ey = by - ay;
+    const float length = hypotf(ex, ey);
+    if (length <= 0) return 0.0f;
+    return sign * ((ex * (py - ay) - ey * (px - ax)) / length);
+  };
+  const int minX = floorf(fminf(x0, fminf(x1, x2))) - 1;
+  const int maxX = ceilf(fmaxf(x0, fmaxf(x1, x2))) + 1;
+  const int minY = floorf(fminf(y0, fminf(y1, y2))) - 1;
+  const int maxY = ceilf(fmaxf(y0, fmaxf(y1, y2))) + 1;
+  for (int y = minY; y <= maxY; ++y) {
+    for (int x = minX; x <= maxX; ++x) {
+      const float d0 = edgeDistance(x0, y0, x1, y1, x, y);
+      const float d1 = edgeDistance(x1, y1, x2, y2, x, y);
+      const float d2 = edgeDistance(x2, y2, x0, y0, x, y);
+      const float in = fminf(d0, fminf(d1, d2));
+      Smooth_Pixel(x, y, color, opacity * clamped(in + 0.5f));
+    }
+  }
+}
+
 void Smooth_Pill(int x, int y, int width, int height, uint16_t color) {
   Smooth_Card(x, y, width, height, height / 2.0f, color, 1);
 }
