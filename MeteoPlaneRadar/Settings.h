@@ -198,6 +198,9 @@ void    Settings_SetPlaneLegend(bool on);
 // back to the original simple line schematic.
 bool    Settings_Iss3D();
 void    Settings_SetIss3D(bool on);
+// When the Starship screen is shown: STARSHIP_SHOW_* in Config.h.
+uint8_t Settings_StarshipShow();
+void    Settings_SetStarshipShow(uint8_t mode);
 // 0.9.1: the "from / to" lines in the aircraft detail. The route comes from a
 // public database keyed by callsign, and a callsign reused on another leg gives
 // a route that is not true - so it can be switched off. Off also means the

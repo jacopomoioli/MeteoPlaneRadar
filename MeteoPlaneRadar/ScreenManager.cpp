@@ -8,6 +8,7 @@
 #include "ScreenWeather.h"
 #include "ScreenChatGPT.h"
 #include "ScreenStarship.h"
+#include "StarshipData.h"
 #include "ADSB.h"
 #include "NightMode.h"
 #include "PlaneWatch.h"
@@ -63,7 +64,17 @@ int  MPR_CurrentScreen() { return s_screen; }
 // for a screen that is switched off to turn up anyway - the weather radar
 // while a storm is near (when the user asked for that), and the aircraft
 // screen for the length of an alert.
+// With the date or live option selected, the screen is only shown while the
+// next calendar entry has a defined date or an ongoing launch is followed.
+static bool starshipAllowed() {
+  const uint8_t mode = Settings_StarshipShow();
+  if (mode == STARSHIP_SHOW_DATE) return StarshipLaunches_HasDate(StarshipData_Launches());
+  if (mode == STARSHIP_SHOW_LIVE) return StarshipData_Live() != nullptr;
+  return true;
+}
+
 static bool screenVisible(int i) {
+  if (i == SCREEN_STARSHIP_I && !starshipAllowed()) return false;
   if (Settings_ScreenEnabled((uint8_t)i)) return true;
   if (i == SCREEN_METEO_I && Settings_StormOnly() && StormWatch_Active()) return true;
   if (i == SCREEN_PLANES_I && s_alertOn) return true;
@@ -76,6 +87,7 @@ static bool screenVisible(int i) {
 // aircraft screen only ever appears through the alert.
 static bool inRotation(int i) {
   if (i == SCREEN_SETTINGS_I) return false;
+  if (i == SCREEN_STARSHIP_I && !starshipAllowed()) return false;
   if (i == SCREEN_METEO_I && Settings_StormOnly()) return StormWatch_Active();
   if (i == SCREEN_PLANES_I && Settings_PlaneAlert()) return false;
   return Settings_ScreenEnabled((uint8_t)i);
@@ -512,11 +524,25 @@ void ScreenManager_Tick(bool locating) {
   static bool wantDraw = false;
   if (s_screen != SCREEN_CHATGPT_I && (Settings_BuzzerQuotaReset() || Settings_BuzzerQuotaEmpty()))
     ScreenChatGPT_Tick();
+  // The Starship filters depend on the calendar and live window, so keep its
+  // data ticking while the screen is hidden by one of them.
+  if (s_screen != SCREEN_STARSHIP_I && Settings_ScreenEnabled(SCREEN_STARSHIP_I) &&
+      Settings_StarshipShow() != STARSHIP_SHOW_ALWAYS)
+    StarshipData_Tick();
   // Keep the underlying feed running, but let the overlay decide when to
   // redraw. Closing it always draws the current screen with fresh data.
   if (!locating || (s_screen != SCREEN_PLANES_I && s_screen != SCREEN_METEO_I)) {
     const bool changed = activeTick();
     if (!ScreenLauncher_Open()) wantDraw |= changed;
+  }
+  // Leave a screen whose live condition has ended (currently only the
+  // Starship launch / date filters can hide the active screen).
+  if (!screenVisible(s_screen) && !s_alertOn && !ScreenLauncher_Open()) {
+    s_screen = firstVisible();
+    s_dotsAuto = true;
+    enterActive();
+    wantDraw = false;
+    lastDraw = millis();
   }
   if (ScreenLauncher_Open()) wantDraw |= ScreenLauncher_Tick();
   if (wantDraw && millis() - lastDraw >= 80) {

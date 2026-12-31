@@ -455,6 +455,10 @@ enum PlaneSource : uint8_t { PLANE_SRC_ADSBFI, PLANE_SRC_TAR1090 };
 #define DARK_WAKE_MS 30000UL
 
 // 0.9.3: layout of the clock screen, chosen on the web.
+#define STARSHIP_SHOW_ALWAYS 0         // the screen is always shown when enabled
+#define STARSHIP_SHOW_DATE   1         // only when the next launch has a day or closer date
+#define STARSHIP_SHOW_LIVE   2         // only during the live launch window
+
 #define CLOCK_LAYOUT_BASIC 0           // A: date, time, weather, wind
 #define CLOCK_LAYOUT_SUN   1           // C: + today's max/min, sunrise/sunset
 #define CLOCK_LAYOUT_HOURS 2           // D: + the next hours

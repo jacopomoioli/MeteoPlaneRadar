@@ -77,7 +77,7 @@ Tap the expand button or the map itself for a larger view of the ground track. T
 
 ### Starship
 
-Enable **Starship** under **Screens**. It shows the next Starship flight on the calendar, with a countdown once the launch has an exact time.
+Enable **Starship** under **Screens**. It shows the next Starship flight on the calendar, with a countdown once the launch has an exact time. In the web interface, the **Starship** tab can limit the screen to an ongoing launch or a defined launch date (day or better).
 
 From an hour before liftoff the screen follows the flight on three pages; swipe left or right to change page:
 

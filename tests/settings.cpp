@@ -212,6 +212,37 @@ static void checkIss3D() {
   check(R"({"iss3d":true})", true, true);
 }
 
+static void checkStarshipShow() {
+  assert(Settings_StarshipShow() == STARSHIP_SHOW_ALWAYS);
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  assert(config["starshipShow"] == STARSHIP_SHOW_ALWAYS);
+  assert(schema["starshipShow"]["default"] == STARSHIP_SHOW_ALWAYS);
+  assert(schema["starshipShow"]["min"] == STARSHIP_SHOW_ALWAYS);
+  assert(schema["starshipShow"]["max"] == STARSHIP_SHOW_LIVE);
+  assert(schema["starshipShow"]["restart"] == false);
+  check(R"({"starshipShow":-1})", false);
+  check(R"({"starshipShow":3})", false);
+  check(R"({"starshipShow":true})", false);
+  check(R"({"starshipShow":"1"})", false);
+  check(R"({"starshipShow":1})", true, true);
+  Settings_Begin();
+  assert(Settings_StarshipShow() == STARSHIP_SHOW_DATE);
+  JsonDocument backup;
+  Settings_Export(backup.to<JsonObject>());
+  assert(backup["starshipShow"] == STARSHIP_SHOW_DATE);
+  check(R"({"starshipShow":2})", true, true);
+  Settings_Begin();
+  assert(Settings_StarshipShow() == STARSHIP_SHOW_LIVE);
+  String error;
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(backup.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(Settings_StarshipShow() == STARSHIP_SHOW_DATE);
+  Settings_SetStarshipShow(STARSHIP_SHOW_ALWAYS);
+}
+
 static void checkPlaneLabels() {
   const struct {
     const char* key;
@@ -361,6 +392,7 @@ int main(int argc, char** argv) {
   checkMapStyle();
   checkRangeOutline();
   checkIss3D();
+  checkStarshipShow();
   checkPlaneLabels();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);

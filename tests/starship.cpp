@@ -57,6 +57,7 @@ static void launches() {
   assert(StarshipParse_Launches(json, 1801000000, out));
   assert(out.hasNext && out.nextFlight == 17 && !strcmp(out.mission, "Starlink Group 30-1"));
   assert(out.nextTime == 1801353600 && out.precision == StarshipPrecision::Month && !out.flight);
+  assert(!StarshipLaunches_HasDate(out));   // only a month is known
 
   // A flight under way is followed, and the calendar moves on to the next one.
   const char* flying = R"j({"results":[
@@ -65,8 +66,11 @@ static void launches() {
   assert(StarshipParse_Launches(flying, 1801398600 + 3600, out));
   assert(out.flight == 17 && out.flightTime == 1801398600 && out.nextFlight == 18);
   assert(out.precision == StarshipPrecision::Year);
+  assert(!StarshipLaunches_HasDate(out));
+  assert(StarshipParse_Launches(R"j({"results":[{"name":"Starship | Flight 18","net":"2027-03-01T00:00:00Z","net_precision":{"name":"Day"},"status":{"id":2}}]})j", 0, out));
+  assert(StarshipLaunches_HasDate(out));
   assert(StarshipParse_Launches(flying, 1801398600 + 31 * 3600, out) && !out.flight);
-  assert(StarshipParse_Launches(R"j({"results":[]})j", 0, out) && !out.hasNext);
+  assert(StarshipParse_Launches(R"j({"results":[]})j", 0, out) && !out.hasNext && !StarshipLaunches_HasDate(out));
   assert(!StarshipParse_Launches(R"j({"detail":"Request was throttled."})j", 0, out));
   assert(!StarshipParse_Launches("<html>", 0, out));
 }

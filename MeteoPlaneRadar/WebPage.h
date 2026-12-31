@@ -760,6 +760,20 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
   </div>
 </section>
 
+<!-- ================= STARSHIP ================= -->
+<section id="tStarship" class="tab hide">
+  <div class="card">
+    <h2 data-copy="starshipHdr">Starship</h2>
+    <div class="row"><label for="starshipShow" data-copy="starshipShow">When to show</label>
+      <select id="starshipShow" aria-describedby="starshipShowHint">
+        <option value="0" data-copy="starshipShowAlways">Always</option>
+        <option value="1" data-copy="starshipShowDate">Only with a Defined Launch Date</option>
+        <option value="2" data-copy="starshipShowLive">Only with an Ongoing Launch</option>
+      </select></div>
+    <p class="hint" id="starshipShowHint"></p>
+  </div>
+</section>
+
 <!-- ================= PRINTER ================= -->
 <section id="tPrinter" class="tab hide">
   <div class="card">
@@ -875,6 +889,11 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   remote:"Remote control",rangeLbl:"Range",statusHdr:"Device status",
   location:"Location",findCity:"City or town",search:"Search",found:"Matches",lat:"Latitude",lon:"Longitude",
   screens:"Screens",issHdr:"ISS",iss3d:"3D ISS graphic",iss3dHint:"Turn off to use the simple line drawing.",
+  starshipHdr:"Starship",starshipShow:"When to show",
+  starshipShowAlways:"Always",starshipShowDate:"Only with a Defined Launch Date",starshipShowLive:"Only with an Ongoing Launch",
+  starshipShowAlwaysDesc:"Shown whenever enabled in Screens.",
+  starshipShowDateDesc:"Shown only when the next launch has a day or closer date.",
+  starshipShowLiveDesc:"Shown only from 1 hour before liftoff to 30 minutes after landing.",
   scrForecast:"Forecast",board:"Board",
   autoRotate:"Default rotation interval (s, 0 = off)",
   dotsHide:"Screen indicator dots",dotsAlways:"Always show",dots3:"Hide after 3 s",dots5:"Hide after 5 s",dots10:"Hide after 10 s",
@@ -972,6 +991,10 @@ $("nightMode").addEventListener("change",()=>{const v=$("nightMode").value;night
  const patch={nightAuto:v!=="0"};
  if(v!=="0")patch.nightSrc=v==="2"?1:0;
  autoSaveObj("nightMode",patch);});
+function starshipHint(){
+ const v=$("starshipShow").value;
+ $("starshipShowHint").textContent=COPY[v==="1"?"starshipShowDateDesc":v==="2"?"starshipShowLiveDesc":"starshipShowAlwaysDesc"];
+}
 function deps(){document.querySelectorAll(".dep[data-dep]").forEach(d=>{d.classList.toggle("hide",!$(d.dataset.dep).checked);});}
 document.querySelectorAll(".dep[data-dep]").forEach(d=>$(d.dataset.dep).addEventListener("change",deps));
 
@@ -989,6 +1012,7 @@ const NAV_ICONS={
  tMeteo:"M7 15a4 4 0 0 1-.7-7.9 5.5 5.5 0 0 1 10.2.9H17a3.5 3.5 0 0 1 0 7H7z M9 18l-1 2m5-2-1 2m5-2-1 2",
  tChatGPT:"M4 5h16v12H9l-5 3z M8 11h.1m3.9 0h.1m3.9 0h.1",
  tISS:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c3 2.5 3 15.5 0 18 M12 3c-3 2.5-3 15.5 0 18",
+ tStarship:"M12 2c3 2 5 6 5 10l-3 2v5l-2-2-2 2v-5l-3-2c0-4 2-8 5-10z M12 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3",
  tPrinter:"M5 20V3h14v17 M3 20h18 M5 8h14 M9 5h6v5l-3 3-3-3z M8 17h8"
 };
 function prependIcon(element,pathData,className){
@@ -1335,7 +1359,7 @@ window.addEventListener("pagehide",stopPreview);
 // storm-only mode is on. The active tab stays visible until you leave it.
 const SCREEN_TABS=new Map([
  ["clock","tClock"],["planes","tPlanes"],["meteo","tMeteo"],["chatgpt","tChatGPT"],
- ["iss","tISS"],["printer","tPrinter"],
+ ["iss","tISS"],["starship","tStarship"],["printer","tPrinter"],
 ]);
 const screenInput=key=>$("screen-"+key);
 const screenDuration=key=>$("screen-duration-"+key);
@@ -1671,6 +1695,7 @@ const AUTO = [
  ["meteoAirports","change","meteoAirports",e=>e.checked],
  ["meteoCityNames","change","meteoCityNames",e=>e.checked],
  ["iss3d","change","iss3d",e=>e.checked],
+ ["starshipShow","change","starshipShow",e=>+e.value],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1804,6 +1829,7 @@ function wireAutoSave(){
   if(!hasPlaneLabelText())mode.focus();
  });
  $("planeAirlineLogoScale").addEventListener("input",updateAirlineLogoScale);
+ $("starshipShow").addEventListener("change",starshipHint);
 }
 
 // Compound controls map to the same API fields used when saving and importing.
@@ -1929,7 +1955,7 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,iss3d:true,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,iss3d:true,starshipShow:0,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
  meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,
@@ -2105,7 +2131,7 @@ function fillSettings(keys){
  if(changed("altMax"))FILT_FT[1]=CFG.altMax??60000;
  if(["altBands","altMin","altMax","metric"].some(changed))unitFields();
  if(changed("hasCartoApiKey"))cartoKeyState();
- deps();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();printerCodeState();tabVis();
+ deps();starshipHint();bri();iconScaleLbl();updateAirlineLogoScale();usageKeyState();printerCodeState();tabVis();
 }
 
 async function load(){

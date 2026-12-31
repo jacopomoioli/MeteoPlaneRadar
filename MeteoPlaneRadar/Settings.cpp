@@ -521,6 +521,8 @@ bool Settings_PlaneLegend() { return ReadNumber(Number::PlaneLegend); }
 void Settings_SetPlaneLegend(bool on) { WriteNumber(Number::PlaneLegend, on); }
 bool Settings_Iss3D() { return ReadNumber(Number::Iss3D); }
 void Settings_SetIss3D(bool on) { WriteNumber(Number::Iss3D, on); }
+uint8_t Settings_StarshipShow() { return ReadNumber(Number::StarshipShow); }
+void Settings_SetStarshipShow(uint8_t mode) { WriteNumber(Number::StarshipShow, mode); }
 
 // --- Alerts and radar -------------------------------------------------------
 bool Settings_StormOnly() { return ReadNumber(Number::StormOnly); }

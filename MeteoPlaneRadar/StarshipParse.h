@@ -18,6 +18,11 @@ struct StarshipLaunches {
   int64_t flightTime = 0;
 };
 
+// The next launch has a calendar date, not just a month or a year.
+inline bool StarshipLaunches_HasDate(const StarshipLaunches& launches) {
+  return launches.hasNext && launches.precision <= StarshipPrecision::Day;
+}
+
 struct StarshipLive {
   int flight = 0;
   double liftoff = 0;            // Unix time, 0 when unknown
