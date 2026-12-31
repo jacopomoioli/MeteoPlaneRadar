@@ -243,6 +243,33 @@ static void checkStarshipShow() {
   Settings_SetStarshipShow(STARSHIP_SHOW_ALWAYS);
 }
 
+static void checkPrinterActiveOnly() {
+  assert(!Settings_PrinterActiveOnly());
+  JsonDocument config, schema;
+  Settings_ToJson(config.to<JsonObject>());
+  Settings_Describe(schema.to<JsonObject>());
+  assert(config["printerActiveOnly"] == false);
+  assert(schema["printerActiveOnly"]["default"] == false);
+  assert(schema["printerActiveOnly"]["restart"] == false);
+  check(R"({"printerActiveOnly":1})", false);
+  check(R"({"printerActiveOnly":"true"})", false);
+  check(R"({"printerActiveOnly":true})", true, true);
+  Settings_Begin();
+  assert(Settings_PrinterActiveOnly());
+  JsonDocument backup;
+  Settings_Export(backup.to<JsonObject>());
+  assert(backup["printerActiveOnly"] == true);
+  check(R"({"printerActiveOnly":false})", true, true);
+  Settings_Begin();
+  assert(!Settings_PrinterActiveOnly());
+  String error;
+  assert(Settings_Validate(backup.as<JsonObjectConst>(), error));
+  assert(Settings_FromJson(backup.as<JsonObjectConst>()));
+  Settings_Begin();
+  assert(Settings_PrinterActiveOnly());
+  Settings_SetPrinterActiveOnly(false);
+}
+
 static void checkPlaneLabels() {
   const struct {
     const char* key;
@@ -393,6 +420,7 @@ int main(int argc, char** argv) {
   checkRangeOutline();
   checkIss3D();
   checkStarshipShow();
+  checkPrinterActiveOnly();
   checkPlaneLabels();
   check(R"({"radarDensity":5})", false);
   check(R"({"radarDensity":"3"})", false);

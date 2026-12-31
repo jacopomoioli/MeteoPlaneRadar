@@ -27,4 +27,6 @@ void BambuPrinter_Tick();
 // Changes whenever BambuPrinter_Get() would return something new.
 uint32_t BambuPrinter_Version();
 void BambuPrinter_Get(PrinterStatus& out);
+// Online and running, preparing or paused with a job.
+bool BambuPrinter_Active();
 void BambuPrinter_StatusText(char* out, size_t cap);

@@ -778,6 +778,8 @@ dialog h2 { font-size: 24px; font-weight: 450; margin: 0 }
 <section id="tPrinter" class="tab hide">
   <div class="card">
     <h2>Bambu Lab printer</h2>
+    <div class="row"><label class="chk"><input type="checkbox" id="printerActiveOnly"><span data-copy="printerActiveOnly">Show only while printing</span></label></div>
+    <p class="hint" data-copy="printerActiveOnlyHint">Hide the screen when the printer is idle, finished, failed or disconnected.</p>
     <div class="row"><label for="printerHost">Printer IP address</label>
       <input type="text" id="printerHost" maxlength="63" spellcheck="false" autocomplete="off" placeholder="192.168.1.30"></div>
     <div class="row"><label for="printerCode">Access code</label>
@@ -894,6 +896,7 @@ const COPY={tabCtl:"Networking",tabLoc:"Location",tabScr:"Screens",tabLook:"Disp
   starshipShowAlwaysDesc:"Shown whenever enabled in Screens.",
   starshipShowDateDesc:"Shown only when the next launch has a day or closer date.",
   starshipShowLiveDesc:"Shown only from 1 hour before liftoff to 30 minutes after landing.",
+  printerActiveOnly:"Show only while printing",printerActiveOnlyHint:"Hide the screen when the printer is idle, finished, failed or disconnected.",
   scrForecast:"Forecast",board:"Board",
   autoRotate:"Default rotation interval (s, 0 = off)",
   dotsHide:"Screen indicator dots",dotsAlways:"Always show",dots3:"Hide after 3 s",dots5:"Hide after 5 s",dots10:"Hide after 10 s",
@@ -1696,6 +1699,7 @@ const AUTO = [
  ["meteoCityNames","change","meteoCityNames",e=>e.checked],
  ["iss3d","change","iss3d",e=>e.checked],
  ["starshipShow","change","starshipShow",e=>+e.value],
+ ["printerActiveOnly","change","printerActiveOnly",e=>e.checked],
  ["showRoute","change","showRoute",e=>e.checked],
  ["planeLegend","change","planeLegend",e=>e.checked],
  ["onlineMap","change","onlineMap",e=>e.checked],
@@ -1955,7 +1959,7 @@ async function loadSchema(){
 }
 
 const FIELD_DEFAULTS={
- showRoute:true,planeLegend:true,iss3d:true,starshipShow:0,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
+ showRoute:true,planeLegend:true,iss3d:true,starshipShow:0,printerActiveOnly:false,onlineMap:false,mapStyle:0,planeLakes:true,planeRangeOutline:false,planeAirports:true,planeCityNames:true,
  meteoLakes:true,meteoAirports:true,meteoCityNames:true,
  planeAirlineLogos:true,planeAirlineName:true,darkAlerts:true,planeAirlineLogoBackground:"white",
  planeLabelCallsign:true,planeLabelFlight:false,planeLabelRoute:false,planeLabelRegistration:false,

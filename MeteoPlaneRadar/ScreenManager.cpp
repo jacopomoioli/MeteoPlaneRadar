@@ -9,6 +9,7 @@
 #include "ScreenChatGPT.h"
 #include "ScreenStarship.h"
 #include "StarshipData.h"
+#include "BambuPrinter.h"
 #include "ADSB.h"
 #include "NightMode.h"
 #include "PlaneWatch.h"
@@ -73,8 +74,15 @@ static bool starshipAllowed() {
   return true;
 }
 
+// With the active-only option on, the printer screen is hidden while the
+// printer is idle, finished, failed or disconnected.
+static bool printerAllowed() {
+  return !Settings_PrinterActiveOnly() || BambuPrinter_Active();
+}
+
 static bool screenVisible(int i) {
   if (i == SCREEN_STARSHIP_I && !starshipAllowed()) return false;
+  if (i == SCREEN_PRINTER_I && !printerAllowed()) return false;
   if (Settings_ScreenEnabled((uint8_t)i)) return true;
   if (i == SCREEN_METEO_I && Settings_StormOnly() && StormWatch_Active()) return true;
   if (i == SCREEN_PLANES_I && s_alertOn) return true;
@@ -88,6 +96,7 @@ static bool screenVisible(int i) {
 static bool inRotation(int i) {
   if (i == SCREEN_SETTINGS_I) return false;
   if (i == SCREEN_STARSHIP_I && !starshipAllowed()) return false;
+  if (i == SCREEN_PRINTER_I && !printerAllowed()) return false;
   if (i == SCREEN_METEO_I && Settings_StormOnly()) return StormWatch_Active();
   if (i == SCREEN_PLANES_I && Settings_PlaneAlert()) return false;
   return Settings_ScreenEnabled((uint8_t)i);
@@ -535,8 +544,8 @@ void ScreenManager_Tick(bool locating) {
     const bool changed = activeTick();
     if (!ScreenLauncher_Open()) wantDraw |= changed;
   }
-  // Leave a screen whose live condition has ended (currently only the
-  // Starship launch / date filters can hide the active screen).
+  // Leave a screen whose live condition has ended: the Starship launch / date
+  // filters or the active-only printer filter can hide the active screen.
   if (!screenVisible(s_screen) && !s_alertOn && !ScreenLauncher_Open()) {
     s_screen = firstVisible();
     s_dotsAuto = true;

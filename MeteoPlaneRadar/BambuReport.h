@@ -50,6 +50,13 @@ struct PrinterReport {
 // absent fields keep their value. False if the payload is not a status report.
 bool BambuReport_Merge(PrinterReport& report, const char* json, size_t length);
 
+// A job is under way: preparing, printing or paused. Idle, finished, failed
+// and unknown states do not count.
+inline bool BambuReport_HasActivity(const PrinterReport& report) {
+  return report.phase == PrinterPhase::Preparing || report.phase == PrinterPhase::Printing ||
+         report.phase == PrinterPhase::Paused;
+}
+
 const PrinterUnit* BambuReport_ActiveUnit(const PrinterReport& report);
 const PrinterTray* BambuReport_ActiveTray(const PrinterReport& report);
 

@@ -64,10 +64,32 @@ static void dualNozzle() {
   assert(!strcmp(BambuReport_ActiveTray(r)->type, "ABS"));
 }
 
+static void activity() {
+  PrinterReport r;
+  assert(!BambuReport_HasActivity(r));   // Unknown
+  assert(merge(r, R"({"print":{"command":"push_status","msg":0,"gcode_state":"PREPARE"}})"));
+  assert(BambuReport_HasActivity(r));
+  assert(merge(r, R"({"print":{"command":"push_status","msg":1,"gcode_state":"RUNNING"}})"));
+  assert(BambuReport_HasActivity(r));
+  assert(merge(r, R"({"print":{"command":"push_status","msg":1,"gcode_state":"PAUSE"}})"));
+  assert(BambuReport_HasActivity(r));
+  for (const char* state : {"FINISH", "FAILED", "IDLE"}) {
+    std::string json = std::string(R"({"print":{"command":"push_status","msg":1,"gcode_state":")") +
+                       state + R"("}})";
+    assert(merge(r, json));
+    assert(!BambuReport_HasActivity(r));
+  }
+  assert(merge(r, R"({"print":{"command":"push_status","msg":1,"gcode_state":"RUNNING"}})"));
+  assert(BambuReport_HasActivity(r));
+  assert(merge(r, R"({"print":{"command":"push_status","msg":1,"gcode_state":"UNKNOWN"}})"));
+  assert(!BambuReport_HasActivity(r));
+}
+
 int main() {
   singleNozzle();
   externalSpool();
   dualNozzle();
+  activity();
   PrinterReport r;
   assert(!merge(r, "") && !merge(r, "{") && !merge(r, "[]") && !merge(r, R"({"info":{}})"));
   assert(!merge(r, R"({"print":{"command":"project_file","gcode_state":"RUNNING"}})"));

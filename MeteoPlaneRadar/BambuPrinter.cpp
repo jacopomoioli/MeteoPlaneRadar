@@ -317,6 +317,13 @@ void BambuPrinter_Get(PrinterStatus& out) {
   out = status;
 }
 
+bool BambuPrinter_Active() {
+  if (!lock) return false;
+  Guard guard;
+  return status.link == PrinterLink::Online && status.haveReport &&
+         BambuReport_HasActivity(status.report);
+}
+
 void BambuPrinter_StatusText(char* out, size_t cap) {
   PrinterLink link = PrinterLink::Off;
   if (lock) { Guard guard; link = status.link; }

@@ -128,7 +128,7 @@ Enable the providers you want to show. The outer ring shows weekly quota remaini
 
 ### Bambu Lab Printer
 
-Enable **Printer** under **Screens**, then enter the printer's IP address and access code in the **Printer** tab. The access code is on the printer's screen: **Settings → LAN Only Mode** on A1 and A1 mini, the network settings on other models. LAN Only Mode does not need to stay on.
+Enable **Printer** under **Screens**, then enter the printer's IP address and access code in the **Printer** tab. The access code is on the printer's screen: **Settings → LAN Only Mode** on A1 and A1 mini, the network settings on other models. LAN Only Mode does not need to stay on. Tick **Show only while printing** in the **Printer** tab to hide the screen unless a job is preparing, printing or paused.
 
 The ring shows print progress: green while printing, amber when paused, red when stopped. Inside it are the time left, the estimated end time, the current layer, nozzle and bed temperatures, the loaded filament with its colour, the AMS slots, the part cooling fan and the speed mode. Printers with a chamber sensor also show its temperature.
 
