@@ -11,7 +11,7 @@ A little round touchscreen for keeping track of various useful things:
 <p align="center">
   <img src="media/radar.png" width="200" alt="Aircraft radar with callsigns and airline badges">
   <img src="media/iss.png" width="200" alt="ISS docking ports and ground track">
-  <img src="media/chatgpt.png" width="200" alt="AI usage tracking (ChatGPT)">
+  <img src="media/opencode.png" width="200" alt="AI usage tracking (OpenCode Go)">
 </p>
 
 ## Getting started
@@ -23,7 +23,7 @@ Use a **Waveshare ESP32-S3-Touch-LCD-2.1** or **ESP32-S3-Touch-LCD-2.8C** and a 
 3. Rejoin your usual Wi-Fi. Open <http://meteoplaneradar.local/> or use the IP address shown in **Settings** on the device.
 4. Set your location under **Location** and choose which screens to show under **Screens**. Restart when prompted.
 
-Use **System → Export settings** to back up your configuration. Exports omit Wi-Fi passwords, the admin password and API keys.
+Use **System → Export settings** to back up your configuration. Exports omit Wi-Fi passwords, the admin password, the printer access code and API keys.
 
 ## 3D-printed case
 
@@ -31,7 +31,7 @@ A two-colour case with a tilting stand for the **2.1** board is in [`case/`](cas
 
 ## Controls
 
-- **Tap the top of the display** to open the circular selector, even when the dots are hidden. Tap a wedge to switch screens or the center clock to close.
+- **Tap the top of the display** to open the circular selector. Tap a wedge to switch screens or the center clock to close.
 - **Hold near the left or right edge** to go to the previous or next screen.
 - **Hold the center on an empty area** to open brightness and day/night controls.
 - **Switch the display off** with **Screen off** in those controls, or by pressing **BOOT** briefly. Touch the display or press **BOOT** again to switch it back on. Alerts do not light it, and downloads continue in the background. Do not hold **BOOT** while powering on: after about 3 seconds that erases all settings.
@@ -122,7 +122,6 @@ Enable **AI Usage** under **Screens**, then configure one or more providers in t
 Enable the providers you want to show. The outer ring shows weekly quota remaining; the inner ring shows remaining quota in the five-hour window. ChatGPT also shows banked resets; OpenCode Go shows monthly quota. If more than one is enabled, swipe up or down to switch providers. Claude has an orange title and orange rings that turn red when quota runs low.
 
 <p align="center">
-  <img src="media/chatgpt.png" width="180" alt="ChatGPT quota and reset countdowns">
   <img src="media/opencode.png" width="180" alt="OpenCode Go quota and reset countdowns">
 </p>
 

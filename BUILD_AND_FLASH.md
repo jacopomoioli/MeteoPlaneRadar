@@ -1,6 +1,6 @@
 # Build and flash MeteoPlaneRadar
 
-Run these commands from the repository root. They target the Waveshare ESP32-S3-Touch-LCD-2.1.
+Run these commands from the repository root. They target the Waveshare ESP32-S3-Touch-LCD-2.1 and ESP32-S3-Touch-LCD-2.8C, which run the same firmware.
 
 The browser interface lives in `web/`. After editing it, run `python3 tools/pack_web.py`
 and include the regenerated `WebPage.h` and `WebUpdatePage.h` in the same change.
